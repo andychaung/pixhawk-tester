@@ -439,6 +439,9 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      // 长时间烧录/下载时窗口常被最小化；Chromium 会把 setTimeout 节流到 1 s，
+      // 让 DFU 每块 20 ms 的轮询变成 1 s，几十 MB 的写入会被拖到半小时。
+      backgroundThrottling: false,
     },
   });
 

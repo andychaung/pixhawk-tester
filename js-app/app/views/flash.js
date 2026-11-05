@@ -223,6 +223,10 @@ export function createFlashView(root) {
   const clearLogBtn = h('button', { class: 'btn sm ghost', text: '清空日志' });
   const pctNode = h('div', { class: 'pct', text: '0%' });
   const progressBar = h('div', { class: 'progress-bar' });
+  const stageNode = h('div', { class: 'fp-label', text: '就绪' });
+  const progressWrap = h('div', { class: 'flash-progress' },
+    h('div', { class: 'fp-top' }, stageNode, pctNode),
+    h('div', { class: 'progress-track' }, progressBar));
   const logNode = h('div', { class: 'flash-log' });
   const planLine = h('div', { class: 'hint-line', style: 'margin-top:7px' });
 
@@ -235,8 +239,7 @@ export function createFlashView(root) {
         h('div', { class: 'spacer' }),
         clearLogBtn, stopBtn, startBtn),
       channelRow,
-      h('div', { class: 'flash-progress' },
-        h('div', { class: 'progress-track' }, progressBar), pctNode),
+      progressWrap,
       planLine,
       logNode);
   }
@@ -256,10 +259,16 @@ export function createFlashView(root) {
     logNode.scrollTop = logNode.scrollHeight;
   }
 
-  function setProgress(written, total) {
+  function setProgress(written, total, label) {
     const pct = total > 0 ? Math.min(100, Math.round((written / total) * 100)) : 0;
     progressBar.style.width = `${pct}%`;
     pctNode.textContent = `${pct}%`;
+    if (label) stageNode.textContent = label;
+  }
+
+  function setProgressState(state) {
+    progressWrap.classList.toggle('done', state === 'done');
+    progressWrap.classList.toggle('failed', state === 'failed');
   }
 
   function setFlashing(on) {
@@ -282,6 +291,25 @@ export function createFlashView(root) {
   // 固件文件
   // ---------------------------------------------------------------------
 
+  /**
+   * 规范成带绝对地址的写入段。
+   * .px4 只有整块 image；HEX/DFU/BIN 用解析出的段。若 HEX 没有 flash 基址
+   * （地址从 0x0000 开始），按卡片上的起始地址整体重定位。
+   */
+  function normalizeFirmwareSegments(parsed, baseAddress) {
+    let segs = parsed.image
+      ? [{ address: baseAddress, data: parsed.image }]
+      : parsed.segments.map((s) => ({ address: s.address ?? baseAddress, data: s.data }));
+    segs = segs.filter((s) => s.data && s.data.length);
+    if (!segs.length) return [];
+    const min = Math.min(...segs.map((s) => s.address));
+    if (min < 0x08000000) {
+      const delta = baseAddress - min;
+      segs = segs.map((s) => ({ ...s, address: s.address + delta }));
+    }
+    return segs.sort((a, b) => a.address - b.address);
+  }
+
   /** 解析并安装固件到对应的卡片（本地文件与在线下载共用）。 */
   async function installFirmwareEntry(kind, file) {
     let parsed;
@@ -291,29 +319,34 @@ export function createFlashView(root) {
       throw new Error(`固件解析失败：${err.message || err}`);
     }
     if (kind === 'boot') {
-      const img = parsed.image || (parsed.segments.length === 1 ? parsed.segments[0].data : null);
-      if (!img || !img.length) {
+      const segs = normalizeFirmwareSegments(parsed, bootAddress);
+      const bytes = segs.reduce((n, s) => n + s.data.length, 0);
+      if (!bytes) {
         throw new Error('bootloader 文件没有可写入的镜像');
       }
-      if (img.length > 0x20000) {
-        throw new Error(`这个文件有 ${fmtBytes(img.length)}，超过 bootloader 区 128 KB；`
+      if (bytes > 0x20000) {
+        throw new Error(`这个文件有 ${fmtBytes(bytes)}，超过 bootloader 区 128 KB；`
           + '看起来是 PX4 应用固件，请放到第 3 张卡片');
       }
-    }
-    const entry = { ...file, parsed };
-    if (kind === 'boot') {
-      bootFile = entry;
+      const first = segs[0].address;
+      const lastSeg = segs[segs.length - 1];
+      const end = lastSeg.address + lastSeg.data.length;
+      if (first < bootAddress || end > bootAddress + 0x20000) {
+        throw new Error(`bootloader 数据地址 ${hex(first)}–${hex(end)} 超出 `
+          + `${hex(bootAddress)}–${hex(bootAddress + 0x1ffff)}；请确认选的是 bootloader 专用文件、起始地址正确`);
+      }
+      bootFile = { ...file, parsed, segments: segs };
       bootPath.value = file.path || file.name;
-      renderFileSummary(bootSummary, entry, 'boot');
-      log('info', `已载入 bootloader：${file.name}（${fmtBytes(file.size)}）`);
+      renderFileSummary(bootSummary, bootFile, 'boot');
+      log('info', `已载入 bootloader：${file.name}（${fmtBytes(file.size)}，${segs.length} 段 / ${fmtBytes(bytes)}）`);
     } else {
-      px4File = entry;
+      px4File = { ...file, parsed };
       px4Path.value = file.path || file.name;
-      renderFileSummary(px4Summary, entry, 'px4');
+      renderFileSummary(px4Summary, px4File, 'px4');
       log('info', `已载入 PX4 固件：${file.name}（${fmtBytes(file.size)}）`);
     }
     updatePlan();
-    return entry;
+    return kind === 'boot' ? bootFile : px4File;
   }
 
   async function pickFirmware(kind) {
@@ -874,13 +907,14 @@ export function createFlashView(root) {
   function buildDfuSegments() {
     const segs = [];
     if (bootFile) {
-      // .px4（PX4FWv1）只有整块 image；HEX/DFU/BIN 则用解析出的段
-      if (bootFile.parsed.image) {
-        segs.push({ address: bootAddress, data: bootFile.parsed.image, source: 'bootloader' });
-      } else {
-        for (const s of bootFile.parsed.segments) {
-          segs.push({ address: s.address ?? bootAddress, data: s.data, source: 'bootloader' });
-        }
+      // 安装时已规范化：.px4 为整块 image，HEX/DFU 为合并后的绝对地址段
+      const bootSegs = bootFile.segments?.length
+        ? bootFile.segments
+        : (bootFile.parsed.image
+          ? [{ address: bootAddress, data: bootFile.parsed.image }]
+          : bootFile.parsed.segments.map((s) => ({ address: s.address ?? bootAddress, data: s.data })));
+      for (const s of bootSegs) {
+        segs.push({ address: s.address, data: s.data, source: 'bootloader' });
       }
     }
     if (px4File) {
@@ -1022,6 +1056,13 @@ export function createFlashView(root) {
           + '请只选 bootloader 或 PX4 其中一个', 'err', 5200);
         return;
       }
+      const badApp = px4File && !px4File.parsed.image
+        ? segs.find((s) => s.source === 'px4' && s.address < appAddress) : null;
+      if (badApp) {
+        toast(`PX4 卡片的 HEX 数据从 ${hex(badApp.address)} 开始，落在应用区 ${hex(appAddress)} 之前；`
+          + '请确认选的是链接到应用地址的固件（否则会覆盖 bootloader）', 'err', 6500);
+        return;
+      }
     }
 
     const yes = await confirmDialog({
@@ -1034,7 +1075,17 @@ export function createFlashView(root) {
 
     aborted = false;
     setFlashing(true);
-    setProgress(0, 1);
+    setProgressState(null);
+
+    const bootSegs = segs.filter((s) => s.source === 'bootloader');
+    const bootBytes = bootSegs.reduce((n, s) => n + s.data.length, 0);
+    const dfuBytes = segs.reduce((n, s) => n + s.data.length, 0);
+    const appImage = px4File ? serialImage() : null;
+    const appBytes = appImage ? appImage.length : 0;
+    // 两段流程把 bootloader 与应用的总字节数当作整体 100%，进度条不会在阶段
+    // 切换时从 100% 跳回 0%，操作员能一眼看出还剩多少。
+    const overall = twoStage ? bootBytes + appBytes : dfuBytes;
+    setProgress(0, ch === 'dfu' ? overall : appBytes, '准备写入…');
     log('warn', `===== 开始烧录（${ch === 'dfu' ? 'USB DFU' : '串口 Bootloader'}）=====`);
     const started = Date.now();
 
@@ -1042,18 +1093,18 @@ export function createFlashView(root) {
       if (ch === 'dfu') {
         if (twoStage) {
           // 生产流程：DFU 写 bootloader → 跳转运行 → bootloader 串口写应用
-          const bootSegs = segs.filter((s) => s.source === 'bootloader');
           const beforeKeys = new Set((await listSerialPorts()).map(portKey));
 
           log('info', '阶段 1/2：USB DFU 写入 bootloader');
-          setProgress(0, bootSegs.reduce((n, s) => n + s.data.length, 0));
+          setProgress(0, overall, `阶段 1/2 · 写入 Bootloader（${fmtBytes(bootBytes)}）`);
           await flashDfu(dfuDevice, bootSegs.map((s) => ({ address: s.address, data: s.data })), {
             startAddress: bootAddress,
             eraseMode: opts.erase ? 'mass' : 'none',
             pageSize: 0x20000,
             verify: opts.verify || opts.fullVerify,
             runAfter: true, // 必须让 bootloader 运行，才能进入串口阶段
-            onProgress: (w, t) => setProgress(w, t),
+            onProgress: (w) => setProgress(w, overall,
+              `阶段 1/2 · 写入 Bootloader（${fmtBytes(w)} / ${fmtBytes(bootBytes)}）`),
             log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
             aborted: () => aborted,
           });
@@ -1063,7 +1114,8 @@ export function createFlashView(root) {
           log('ok', 'Bootloader 写入完成，已发出跳转运行命令');
           log('info', '等待 bootloader 串口重新枚举（若是按 BOOT/DFU 键进入，请现在松开）…');
           ctx.status('等待 bootloader 串口…', 'busy');
-          setProgress(0, 1);
+          setProgress(bootBytes, overall,
+            `阶段 2/2 · 等待 Bootloader 串口（${fmtBytes(bootBytes)} / ${fmtBytes(overall)}）…`);
 
           const found = await waitBootloaderLink(beforeKeys);
           if (!found) {
@@ -1086,18 +1138,23 @@ export function createFlashView(root) {
 
           log('info', '阶段 2/2：串口写入 PX4 应用');
           const image = serialImage();
+          if (!image) throw new Error('当前 PX4 文件不能走串口 bootloader（只支持 .px4 / .bin）');
           const expectedBoardId = px4File?.parsed?.format === 'px4'
             ? (px4File.parsed.meta?.board_id ?? null) : null;
           log('info', `写入镜像 ${fmtBytes(image.length)}，board_id=${expectedBoardId ?? '不校验'}`);
+          setProgress(bootBytes, overall,
+            `阶段 2/2 · 写入 PX4 应用（0 B / ${fmtBytes(image.length)}）`);
           const res = await flashPx4(blLink, image, {
             expectedBoardId,
             verify: opts.verify,
             runAfter: opts.runAfter,
-            onProgress: (w, t) => setProgress(w, t),
+            onProgress: (w) => setProgress(bootBytes + w, overall,
+              `阶段 2/2 · 写入 PX4 应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
             log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
             aborted: () => aborted,
           });
-          setProgress(image.length, image.length);
+          setProgress(overall, overall, '烧录完成：Bootloader + PX4 应用');
+          setProgressState('done');
           log('ok', `应用烧录完成：board_id=${res.device.boardId}，${res.bytes} 字节，`
             + `总耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
           toast('Bootloader + PX4 烧录完成', 'ok', 5000);
@@ -1107,16 +1164,21 @@ export function createFlashView(root) {
             await closeBootloaderSerial();
           }
         } else {
+          const label = bootFile ? 'USB DFU · 写入 Bootloader' : 'USB DFU · 写入 PX4 应用';
+          setProgress(0, dfuBytes, `${label}（${fmtBytes(dfuBytes)}）`);
           await flashDfu(dfuDevice, segs.map((s) => ({ address: s.address, data: s.data })), {
             startAddress: bootAddress,
             eraseMode: opts.erase ? (bootFile ? 'mass' : 'pages') : 'none',
             pageSize: 0x20000,
             verify: opts.verify || opts.fullVerify,
             runAfter: opts.runAfter,
-            onProgress: (w, t) => setProgress(w, t),
+            onProgress: (w) => setProgress(w, dfuBytes,
+              `${label}（${fmtBytes(w)} / ${fmtBytes(dfuBytes)}）`),
             log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
             aborted: () => aborted,
           });
+          setProgress(dfuBytes, dfuBytes, '烧录完成');
+          setProgressState('done');
           log('ok', `DFU 烧录完成（${((Date.now() - started) / 1000).toFixed(1)} s）`);
           toast('DFU 烧录完成', 'ok', 4500);
           ctx.status('DFU 烧录完成', 'ok');
@@ -1124,18 +1186,22 @@ export function createFlashView(root) {
         }
       } else {
         const image = serialImage();
+        if (!image) throw new Error('当前 PX4 文件不能走串口 bootloader（只支持 .px4 / .bin）');
         const expectedBoardId = px4File?.parsed?.format === 'px4'
           ? (px4File.parsed.meta?.board_id ?? null) : null;
         log('info', `写入镜像 ${fmtBytes(image.length)}，board_id=${expectedBoardId ?? '不校验'}`);
+        setProgress(0, image.length, `串口 · 写入 PX4 应用（0 B / ${fmtBytes(image.length)}）`);
         const res = await flashPx4(blLink, image, {
           expectedBoardId,
           verify: opts.verify,
           runAfter: opts.runAfter,
-          onProgress: (w, t) => setProgress(w, t),
+          onProgress: (w) => setProgress(w, image.length,
+            `串口 · 写入 PX4 应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
           log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
           aborted: () => aborted,
         });
-        setProgress(image.length, image.length);
+        setProgress(image.length, image.length, '烧录完成：PX4 应用');
+        setProgressState('done');
         log('ok', `串口烧录完成：board_id=${res.device.boardId}，${res.bytes} 字节，`
           + `${((Date.now() - started) / 1000).toFixed(1)} s`);
         toast('PX4 固件烧录完成', 'ok', 4500);
@@ -1148,18 +1214,21 @@ export function createFlashView(root) {
       log('ok', '===== 烧录流程结束 =====');
       log('info', '提示：重新连接飞控后，用「基础测试 / 启动日志」确认新固件正常启动。');
     } catch (err) {
+      // 失败/中止时保留中断处的百分比：进度条停在哪里，操作员就知道写到了哪里。
+      setProgressState('failed');
       if (aborted) {
+        stageNode.textContent = '已中止（Flash 可能半写）';
         log('warn', '烧录已被操作员中止。Flash 可能处于半写状态，请重新完整烧录。');
         toast('已中止烧录；请重新完整烧录', 'warn', 5200);
         ctx.status('烧录中止（可能半写）', 'err');
       } else {
+        stageNode.textContent = '烧录失败';
         log('err', `烧录失败：${err.message || err}`);
         toast(`烧录失败：${err.message || err}`, 'err', 6000);
         ctx.status(`烧录失败：${err.message || err}`, 'err');
       }
     } finally {
       setFlashing(false);
-      setProgress(100, 100);
     }
   }
 

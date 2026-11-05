@@ -695,9 +695,18 @@ table.results td.c-detail { white-space: nowrap; overflow: hidden; text-overflow
 .flash-run { display: flex; flex-direction: column; overflow: hidden; }
 .flash-run-head { display: flex; align-items: center; gap: 10px; padding: 11px 13px; border-bottom: 1px solid var(--line-soft); }
 .flash-run-head .spacer { flex: 1; }
-.flash-progress { display: flex; align-items: center; gap: 12px; padding: 12px 13px 8px; }
-.flash-progress .progress-track { height: 8px; }
+.flash-progress { display: flex; flex-direction: column; gap: 7px; padding: 11px 13px 8px; }
+.flash-progress .fp-top { display: flex; align-items: baseline; gap: 10px; }
+.flash-progress .fp-label { flex: 1; min-width: 0; font-size: 11px; line-height: 1.4; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 竖向布局里不能沿用 .progress-track 的 flex:1（会把高度压成 2px） */
+.flash-progress .progress-track { flex: 0 0 10px; height: 10px; }
+.flash-progress .progress-bar { transition: width .2s linear; }
 .flash-progress .pct { font: 700 18px/1 var(--mono); color: var(--accent); min-width: 54px; text-align: right; }
+.flash-progress.done .progress-bar { background: linear-gradient(90deg, #22c55e, #4ade80); box-shadow: 0 0 12px rgba(74, 222, 128, .5); }
+.flash-progress.done .pct { color: #79f2b1; }
+.flash-progress.failed .progress-bar { background: linear-gradient(90deg, #dc2626, #f87171); box-shadow: 0 0 12px rgba(248, 113, 113, .45); }
+.flash-progress.failed .pct { color: #ff9c97; }
+.flash-progress.failed .fp-label { color: #ff9c97; }
 .flash-log { height: 210px; margin: 4px 13px 13px; padding: 9px 11px; border-radius: 8px; background: #050b14; border: 1px solid var(--line-soft); overflow-y: auto; font: 10.5px/1.6 var(--mono); color: #9fb4cf; white-space: pre-wrap; word-break: break-word; }
 .flash-log .l-info { color: #9fb4cf; }
 .flash-log .l-ok { color: #79f2b1; }

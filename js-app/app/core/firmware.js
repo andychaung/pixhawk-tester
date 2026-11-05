@@ -41,7 +41,38 @@ export function parseIntelHex(text) {
   }
   if (!segments.length) throw new FirmwareError('HEX 没有数据记录');
   if (!eof) throw new FirmwareError('HEX 缺少 EOF 记录（文件可能被截断）');
-  return segments.sort((a, b) => a.address - b.address);
+  // Intel HEX 通常每行 16 B 一条记录；不合并会变成上千个 16 B 段，
+  // DFU 每段都要 SET_ADDRESS 并占一个块号，既慢又容易超过块号范围。
+  return mergeContiguous(segments);
+}
+
+function mergeContiguous(segments) {
+  const sorted = segments.slice().sort((a, b) => a.address - b.address);
+  const out = [];
+  let run = null;
+  for (const seg of sorted) {
+    if (run && run.address + run.length === seg.address) {
+      run.chunks.push(seg.data);
+      run.length += seg.data.length;
+    } else {
+      if (run) out.push(flushRun(run));
+      run = { address: seg.address, length: seg.data.length, chunks: [seg.data] };
+    }
+  }
+  if (run) out.push(flushRun(run));
+  return out;
+}
+
+// 一次分配、一次拷贝：逐条 new Uint8Array 合并会让 2 MB 的 HEX 退化成
+// 上百 GB 的拷贝量（记录数是 16 B 一条）。
+function flushRun(run) {
+  const data = new Uint8Array(run.length);
+  let off = 0;
+  for (const chunk of run.chunks) {
+    data.set(chunk, off);
+    off += chunk.length;
+  }
+  return { address: run.address, data };
 }
 
 export function parseDfuSe(data) {
