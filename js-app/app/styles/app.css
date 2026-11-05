@@ -648,6 +648,20 @@ table.results td.c-detail { white-space: nowrap; overflow: hidden; text-overflow
 .flash-card { display: flex; flex-direction: column; min-width: 0; }
 .flash-card .card-head { padding: 11px 13px; }
 .flash-card .card-body { display: flex; flex-direction: column; gap: 11px; flex: 1; }
+.official-card { margin-bottom: 10px; }
+.official-card .card-head { padding: 10px 13px; }
+.official-body { display: flex; flex-direction: column; gap: 7px; padding: 10px 13px 12px; }
+.fw-row { flex-wrap: wrap; gap: 8px; }
+.fw-boot-check { margin: 0 4px; }
+.fw-info { flex: 1 1 260px; min-width: 200px; color: var(--muted); }
+.fw-progress { display: flex; align-items: center; gap: 10px; }
+.fw-progress .progress-track { height: 6px; }
+.fw-progress .pct { min-width: 48px; text-align: right; font: 700 12px/1 var(--mono); color: var(--accent); }
+.fw-status { font-size: 10.5px; line-height: 1.5; color: var(--muted); font-family: var(--mono); word-break: break-all; }
+.fw-status.ok { color: #79f2b1; }
+.fw-status.warn { color: #ffcf7a; }
+.fw-status.err { color: #ff9c97; }
+.fc-title .num.wide { width: auto; padding: 0 7px; }
 .fc-title { display: flex; align-items: center; gap: 8px; }
 .fc-title .num { width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center; font: 700 10px/1 var(--mono); color: #7dd3fc; background: rgba(56, 189, 248, .12); border: 1px solid rgba(56, 189, 248, .3); }
 .fc-title h3 { font-size: 12.5px; font-weight: 700; }

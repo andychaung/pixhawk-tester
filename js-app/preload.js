@@ -10,6 +10,14 @@ contextBridge.exposeInMainWorld('native', {
   appInfo: () => ipcRenderer.invoke('app:info'),
   openDevTools: () => ipcRenderer.invoke('app:open-devtools'),
 
+  listFirmwareReleases: (options) => ipcRenderer.invoke('fw:releases', options),
+  downloadFirmware: (payload) => ipcRenderer.invoke('fw:download', payload),
+  onFirmwareProgress: (cb) => {
+    const fn = (_e, info) => cb(info);
+    ipcRenderer.on('fw:progress', fn);
+    return () => ipcRenderer.removeListener('fw:progress', fn);
+  },
+
   chooseSerial: (portId) => ipcRenderer.invoke('serial:choose', portId),
   requestSerialPort: () => ipcRenderer.invoke('serial:request'),
   chooseUsb: (deviceId) => ipcRenderer.invoke('usb:choose', deviceId),

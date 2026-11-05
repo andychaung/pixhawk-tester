@@ -164,6 +164,50 @@ export function createFlashView(root) {
     ),
   );
 
+  // ---- PX4 官方固件卡片 ------------------------------------------------
+
+  const fwState = { channels: [], loaded: false, loading: false, busy: false };
+
+  const fwChannelSelect = h('select', { class: 'select', style: 'width:190px' },
+    h('option', { value: 'stable', text: '稳定版（stable）' }),
+    h('option', { value: 'beta', text: 'Beta 测试版（beta）' }),
+    h('option', { value: 'master', text: '开发版（master）' }));
+  const fwInfo = h('div', { class: 'fw-info hint-line', text: '正在查询 PX4 构建服务器…' });
+  const fwRefreshBtn = h('button', { class: 'btn sm', text: '刷新信息' });
+  const fwBootCheck = h('input', { type: 'checkbox', checked: true });
+  const fwFillBtn = h('button', { class: 'btn sm primary', text: '下载并填入' });
+  const fwFlashBtn = h('button', { class: 'btn sm green', text: '下载并烧录' });
+  const fwStatus = h('div', { class: 'fw-status', text: '正在连接 PX4 构建服务器…' });
+  const fwBar = h('div', { class: 'progress-bar' });
+  const fwPct = h('div', { class: 'pct', text: '' });
+
+  const officialCard = h('div', { class: 'card official-card' },
+    h('div', { class: 'card-head' },
+      h('div', { class: 'fc-title' },
+        h('span', { class: 'num wide', text: 'PX4' }),
+        h('h3', { text: '官方固件（在线下载并烧录）' }),
+        h('div', { class: 'spacer' }),
+        fwRefreshBtn)),
+    h('div', { class: 'official-body' },
+      h('div', { class: 'row fw-row' },
+        fwChannelSelect,
+        fwInfo,
+        h('label', { class: 'check fw-boot-check', title: 'DFU 路径会先写 bootloader 再写应用；串口路径只写应用' },
+          fwBootCheck, '同时更新 Bootloader'),
+        h('div', { class: 'spacer' }),
+        fwFillBtn, fwFlashBtn),
+      h('div', { class: 'fw-progress' },
+        h('div', { class: 'progress-track' }, fwBar),
+        fwPct),
+      h('div', { class: 'row' }, fwStatus),
+      h('div', { class: 'hint-line' },
+        '与 QGroundControl 同源：从 PX4 构建服务器 px4-travis.s3.amazonaws.com 下载 px4_fmu-v6x 固件。'
+        + '首次下载受线路影响可能需要数分钟，之后同一通道复用本地缓存（几秒）。'
+        + '下载完成后自动填到下方「Bootloader / PX4 固件」卡片，再点「开始烧录」确认执行；'
+        + '「下载并烧录」会在检测到 DFU 设备或 Bootloader 串口时直接进入确认框。'),
+    ),
+  );
+
   // ---------------------------------------------------------------------
   // 运行卡片
   // ---------------------------------------------------------------------
@@ -231,46 +275,53 @@ export function createFlashView(root) {
     detectBtn.disabled = on;
     channelSelect.disabled = on;
     startBtn.textContent = on ? '烧录中…' : '⇩ 开始烧录（自动顺序）';
+    syncFwButtons();
   }
 
   // ---------------------------------------------------------------------
   // 固件文件
   // ---------------------------------------------------------------------
 
+  /** 解析并安装固件到对应的卡片（本地文件与在线下载共用）。 */
+  async function installFirmwareEntry(kind, file) {
+    let parsed;
+    try {
+      parsed = await parseFirmware(file);
+    } catch (err) {
+      throw new Error(`固件解析失败：${err.message || err}`);
+    }
+    if (kind === 'boot') {
+      const img = parsed.image || (parsed.segments.length === 1 ? parsed.segments[0].data : null);
+      if (!img || !img.length) {
+        throw new Error('bootloader 文件没有可写入的镜像');
+      }
+      if (img.length > 0x20000) {
+        throw new Error(`这个文件有 ${fmtBytes(img.length)}，超过 bootloader 区 128 KB；`
+          + '看起来是 PX4 应用固件，请放到第 3 张卡片');
+      }
+    }
+    const entry = { ...file, parsed };
+    if (kind === 'boot') {
+      bootFile = entry;
+      bootPath.value = file.path || file.name;
+      renderFileSummary(bootSummary, entry, 'boot');
+      log('info', `已载入 bootloader：${file.name}（${fmtBytes(file.size)}）`);
+    } else {
+      px4File = entry;
+      px4Path.value = file.path || file.name;
+      renderFileSummary(px4Summary, entry, 'px4');
+      log('info', `已载入 PX4 固件：${file.name}（${fmtBytes(file.size)}）`);
+    }
+    updatePlan();
+    return entry;
+  }
+
   async function pickFirmware(kind) {
     try {
       const path = await window.native.pickFile({ title: kind === 'boot' ? '选择 Bootloader 固件' : '选择 PX4 固件', filters: DFU_FILTERS });
       if (!path) return;
       const file = await window.native.readFile(path);
-      let parsed;
-      try {
-        parsed = await parseFirmware(file);
-      } catch (err) {
-        throw new Error(`固件解析失败：${err.message || err}`);
-      }
-      if (kind === 'boot') {
-        const img = parsed.image || (parsed.segments.length === 1 ? parsed.segments[0].data : null);
-        if (!img || !img.length) {
-          throw new Error('bootloader 文件没有可写入的镜像');
-        }
-        if (img.length > 0x20000) {
-          throw new Error(`这个文件有 ${fmtBytes(img.length)}，超过 bootloader 区 128 KB；`
-            + '看起来是 PX4 应用固件，请放到第 3 张卡片');
-        }
-      }
-      const entry = { ...file, parsed };
-      if (kind === 'boot') {
-        bootFile = entry;
-        bootPath.value = path;
-        renderFileSummary(bootSummary, entry, 'boot');
-        log('info', `已载入 bootloader：${file.name}（${fmtBytes(file.size)}）`);
-      } else {
-        px4File = entry;
-        px4Path.value = path;
-        renderFileSummary(px4Summary, entry, 'px4');
-        log('info', `已载入 PX4 固件：${file.name}（${fmtBytes(file.size)}）`);
-      }
-      updatePlan();
+      await installFirmwareEntry(kind, file);
     } catch (err) {
       toast(err.message || String(err), 'err', 5200);
       log('err', err.message || String(err));
@@ -334,10 +385,12 @@ export function createFlashView(root) {
         h('div', { class: 'db-line', text: `VID:PID ${dfuInfo.vidPid}` }),
         h('div', { class: 'db-line', text: `SN ${dfuInfo.serial || '（无）'}` }),
         h('div', { class: 'db-line', text: '接口 class 0xFE · DFU 已授权' }),
-        dfuInfo.trusted ? null : h('div', { class: 'flash-note danger', style: 'margin-top:8px' },
-          '这不是已知的 PX4/STM32 厂商（0x0483 / 0x26ac / 0x3185）。'
-          + '自动模式不会选中它；若仍要烧录，请确认它就是待烧的飞控 bootloader。'),
       );
+      if (!dfuInfo.trusted) {
+        dfuDeviceBox.append(h('div', { class: 'flash-note danger', style: 'margin-top:8px' },
+          '这不是已知的 PX4/STM32 厂商（0x0483 / 0x26ac / 0x3185）。'
+          + '自动模式不会选中它；若仍要烧录，请确认它就是待烧的飞控 bootloader。'));
+      }
     } else if (!hasWebUsb()) {
       dfuDeviceBox.append(h('div', { class: 'device-empty', text: '当前环境不支持 WebUSB' }));
     } else {
@@ -572,6 +625,214 @@ export function createFlashView(root) {
   closeBlBtn.addEventListener('click', closeBootloaderSerial);
 
   // ---------------------------------------------------------------------
+  // PX4 官方固件（在线）
+  // ---------------------------------------------------------------------
+
+  function currentChannelInfo() {
+    return fwState.channels.find((c) => c.id === fwChannelSelect.value) || null;
+  }
+
+  function channelLabel() {
+    const opt = fwChannelSelect.options[fwChannelSelect.selectedIndex];
+    return opt ? opt.textContent.replace(/（.*?）/g, '').trim() : fwChannelSelect.value;
+  }
+
+  function setFwStatus(text, level) {
+    fwStatus.textContent = text;
+    fwStatus.classList.remove('ok', 'warn', 'err');
+    if (level) fwStatus.classList.add(level);
+  }
+
+  function setFwProgress(pct, text) {
+    const v = Math.max(0, Math.min(100, Number(pct) || 0));
+    fwBar.style.width = `${v}%`;
+    fwPct.textContent = text !== undefined ? text : (v > 0 ? `${v}%` : '');
+  }
+
+  function updateFwInfo() {
+    const c = currentChannelInfo();
+    if (!c) {
+      fwInfo.textContent = fwState.loading ? '正在查询构建信息…' : '尚未查询构建信息';
+      return;
+    }
+    if (!c.app?.ok) {
+      fwInfo.textContent = '该通道暂未查到构建（仍可尝试下载），请点「刷新信息」';
+      return;
+    }
+    const when = c.app.updated ? new Date(c.app.updated).toLocaleString() : '时间未知';
+    const boot = c.bootloader?.ok ? `Bootloader ${fmtBytes(c.bootloader.size)}` : 'Bootloader 不可用';
+    fwInfo.textContent = `最新构建 ${when} · 应用 ${fmtBytes(c.app.size)} · ${boot}`;
+  }
+
+  function syncFwButtons() {
+    const idle = !flashing && !fwState.busy;
+    fwChannelSelect.disabled = !idle;
+    fwBootCheck.disabled = !idle;
+    fwRefreshBtn.disabled = !idle || fwState.loading;
+    fwFillBtn.disabled = !idle;
+    fwFlashBtn.disabled = !idle;
+    fwRefreshBtn.textContent = fwState.loading ? '查询中…' : '刷新信息';
+  }
+
+  async function loadReleases(force = false) {
+    if (typeof window.native?.listFirmwareReleases !== 'function') {
+      setFwStatus('在线固件功能需要桌面版（Electron）环境', 'err');
+      return;
+    }
+    if (fwState.loading) return;
+    fwState.loading = true;
+    syncFwButtons();
+    setFwStatus('正在查询 PX4 构建服务器（与 QGC 同源）…');
+    try {
+      const res = await window.native.listFirmwareReleases({ force });
+      fwState.channels = Array.isArray(res?.channels) ? res.channels : [];
+      fwState.loaded = fwState.channels.some((c) => c.app?.ok || c.bootloader?.ok);
+      updateFwInfo();
+      if (!res?.ok) {
+        setFwStatus(res?.error || 'PX4 构建服务器不可达', 'err');
+      } else {
+        setFwStatus('已连接 PX4 构建服务器：下载地址与 QGroundControl 相同', 'ok');
+      }
+    } catch (err) {
+      setFwStatus(`查询构建服务器失败：${err.message || err}`, 'err');
+    } finally {
+      fwState.loading = false;
+      updateFwInfo();
+      syncFwButtons();
+    }
+  }
+
+  async function downloadOne(channel, kind, label) {
+    const res = await window.native.downloadFirmware({ channel, kind });
+    if (!res?.ok) {
+      if (res?.notFound) return null;
+      throw new Error(res?.error || '下载失败');
+    }
+    if (res.cached) {
+      log('info', `${label} 使用本地缓存：${res.name}（${fmtBytes(res.size)}）${res.offline ? '（服务器不可达）' : ''}`);
+      setFwStatus(`${label} 使用本地缓存（${fmtBytes(res.size)}）`);
+    } else {
+      log('ok', `${label} 下载完成：${res.name}（${fmtBytes(res.size)}）`);
+    }
+    return window.native.readFile(res.path);
+  }
+
+  /**
+   * 下载并烧录前找到目标：优先已选 DFU 设备，其次是已连接的 Bootloader 串口；
+   * 若当前连着应用固件，则发一次重启到 bootloader 等它枚举。
+   */
+  async function ensureFlashTarget() {
+    if (dfuDevice) return 'dfu';
+    if (blLink?.isOpen) return 'serial';
+    if (ctx?.connected && ctx?.conn?.reboot) {
+      try {
+        const beforeKeys = new Set((await listSerialPorts()).map(portKey));
+        log('info', '检测到已连接的飞控，发送重启到 bootloader 命令…');
+        setFwStatus('正在让飞控重启进入 Bootloader…');
+        await ctx.conn.reboot({ bootloader: true });
+        await sleep(1200);
+        try { await ctx.disconnect({ quiet: true }); } catch (_) { /* noop */ }
+        const found = await waitBootloaderLink(beforeKeys, 15000);
+        if (found) {
+          adoptBootloaderLink(found.link, found.port);
+          return 'serial';
+        }
+        log('warn', '没有等到 Bootloader 串口，再尝试检测 DFU 设备');
+      } catch (err) {
+        log('warn', `重启到 bootloader 失败：${err.message || err}`);
+      }
+    }
+    await detectDfu();
+    return dfuDevice ? 'dfu' : null;
+  }
+
+  async function downloadAndUse({ flash }) {
+    if (flashing || fwState.busy) return;
+    if (fwState.loading) { toast('构建信息还在查询，请稍候', 'warn'); return; }
+    const channel = fwChannelSelect.value;
+    const name = channelLabel();
+
+    fwState.busy = true;
+    startBtn.disabled = true;
+    syncFwButtons();
+    setFwProgress(0, '');
+    const t0 = Date.now();
+    let bootUsed = false;
+    try {
+      setFwStatus(`正在下载 ${name} 应用固件…`);
+      const appFile = await downloadOne(channel, 'app', `${name} 应用固件`);
+      if (!appFile) throw new Error(`构建服务器的 ${channel} 通道没有 px4_fmu-v6x_default.px4`);
+      const appEntry = await installFirmwareEntry('px4', appFile);
+      const version = appEntry.parsed?.meta?.git_identity || '';
+      log('ok', `官方应用固件已填入第 3 张卡片${version ? `（${version}）` : ''}`);
+
+      if (fwBootCheck.checked) {
+        setFwStatus(`正在下载 ${name} Bootloader…`);
+        const bootAsset = await downloadOne(channel, 'bootloader', `${name} Bootloader`);
+        if (bootAsset) {
+          await installFirmwareEntry('boot', bootAsset);
+          bootUsed = true;
+          log('ok', `官方 Bootloader 已填入第 2 张卡片`);
+        } else {
+          log('warn', `${channel} 通道没有 Bootloader 文件，本次只更新 PX4 应用`);
+          toast('该通道没有 Bootloader 文件，本次只更新 PX4 应用', 'warn', 5200);
+        }
+      } else {
+        log('info', '未勾选「同时更新 Bootloader」，只更新 PX4 应用');
+      }
+
+      const secs = ((Date.now() - t0) / 1000).toFixed(1);
+      setFwProgress(100, '100%');
+      const parts = [`${name} ${version || '应用固件'}`.trim()];
+      if (bootUsed) parts.push('Bootloader');
+      setFwStatus(`已就绪：${parts.join(' + ')} · 用时 ${secs} s`, 'ok');
+      if (!flash) {
+        toast('官方固件已下载并填入', 'ok', 3600);
+        return;
+      }
+
+      toast('固件已下载，正在准备烧录通道…', 'info', 3200);
+      const target = await ensureFlashTarget();
+      if (!target) {
+        setFwStatus('固件已就绪：未检测到 DFU 设备或 Bootloader 串口', 'warn');
+        toast('固件已填入，但未检测到 DFU 设备或 Bootloader 串口；连接后点「开始烧录」', 'warn', 6500);
+        log('warn', '官方固件已就绪；请选择 DFU 设备或连接 Bootloader 串口后再开始烧录');
+        dfuCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      log('info', `烧录通道：${target === 'dfu' ? 'USB DFU' : '串口 Bootloader'}（${name}）`);
+      fwState.busy = false;
+      syncFwButtons();
+      await startFlash();
+    } catch (err) {
+      setFwStatus(`下载 / 准备烧录失败：${err.message || err}`, 'err');
+      log('err', `官方固件流程失败：${err.message || err}`);
+      toast(`官方固件流程失败：${err.message || err}`, 'err', 6000);
+    } finally {
+      fwState.busy = false;
+      startBtn.disabled = flashing;
+      syncFwButtons();
+    }
+  }
+
+  fwChannelSelect.addEventListener('change', () => { updateFwInfo(); syncFwButtons(); });
+  fwRefreshBtn.addEventListener('click', () => loadReleases(true));
+  fwFillBtn.addEventListener('click', () => downloadAndUse({ flash: false }));
+  fwFlashBtn.addEventListener('click', () => downloadAndUse({ flash: true }));
+
+  if (typeof window.native?.onFirmwareProgress === 'function') {
+    window.native.onFirmwareProgress((info) => {
+      if (!fwState.busy || !info) return;
+      const label = info.kind === 'bootloader' ? 'Bootloader' : '应用固件';
+      const size = info.total > 0
+        ? `${fmtBytes(info.received)} / ${fmtBytes(info.total)}`
+        : fmtBytes(info.received);
+      setFwStatus(`正在下载${label} ${size}…`);
+      setFwProgress(info.pct || 0, info.pct ? `${info.pct}%` : '');
+    });
+  }
+
+  // ---------------------------------------------------------------------
   // 模式
   // ---------------------------------------------------------------------
 
@@ -713,6 +974,7 @@ export function createFlashView(root) {
 
   async function startFlash() {
     if (flashing) return;
+    if (fwState.busy) { toast('官方固件还在下载，请稍候再开始烧录', 'warn'); return; }
     const ch = currentChannel();
     const twoStage = isTwoStage(ch);
 
@@ -923,15 +1185,18 @@ export function createFlashView(root) {
 
   root.append(h('div', { class: 'flash-view' },
     hero,
+    officialCard,
     h('div', { class: 'flash-grid' }, dfuCard, bootCard, px4Card),
     buildRunCard(),
   ));
 
+  updateFwInfo();
   renderDfu();
   renderBlStatus();
   setMode('auto');
   log('info', '烧录页就绪。写 Flash 前必须确认文件、通道与地址。');
   log('info', 'DFU 路径需要 Windows 已绑定 WinUSB 驱动；串口路径需要飞控处于 bootloader。');
+  log('info', '「官方固件」从 PX4 构建服务器（与 QGC 同源）拉取 px4_fmu-v6x 固件，下载后填入卡片并要求确认再写 Flash。');
 
   return {
     element: root,
@@ -939,6 +1204,7 @@ export function createFlashView(root) {
       active = true;
       scheduleDetect();
       updatePlan();
+      if (!fwState.loaded && !fwState.loading) loadReleases();
     },
     deactivate() {
       active = false;

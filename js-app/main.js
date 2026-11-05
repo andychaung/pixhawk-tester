@@ -11,12 +11,13 @@
  *  - 串口数据全部走渲染进程（Web Serial），主进程不碰串口，避免二次占用。
  */
 
-const { app, BrowserWindow, session, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, session, ipcMain, dialog, net } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { Readable } = require('node:stream');
 const { execFile } = require('node:child_process');
 
 const APP_ROOT = __dirname;
@@ -78,6 +79,214 @@ function lastPickDir() {
     return fs.statSync(dir).isDirectory() ? dir : undefined;
   } catch (_) {
     return undefined;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// PX4 官方固件（与 QGroundControl 同源：PX4 构建服务器）
+// ---------------------------------------------------------------------------
+
+const FW_BASE = 'https://px4-travis.s3.amazonaws.com/Firmware';
+const FW_CHANNELS = [
+  { id: 'stable', name: '稳定版' },
+  { id: 'beta', name: 'Beta 测试版' },
+  { id: 'master', name: '开发版（master）' },
+];
+const FW_ASSETS = {
+  app: 'px4_fmu-v6x_default.px4',
+  bootloader: 'px4_fmu-v6x_bootloader.px4',
+};
+
+let fwChannelCache = { at: 0, list: [] };
+let fwChannelLoading = null;
+let fwChannelError = '';
+
+function fwChannelDef(channel) {
+  return FW_CHANNELS.find((c) => c.id === channel) || null;
+}
+
+function fwUrl(channel, kind) {
+  return `${FW_BASE}/${channel}/${FW_ASSETS[kind]}`;
+}
+
+function fwCacheDir(channel) {
+  return path.join(app.getPath('userData'), 'firmware-cache', 'px4-s3', channel);
+}
+
+/** HEAD 一次远端文件，拿到大小 / ETag / 最后修改时间，用于判断缓存是否过期。 */
+async function fwHead(url, timeoutMs = 12000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await net.fetch(url, { method: 'HEAD', signal: controller.signal, redirect: 'follow', cache: 'no-store' });
+    return {
+      ok: res.ok,
+      status: res.status,
+      size: Number(res.headers.get('content-length') || 0),
+      etag: res.headers.get('etag') || '',
+      lastModified: res.headers.get('last-modified') || '',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchFwChannels(force = false) {
+  if (!force && fwChannelCache.list.length && Date.now() - fwChannelCache.at < 5 * 60 * 1000) {
+    return fwChannelCache.list;
+  }
+  if (fwChannelLoading) return fwChannelLoading;
+  fwChannelLoading = (async () => {
+    try {
+      const list = await Promise.all(FW_CHANNELS.map(async (ch) => {
+        const [app, boot] = await Promise.all([
+          fwHead(fwUrl(ch.id, 'app')).catch(() => null),
+          fwHead(fwUrl(ch.id, 'bootloader')).catch(() => null),
+        ]);
+        return {
+          id: ch.id,
+          name: ch.name,
+          appUrl: fwUrl(ch.id, 'app'),
+          bootUrl: fwUrl(ch.id, 'bootloader'),
+          app: app ? { ok: app.ok, size: app.size, updated: app.lastModified, etag: app.etag } : null,
+          bootloader: boot ? { ok: boot.ok, size: boot.size, updated: boot.lastModified, etag: boot.etag } : null,
+        };
+      }));
+      fwChannelError = '';
+      fwChannelCache = { at: Date.now(), list };
+      return list;
+    } catch (err) {
+      fwChannelError = String(err.message || err);
+      if (fwChannelCache.list.length) return fwChannelCache.list;
+      // 完全连不上时仍返回通道定义，让操作员看到入口和错误
+      return FW_CHANNELS.map((ch) => ({
+        id: ch.id, name: ch.name,
+        appUrl: fwUrl(ch.id, 'app'), bootUrl: fwUrl(ch.id, 'bootloader'),
+        app: null, bootloader: null,
+      }));
+    } finally {
+      fwChannelLoading = null;
+    }
+  })();
+  return fwChannelLoading;
+}
+
+async function sha256File(file) {
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+/**
+ * 下载 PX4 构建服务器固件到 userData/firmware-cache/px4-s3/<channel>/。
+ * 先写 .part 再改名；用 HEAD 的 ETag/大小判断缓存是否过期，连不上时沿用旧缓存。
+ */
+async function downloadFirmwareAsset(sender, { channel, kind }) {
+  const def = fwChannelDef(channel);
+  if (!def) throw new Error('未知固件通道');
+  if (!['app', 'bootloader'].includes(kind)) throw new Error('未知固件类型');
+  const name = FW_ASSETS[kind];
+  const url = fwUrl(channel, kind);
+  const dir = fwCacheDir(channel);
+  const dest = path.join(dir, name);
+  const metaFile = `${dest}.meta.json`;
+
+  const remote = await fwHead(url).catch(() => null);
+  if (remote?.status === 404) {
+    return { ok: false, notFound: true, status: 404, url, name, channel };
+  }
+
+  const hit = await fsp.stat(dest).catch(() => null);
+  let cachedMeta = null;
+  try { cachedMeta = JSON.parse(await fsp.readFile(metaFile, 'utf-8')); } catch (_) { /* noop */ }
+
+  const sameEtag = Boolean(remote?.etag && cachedMeta?.etag === remote.etag);
+  const sameSize = Boolean(remote?.size > 0 && hit?.size === remote.size);
+  // 有 ETag 时必须以 ETag 为准，避免同尺寸的新构建被误判为缓存命中
+  const freshBy = (remote?.etag && cachedMeta?.etag) ? sameEtag : sameSize;
+  const cachedFresh = Boolean(hit && hit.isFile() && hit.size > 1024 && freshBy);
+  if (cachedFresh) {
+    const sha256 = cachedMeta?.sha256 || await sha256File(dest);
+    if (sender && !sender.isDestroyed()) {
+      sender.send('fw:progress', { channel, kind, received: hit.size, total: hit.size, pct: 100, cached: true });
+    }
+    return { ok: true, cached: true, path: dest, name, size: hit.size, sha256, url, channel };
+  }
+  if (!remote && hit && hit.isFile() && hit.size > 1024) {
+    // 构建服务器暂时不可达：还能重烧上次下载的文件
+    const sha256 = cachedMeta?.sha256 || await sha256File(dest);
+    if (sender && !sender.isDestroyed()) {
+      sender.send('fw:progress', { channel, kind, received: hit.size, total: hit.size, pct: 100, cached: true });
+    }
+    return { ok: true, cached: true, offline: true, path: dest, name, size: hit.size, sha256, url, channel };
+  }
+
+  await fsp.mkdir(dir, { recursive: true });
+  const part = `${dest}.part`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20 * 60 * 1000);
+  let out = null;
+  try {
+    const res = await net.fetch(`${url}?t=${Date.now()}`, { signal: controller.signal, redirect: 'follow', cache: 'no-store' });
+    if (res.status === 404) {
+      try { await res.body?.cancel(); } catch (_) { /* noop */ }
+      return { ok: false, notFound: true, status: 404, url, name, channel };
+    }
+    if (!res.ok) throw new Error(`下载失败：HTTP ${res.status}`);
+    const total = Number(res.headers.get('content-length') || remote?.size || 0);
+    out = fs.createWriteStream(part);
+    const hash = crypto.createHash('sha256');
+    let received = 0;
+    let lastSent = 0;
+    const sendProgress = (forceSend = false) => {
+      const now = Date.now();
+      if (!forceSend && now - lastSent < 150) return;
+      lastSent = now;
+      if (sender && !sender.isDestroyed()) {
+        sender.send('fw:progress', {
+          channel, kind, received, total,
+          pct: total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0,
+        });
+      }
+    };
+    if (res.body) {
+      for await (const chunk of Readable.fromWeb(res.body)) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        hash.update(buf);
+        received += buf.length;
+        if (!out.write(buf)) {
+          await new Promise((resolve, reject) => {
+            out.once('drain', resolve);
+            out.once('error', reject);
+          });
+        }
+        sendProgress();
+      }
+    }
+    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+    out = null;
+    if (received < 1024) throw new Error(`下载内容过小（${received} B），可能不是固件文件`);
+    await fsp.rename(part, dest);
+    const sha256 = hash.digest('hex');
+    const meta = {
+      etag: res.headers.get('etag') || remote?.etag || '',
+      lastModified: res.headers.get('last-modified') || remote?.lastModified || '',
+      size: received,
+      sha256,
+      downloadedAt: new Date().toISOString(),
+    };
+    await fsp.writeFile(metaFile, JSON.stringify(meta, null, 2), 'utf-8').catch(() => { /* noop */ });
+    sendProgress(true);
+    return {
+      ok: true, cached: false, path: dest, name, size: received,
+      sha256, url, channel,
+    };
+  } catch (err) {
+    if (out) { try { out.destroy(); } catch (_) { /* noop */ } }
+    await fsp.unlink(part).catch(() => { /* noop */ });
+    throw err;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -320,6 +529,34 @@ function registerIpc() {
     if (result.canceled || !result.filePath) return null;
     await fsp.writeFile(result.filePath, text, 'utf-8');
     return result.filePath;
+  });
+
+  ipcMain.handle('fw:releases', async (_e, { force = false } = {}) => {
+    try {
+      const list = await fetchFwChannels(Boolean(force));
+      const reachable = list.some((c) => c.app?.ok || c.bootloader?.ok);
+      return {
+        ok: reachable,
+        channels: list,
+        updatedAt: fwChannelCache.at,
+        error: reachable ? '' : (fwChannelError || '无法连接 PX4 构建服务器'),
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        channels: fwChannelCache.list,
+        updatedAt: fwChannelCache.at,
+        error: `获取 PX4 固件通道失败：${err.message || err}`,
+      };
+    }
+  });
+
+  ipcMain.handle('fw:download', async (event, payload = {}) => {
+    try {
+      return await downloadFirmwareAsset(event.sender, payload);
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
   });
 
   ipcMain.handle('net:ping', async (_e, host) => {
