@@ -112,6 +112,11 @@ export async function captureSixFace(conn, state, face) {
   const map = await sampleTopic(conn, state, 'sensor_accel', { force: true });
   const s = map?.[0];
   if (!s || s.x === null || s.y === null || s.z === null) throw new Error('加速度计 IMU#1 无有效快照');
+  return sixFaceResult(face, s);
+}
+
+/** 由一份 sensor_accel 快照生成六面单面结果（引导采集与手动采集共用）。 */
+export function sixFaceResult(face, s) {
   const norm = Math.sqrt(s.x ** 2 + s.y ** 2 + s.z ** 2);
   const dominant = ['x', 'y', 'z'].reduce((a, b) => (Math.abs(s[a]) >= Math.abs(s[b]) ? a : b));
   const expected = axisVal(s, face.expectAxis);
@@ -127,6 +132,27 @@ export async function captureSixFace(conn, state, face) {
       + `${directionOk ? '' : '（方向与标签相反）'}${normOk ? '' : '（模长超 8.8~10.8）'}`
       + `${axisOk ? '' : '（主轴不匹配或幅值 <7.5）'}`,
   };
+}
+
+/**
+ * 放置识别：判断当前加速度快照是否已经稳定落在目标面朝下的姿态。
+ * 阈值比最终判据略宽（允许手持轻放），真正判定仍用 sixFaceResult。
+ */
+export function placementCheck(face, s) {
+  if (!s || s.x === null || s.y === null || s.z === null) {
+    return { ok: false, reasons: ['无有效读数'], norm: null, dominant: null };
+  }
+  const norm = Math.sqrt(s.x ** 2 + s.y ** 2 + s.z ** 2);
+  const expected = axisVal(s, face.expectAxis);
+  const dominant = ['x', 'y', 'z'].reduce((a, b) => (Math.abs(s[a]) >= Math.abs(s[b]) ? a : b));
+  const others = ['x', 'y', 'z'].filter((a) => a !== face.expectAxis).map((a) => Math.abs(s[a]));
+  const reasons = [];
+  if (!(norm >= 8.6 && norm <= 11.2)) reasons.push(`|a|=${norm.toFixed(2)} 不在 8.6~11.2`);
+  if (Math.sign(expected) !== face.expectSign) reasons.push('目标轴方向相反');
+  if (Math.abs(expected) < 8.0) reasons.push('目标轴重力分量不足');
+  if (dominant !== face.expectAxis) reasons.push('主轴不是目标轴');
+  if (others.some((v) => v > 3.0)) reasons.push('板面倾斜过大');
+  return { ok: reasons.length === 0, reasons, norm, dominant };
 }
 
 export function evaluateSixFace(captures) {

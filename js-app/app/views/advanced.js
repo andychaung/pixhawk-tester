@@ -8,6 +8,7 @@ import {
 } from '../core/dynamic.js';
 import { h, clear, fmtStamp } from '../ui/dom.js';
 import { toast, confirmDialog, openDrawer } from '../ui/overlay.js';
+import { runMotionGuide } from './guided.js';
 
 const MODE_LABEL = {
   sixface: '六面静态采集',
@@ -37,12 +38,16 @@ export function createAdvancedView(root) {
   const statDone = makeHeroStat('已完成', '');
   const statPass = makeHeroStat('通过', 'pass');
   const statBad = makeHeroStat('问题', 'fail');
+  const guideBtn = h('button', { class: 'btn primary lg adv-guide-btn', text: '▶ 自动引导测试' });
+  guideBtn.addEventListener('click', () => openGuidePlan());
   const hero = h('div', { class: 'adv-hero' },
-    h('div', {},
+    h('div', { class: 'adv-hero-copy' },
       h('h2', {}, '高级动态测试 ', h('em', { text: '全功能界面' })),
       h('p', { text: '在基础产线项之外增加动态测试：六面重力、三轴转动、磁罗盘旋转、RC 输入、'
         + 'CAN/以太网动态、重启与上电循环。能实测的项目一律真采数据；需要治具或人眼确认的项目'
         + '按操作员记录，不伪造自动结论。型式试验（温升/振动/EMI）仅作记录入口。' })),
+    h('div', { class: 'adv-hero-act' }, guideBtn,
+      h('span', { class: 'adv-guide-sub', text: '识别放置方向 · 自动进入下一项' })),
     h('div', { class: 'spacer' }),
     h('div', { class: 'adv-score' }, statDone.node, statPass.node, statBad.node),
   );
@@ -226,6 +231,79 @@ export function createAdvancedView(root) {
     };
   }
 
+  // ---------------------------------------------------------------------
+  // 自动引导
+  // ---------------------------------------------------------------------
+
+  let guideRunning = false;
+
+  function askGuidePlan(defaultIds = ['accel6', 'gyro3', 'mag360']) {
+    return new Promise((resolve) => {
+      const options = [
+        ['accel6', '六面重力', '按图示逐面放置，识别到目标面朝下后自动记录并翻到下一面'],
+        ['gyro3', '陀螺仪三轴', '先采静止基线，再按倒计时分别绕 X/Y/Z 轴转动'],
+        ['mag360', '磁罗盘 360°', '远离磁源，水平匀速旋转一整圈，自动采集 14 s'],
+      ];
+      const boxes = new Map();
+      const body = h('div', { class: 'guide-plan' });
+      for (const [id, name, desc] of options) {
+        const cb = h('input', { type: 'checkbox', checked: defaultIds.includes(id), class: 'gp-cb' });
+        boxes.set(id, cb);
+        body.append(h('label', { class: 'guide-plan-row' },
+          cb,
+          h('div', { class: 'gp-txt' }, h('b', { text: name }), h('small', { text: desc }))));
+      }
+      body.append(h('div', { class: 'guide-plan-note',
+        text: '引导过程只读传感器数据，不改参数、不写 Flash；随时可点「退出引导」。' }));
+      const allBtn = h('button', {
+        class: 'btn sm ghost', text: '全选',
+        onclick: () => { for (const cb of boxes.values()) cb.checked = true; },
+      });
+      confirmDialog({
+        title: '自动引导测试',
+        subtitle: '选择要自动运行的动态项（需要飞控已连接）',
+        body, okText: '开始引导', extra: allBtn,
+      }).then((ok) => {
+        if (!ok) return resolve(null);
+        const plan = [...boxes].filter(([, cb]) => cb.checked).map(([id]) => id);
+        if (!plan.length) { toast('至少选择一项', 'warn'); return resolve(null); }
+        return resolve(plan);
+      });
+    });
+  }
+
+  async function openGuidePlan(defaultIds) {
+    if (guideRunning) { toast('自动引导正在进行中', 'info'); return; }
+    if (!ensureConnected()) return;
+    const plan = await askGuidePlan(defaultIds);
+    if (!plan) return;
+    await startGuide(plan);
+  }
+
+  async function startGuide(plan) {
+    if (guideRunning) return;
+    if (!ensureConnected()) return;
+    if (drawer) { drawer.close(); drawer = null; activeTestId = null; activeBanner = null; }
+    guideRunning = true;
+    try {
+      const testById = new Map(DYNAMIC_TESTS.map((t) => [t.id, t]));
+      await runMotionGuide({
+        conn: ctx.conn,
+        state: ctx.state,
+        plan,
+        sessions,
+        onRecord: (id, payload) => {
+          const test = testById.get(id);
+          if (test) record(test, payload);
+        },
+      });
+    } catch (err) {
+      toast(`自动引导出错：${err.message || err}`, 'err');
+    } finally {
+      guideRunning = false;
+    }
+  }
+
   function buildBody(test, session) {
     const wrap = h('div');
     wrap.append(h('div', { class: 'adv-instructions' }, h('b', { text: '判据与操作：' }), test.desc));
@@ -254,6 +332,8 @@ export function createAdvancedView(root) {
     const gridNode = h('div', { class: 'face-grid' });
     const progress = h('div', { class: 'hint-line', style: 'margin-bottom:10px' });
     const resetBtn = h('button', { class: 'btn sm ghost', text: '清空六面数据' });
+    const autoBtn = h('button', { class: 'btn sm primary', text: '自动引导（识别放置）' });
+    autoBtn.addEventListener('click', () => openGuidePlan(['accel6']));
     const busyState = { value: false };
 
     const refreshBanner = () => {
@@ -320,8 +400,8 @@ export function createAdvancedView(root) {
     return h('div', {},
       h('div', { class: 'row', style: 'margin-bottom:9px' },
         h('span', { class: 'pill-soft', text: 'IMU #1 · sensor_accel' }),
-        h('span', { class: 'hint-line', text: '六面顺序与丝印一致；每面静置约 1 秒再采集' }),
-        h('div', { class: 'spacer' }), resetBtn),
+        h('span', { class: 'hint-line', text: '每面放稳后自动识别，不必点采集' }),
+        h('div', { class: 'spacer' }), autoBtn, resetBtn),
       progress, gridNode);
   }
 
@@ -445,6 +525,8 @@ export function createAdvancedView(root) {
     }
 
     const resetBtn = h('button', { class: 'btn sm ghost', text: '清空本轮数据' });
+    const autoBtn = h('button', { class: 'btn sm primary', text: '自动引导三轴' });
+    autoBtn.addEventListener('click', () => openGuidePlan(['gyro3']));
     resetBtn.addEventListener('click', () => {
       session.axes = {};
       session.baseline = null;
@@ -458,7 +540,7 @@ export function createAdvancedView(root) {
       clearResult(test);
       refreshBanner();
     });
-    container.append(h('div', { class: 'row end', style: 'margin-top:8px' }, resetBtn));
+    container.append(h('div', { class: 'row end', style: 'margin-top:8px' }, autoBtn, resetBtn));
     refreshBanner();
     return container;
   }
@@ -487,6 +569,8 @@ export function createAdvancedView(root) {
       text: '把板子远离磁源，在水平面缓慢转满一圈；采集 14 秒。' });
     const startBtn = h('button', { class: 'btn primary', text: '开始 14 s 旋转采集' });
     const resetBtn = h('button', { class: 'btn sm ghost', text: '清空结果' });
+    const autoBtn = h('button', { class: 'btn sm primary', text: '自动引导' });
+    autoBtn.addEventListener('click', () => openGuidePlan(['mag360']));
     const busyState = { value: false };
     let timer = null;
 
@@ -553,7 +637,7 @@ export function createAdvancedView(root) {
       h('div', { class: 'row', style: 'margin-bottom:9px' },
         h('span', { class: 'pill-soft', text: 'sensor_mag #1 · raw' }),
         h('span', { class: 'hint-line', text: '未扣硬磁偏置，|m| 幅度不作判据' }),
-        h('div', { class: 'spacer' }), resetBtn),
+        h('div', { class: 'spacer' }), autoBtn, resetBtn),
       metrics.node, progress,
       h('div', { class: 'row' }, startBtn));
   }
