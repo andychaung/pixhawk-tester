@@ -178,10 +178,11 @@ export function evaluateSixFace(captures) {
     + `同轴离差 ${spreads.map((s) => `${s.axis.toUpperCase()}=${s.spread.toFixed(3)}`).join(', ')} m/s²`, data };
 }
 
-async function captureSamples(conn, state, topic, ms, onSample, interval = 260) {
+async function captureSamples(conn, state, topic, ms, onSample, interval = 260, shouldStop = null) {
   const end = Date.now() + ms;
   const samples = [];
   while (Date.now() < end) {
+    if (shouldStop && shouldStop()) break;
     const map = await sampleTopic(conn, state, topic, { force: true });
     const s = map?.[0];
     if (s) {
@@ -193,8 +194,8 @@ async function captureSamples(conn, state, topic, ms, onSample, interval = 260) 
   return samples;
 }
 
-export async function captureGyroBaseline(conn, state, ms = 1800) {
-  const samples = await captureSamples(conn, state, 'sensor_gyro', ms);
+export async function captureGyroBaseline(conn, state, ms = 1800, shouldStop = null) {
+  const samples = await captureSamples(conn, state, 'sensor_gyro', ms, null, 260, shouldStop);
   let peak = 0; let axis = '-';
   for (const s of samples) {
     for (const a of ['x', 'y', 'z']) {
@@ -204,8 +205,8 @@ export async function captureGyroBaseline(conn, state, ms = 1800) {
   return { samples: samples.length, peak, axis, status: peak < 0.087 ? PASS : WARN };
 }
 
-export async function captureGyroAxis(conn, state, axis, ms = 5000, onSample) {
-  const samples = await captureSamples(conn, state, 'sensor_gyro', ms, onSample);
+export async function captureGyroAxis(conn, state, axis, ms = 5000, onSample, shouldStop = null) {
+  const samples = await captureSamples(conn, state, 'sensor_gyro', ms, onSample, 260, shouldStop);
   const peak = { x: 0, y: 0, z: 0 };
   let last = null;
   for (const s of samples) {
@@ -237,8 +238,8 @@ export async function captureGyroAxis(conn, state, axis, ms = 5000, onSample) {
   };
 }
 
-export async function captureMagRotation(conn, state, ms = 14000, onSample) {
-  const samples = await captureSamples(conn, state, 'sensor_mag', ms, onSample, 300);
+export async function captureMagRotation(conn, state, ms = 14000, onSample, shouldStop = null) {
+  const samples = await captureSamples(conn, state, 'sensor_mag', ms, onSample, 300, shouldStop);
   if (samples.length < 2) return { status: FAIL, detail: '磁力计采样不足', samples: samples.length };
   const vecs = samples.map((s) => ({ x: s.x, y: s.y, z: s.z }));
   const norms = vecs.map((v) => Math.sqrt(v.x ** 2 + v.y ** 2 + v.z ** 2));

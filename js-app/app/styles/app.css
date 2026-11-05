@@ -696,7 +696,7 @@ table.results td.c-detail { white-space: nowrap; overflow: hidden; text-overflow
    -------------------------------------------------------------------------- */
 
 .modal-mask, .picker-mask {
-  position: fixed; inset: 0; z-index: 100;
+  position: fixed; inset: 0; z-index: 210;
   background: rgba(2, 5, 10, .66);
   backdrop-filter: blur(3px);
   display: flex; align-items: center; justify-content: center;

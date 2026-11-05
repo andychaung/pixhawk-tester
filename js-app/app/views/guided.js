@@ -19,7 +19,8 @@ import {
 } from '../core/dynamic.js';
 import { sampleTopic } from '../core/sensors.js';
 import { h, clear } from '../ui/dom.js';
-import { confirmDialog } from '../ui/overlay.js';
+import { confirmDialog, toast } from '../ui/overlay.js';
+import { droneSceneHTML, TILE_LABEL } from './drone3d.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TEST_BY_ID = new Map(DYNAMIC_TESTS.map((t) => [t.id, t]));
@@ -33,69 +34,39 @@ function pill(status) {
   return h('span', { class: `status-pill ${String(status).toLowerCase()}`, text });
 }
 
-function faceStageHTML(face) {
-  const hl = `${face.expectAxis}${face.expectSign > 0 ? 'p' : 'n'}`;
-  return `<div class="gb-wrap hl-${hl}">
-    <svg class="gb-svg" viewBox="0 0 340 300" aria-hidden="true">
-      <line x1="24" y1="284" x2="316" y2="284" class="gb-table"/>
-      <line x1="54" y1="292" x2="286" y2="292" class="gb-table gb-table-soft"/>
-      <g class="gb-board">
-        <rect x="100" y="40" width="140" height="210" rx="18" class="gb-pcb"/>
-        <circle cx="126" cy="70" r="13" class="gb-hole"/>
-        <circle cx="214" cy="70" r="13" class="gb-hole"/>
-        <circle cx="126" cy="220" r="13" class="gb-hole"/>
-        <circle cx="214" cy="220" r="13" class="gb-hole"/>
-        <rect x="146" y="242" width="48" height="15" rx="3" class="gb-usb"/>
-        <polygon points="170,16 151,41 189,41" class="gb-nose"/>
-        <text x="170" y="32" class="gb-nose-t">+X</text>
-        <text x="170" y="268" class="gb-axis-l">-X</text>
-        <text x="248" y="150" class="gb-axis-l">+Y</text>
-        <text x="92" y="150" class="gb-axis-l" text-anchor="end">-Y</text>
-        <text x="170" y="154" class="gb-z-t">+Z</text>
-        <g class="gb-hl gb-hl-xp"><rect x="100" y="33" width="140" height="9" rx="4"/></g>
-        <g class="gb-hl gb-hl-xn"><rect x="100" y="248" width="140" height="9" rx="4"/></g>
-        <g class="gb-hl gb-hl-yp"><rect x="234" y="40" width="9" height="210" rx="4"/></g>
-        <g class="gb-hl gb-hl-yn"><rect x="97" y="40" width="9" height="210" rx="4"/></g>
-        <g class="gb-hl gb-hl-zp"><rect x="101" y="41" width="138" height="208" rx="17"/></g>
-        <g class="gb-hl gb-hl-zn"><rect x="101" y="41" width="138" height="208" rx="17"/></g>
-        <g class="gb-z-mark">
-          <text x="170" y="190" class="gb-z-mark-t">+Z 顶面</text>
-          <text x="170" y="208" class="gb-z-mark-t">-Z 底面</text>
-        </g>
-      </g>
-      <g class="gb-arrow">
-        <path d="M170 292 L170 318" />
-        <path d="M160 306 L170 318 L180 306" />
-      </g>
-    </svg>
-    <div class="gb-target">${face.label}</div>
-    <div class="gb-arrow-anim">↓</div>
-    <div class="gb-down-label">此面贴桌面（朝下）</div>
+function faceStageHTML(face, recorded = {}) {
+  const done = Object.keys(recorded).length;
+  const tiles = FACE_ORDER.map((fid) => {
+    const isActive = fid === face.id;
+    const isDone = Boolean(recorded[fid]);
+    return `<div class="q3-tile${isActive ? ' active' : ''}${isDone ? ' recorded' : ''}" data-face="${fid}">
+      ${droneSceneHTML(fid)}
+      <div class="q3-tile-label">${TILE_LABEL[fid]}</div>
+      ${isActive ? '<i class="q3-tile-dot"></i>' : ''}
+      ${isDone ? '<i class="q3-tile-check">✓</i>' : ''}
+    </div>`;
+  }).join('');
+  return `<div class="q3-stage">
+    <div class="q3-strip-head"><b>${done} / 6</b><span>已识别</span>
+      <em>${done ? '继续放下一面，放稳后自动识别' : '把飞控放稳，识别后自动进入下一面'}</em></div>
+    <div class="q3-grid6">${tiles}</div>
+    <div class="q3-active-tip"><i>↓</i><span><b>${face.label}</b> 贴桌面 · ${face.hint}</span></div>
   </div>`;
 }
 
 function gyroStageHTML(axis) {
-  return `<div class="gb-wrap gyro spin-${axis}">
-    <svg class="gb-svg" viewBox="0 0 340 300" aria-hidden="true">
-      <line x1="24" y1="284" x2="316" y2="284" class="gb-table"/>
-      <g class="gb-board">
-        <rect x="100" y="40" width="140" height="210" rx="18" class="gb-pcb"/>
-        <circle cx="126" cy="70" r="13" class="gb-hole"/>
-        <circle cx="214" cy="70" r="13" class="gb-hole"/>
-        <circle cx="126" cy="220" r="13" class="gb-hole"/>
-        <circle cx="214" cy="220" r="13" class="gb-hole"/>
-        <rect x="146" y="242" width="48" height="15" rx="3" class="gb-usb"/>
-        <polygon points="170,16 151,41 189,41" class="gb-nose"/>
-        <text x="170" y="32" class="gb-nose-t">+X</text>
-        <text x="248" y="150" class="gb-axis-l">+Y</text>
-        <text x="92" y="150" class="gb-axis-l" text-anchor="end">-Y</text>
-        <text x="170" y="154" class="gb-z-t">+Z</text>
-        <line x1="100" y1="170" x2="240" y2="170" class="gb-axis-line ax-${axis}"/>
-      </g>
-      <g class="gb-rot"><path d="M258 96 A96 96 0 0 1 300 170"/><path d="M292 158 L300 172 L284 171"/></g>
-    </svg>
+  return `<div class="q3-gyro gyro spin-${axis}">
+    ${droneSceneHTML(5, { big: true })}
     <div class="gb-target">绕 ${axisCn[axis]} 轴转动 90°</div>
     <div class="gb-hint-anim">↻</div>
+  </div>`;
+}
+
+function gyroBaseStageHTML() {
+  return `<div class="q3-gyro">
+    ${droneSceneHTML(5, { big: true })}
+    <div class="gb-target">保持静置</div>
+    <div class="q3-still-hint">不要移动或敲击板子，正在采集零偏基线</div>
   </div>`;
 }
 
@@ -194,9 +165,13 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
   document.body.append(mask);
 
   let aborted = false;
-  let skipped = false;
+  // 跳过请求单独成标志：在结果动画/步骤切换期间点「跳过」也不会丢，
+  // 由下一步真正消费并只标记那一步，避免误伤已经完成的面。
+  let skipRequested = false;
   let retryRequested = false;
   let guideDone = false;
+  let exitPending = false;
+  let closedEarly = false;
   const state0 = { get aborted() { return aborted || !ctx.connected; } };
   const finished = [];
   let currentStep = null;
@@ -213,19 +188,45 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
       guideResolve({ completed: true, aborted });
       return;
     }
-    if (aborted) return;
-    const ok = await confirmDialog({
-      title: '退出自动引导？',
-      body: '已完成的项目会保留结果；未完成的面/轴不会记录。',
-      okText: '退出', danger: true,
-    });
-    if (!ok) return;
-    aborted = true;
+    if (aborted || exitPending) return;
+    exitPending = true;
+    try {
+      const ok = await confirmDialog({
+        title: '退出自动引导？',
+        body: '已完成的项目会保留结果；未完成的面/轴不会记录。',
+        okText: '退出', danger: true,
+      });
+      if (ok) {
+        aborted = true;
+        // 立即收起界面，不让操作员干等正在进行的采样/倒计时；
+        // 后台仍会把已完成项写入记录。
+        closedEarly = true;
+        close();
+        toast('已退出自动引导，已完成的项目已保留', 'warn');
+        guideResolve({ completed: true, aborted: true });
+      }
+    } finally {
+      exitPending = false;
+    }
   }
 
+  function resetSkipBtn() {
+    skipBtn.disabled = false;
+    skipBtn.textContent = '跳过本步';
+  }
+  function requestSkip() {
+    if (skipRequested || skipBtn.disabled) return;
+    skipRequested = true;
+    skipBtn.disabled = true;
+    skipBtn.textContent = '跳过中…';
+  }
+  function beginSkippableStep() {
+    skipBtn.classList.remove('hidden');
+    if (!skipRequested) resetSkipBtn();
+  }
   exitBtn.addEventListener('click', requestExit);
-  retryBtn.addEventListener('click', () => { skipped = false; retryRequested = true; });
-  skipBtn.addEventListener('click', () => { skipped = true; if (currentStep) currentStep.skipped = true; });
+  retryBtn.addEventListener('click', () => { skipRequested = false; resetSkipBtn(); retryRequested = true; });
+  skipBtn.addEventListener('click', requestSkip);
 
   function setStage(html) {
     stageHost.innerHTML = html;
@@ -282,11 +283,10 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
   // ---------------------------------------------------------------------
 
   async function waitForPlacement(face) {
-    setStage(faceStageHTML(face));
+    setStage(faceStageHTML(face, accelSession.faces));
     setHead(currentStep);
     retryBtn.classList.remove('hidden');
-    skipBtn.classList.remove('hidden');
-    skipped = false;
+    beginSkippableStep();
     let stable = [];
     let hintAt = 0;
     setStatus('等待放置…', `请把 ${face.label}（${face.hint}）放稳；识别后自动进入下一面。`);
@@ -295,7 +295,11 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
     setHint('识别条件：目标轴朝下、板面基本水平、连续 4 次读数稳定。');
 
     while (!state0.aborted) {
-      if (skipped) return { skipped: true, sample: null };
+      if (skipRequested) {
+        skipRequested = false;
+        if (currentStep) currentStep.skipped = true;
+        return { skipped: true, sample: null };
+      }
       if (retryRequested) {
         retryRequested = false;
         stable = [];
@@ -351,6 +355,15 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
     }
     const cap = sixFaceResult(face, res.sample);
     accelSession.faces[face.id] = cap;
+    const tile = stageHost.querySelector(`.q3-tile[data-face="${face.id}"]`);
+    if (tile) {
+      tile.classList.add('recorded');
+      if (!tile.querySelector('.q3-tile-check')) {
+        tile.insertAdjacentHTML('beforeend', '<i class="q3-tile-check">✓</i>');
+      }
+      const count = stageHost.querySelector('.q3-strip-head b');
+      if (count) count.textContent = `${Object.keys(accelSession.faces).length} / 6`;
+    }
     setBar(1);
     setMetrics([cap.x.toFixed(2), cap.y.toFixed(2), cap.z.toFixed(2), cap.norm.toFixed(2)]);
     setStatus(cap.status === 'PASS' ? '✓ 已识别，自动记录' : '✓ 已识别（读数需注意）',
@@ -371,35 +384,38 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
       : verdict;
     onRecord('accel6', payload);
     finished.push({ id: 'accel6', status: payload.status, detail: payload.detail });
-    await showTestDone('accel6', payload);
+    if (!aborted) await showTestDone('accel6', payload);
   }
 
   // ---------------------------------------------------------------------
   // 陀螺仪三轴 / 磁罗盘
   // ---------------------------------------------------------------------
 
-  async function countdown(seconds, title, sub) {
+  async function countdown(seconds, title, sub, shouldStop = null) {
+    const stopped = () => state0.aborted || (shouldStop && shouldStop());
     for (let i = seconds; i > 0; i--) {
-      if (state0.aborted) return false;
+      if (stopped()) return false;
       setStatus(String(i), `${title}（${i} 秒后开始）`, 'count');
       setBar((seconds - i) / seconds);
       await sleep(1000);
     }
+    if (stopped()) return false;
     setStatus('采集中…', sub, 'busy');
     setBar(0);
-    return !state0.aborted;
+    return true;
   }
 
   async function doGyroBase() {
     retryBtn.classList.add('hidden');
     skipBtn.classList.add('hidden');
-    setStage(gyroStageHTML('x'));
+    setStage(gyroBaseStageHTML());
     setHead(currentStep);
     setMetrics(['—', '—', '—', '—']);
     setHint('静止基线用于区分「手抖动/零偏」与真实转动。');
     if (!(await countdown(2, '保持静置', '采集 1.8 s 零偏基线'))) return false;
     try {
-      const res = await captureGyroBaseline(conn, state, 1800);
+      const res = await captureGyroBaseline(conn, state, 1800, () => state0.aborted);
+      if (state0.aborted) return false;
       gyroSession.baseline = res;
       setBar(1);
       setMetrics(['—', '—', '—', `${res.samples} 帧`]);
@@ -416,24 +432,38 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
 
   async function doGyroAxis(step) {
     retryBtn.classList.add('hidden');
-    skipBtn.classList.remove('hidden');
-    skipped = false;
+    beginSkippableStep();
     setStage(gyroStageHTML(step.axis));
     setHead(currentStep);
     setMetrics(['0', '0.0 dps', '—', '—']);
     setHint('转动时保持板子姿态平稳，转到约 90° 再回位；峰值应明显落在目标轴。');
-    if (skipped) { setStatus('已跳过', '', 'warn'); await sleep(500); return true; }
-    if (!(await countdown(3, `准备绕 ${axisCn[step.axis]} 轴转动`, '采集 5 s'))) return false;
+    if (!(await countdown(3, `准备绕 ${axisCn[step.axis]} 轴转动`, '采集 5 s', () => skipRequested))) {
+      if (skipRequested) {
+        skipRequested = false;
+        step.skipped = true;
+        setStatus('已跳过此轴', '本次数据未记录。', 'warn');
+        await sleep(400);
+        return true;
+      }
+      return false;
+    }
     let count = 0; let peak = 0;
     try {
       const res = await captureGyroAxis(conn, state, step.axis, 5000, (s, n) => {
-        if (skipped) return;
+        if (skipRequested) return;
         count = n;
         peak = Math.max(peak, Math.abs(s[step.axis]));
         setMetrics([String(n), `${(peak * 180 / Math.PI).toFixed(1)} dps`, '—', '—']);
         setBar(n / 22);
-      });
-      if (skipped) { setStatus('已跳过此轴', '', 'warn'); await sleep(500); return true; }
+      }, () => state0.aborted || skipRequested);
+      if (state0.aborted) return false;
+      if (skipRequested) {
+        skipRequested = false;
+        step.skipped = true;
+        setStatus('已跳过此轴', '本次数据未记录。', 'warn');
+        await sleep(400);
+        return true;
+      }
       gyroSession.axes[step.axis] = res;
       setBar(1);
       setMetrics([String(res.samples), `${(Math.max(res.peak.x, res.peak.y, res.peak.z) * 180 / Math.PI).toFixed(1)} dps`, res.ratio ? `${res.ratio.toFixed(1)}×` : '—', '—']);
@@ -463,23 +493,31 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
     const payload = { status, detail, data: { baseline: gyroSession.baseline, axes: gyroSession.axes } };
     onRecord('gyro3', payload);
     finished.push({ id: 'gyro3', status, detail });
-    await showTestDone('gyro3', payload);
+    if (!aborted) await showTestDone('gyro3', payload);
   }
 
   async function doMag() {
     retryBtn.classList.add('hidden');
-    skipBtn.classList.remove('hidden');
-    skipped = false;
+    beginSkippableStep();
     setStage(magStageHTML());
     setHead(currentStep);
     setMetrics(['0', '—', '—', '—']);
     setHint('旋转时保持板子水平，尽量匀速转满 360°；不要在金属桌/磁铁附近测。');
-    if (!(await countdown(3, '准备水平旋转', '采集 14 s'))) return false;
-    if (skipped) { setStatus('已跳过', '', 'warn'); await sleep(500); return true; }
+    const consumeSkip = async () => {
+      skipRequested = false;
+      currentStep.skipped = true;
+      setStatus('已跳过磁罗盘', '本次数据未记录。', 'warn');
+      await sleep(400);
+      return true;
+    };
+    if (!(await countdown(3, '准备水平旋转', '采集 14 s', () => skipRequested))) {
+      if (skipRequested) return consumeSkip();
+      return false;
+    }
     let first = null; let minNorm = Infinity; let count = 0;
     try {
       const res = await captureMagRotation(conn, state, 14000, (s, n) => {
-        if (skipped) return;
+        if (skipRequested) return;
         const norm = Math.sqrt(s.x ** 2 + s.y ** 2 + s.z ** 2);
         minNorm = Math.min(minNorm, norm);
         if (!first) first = { x: s.x, y: s.y, z: s.z };
@@ -488,12 +526,9 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
         count = n;
         setMetrics([String(n), `${norm.toFixed(3)} G`, `${angle.toFixed(0)}°`, '—']);
         setBar(n / 26);
-      });
-      if (skipped) {
-        setStatus('已跳过磁罗盘', '本次数据未记录。', 'warn');
-        await sleep(500);
-        return true;
-      }
+      }, () => state0.aborted || skipRequested);
+      if (state0.aborted) return false;
+      if (skipRequested) return consumeSkip();
       magSession.capture = res;
       onRecord('mag360', res);
       finished.push({ id: 'mag360', status: res.status, detail: res.detail });
@@ -531,10 +566,16 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
   stepIndex = 0;
   renderDots();
 
+  let lastTestId = null;
   for (let i = 0; i < steps.length; i++) {
     if (state0.aborted) break;
     stepIndex = i;
     currentStep = steps[i];
+    if (currentStep.testId !== lastTestId) {
+      lastTestId = currentStep.testId;
+      skipRequested = false;
+      resetSkipBtn();
+    }
     renderDots();
     setHead(currentStep);
 
@@ -563,8 +604,11 @@ export async function runMotionGuide({ conn, state, plan, sessions, onRecord }) 
     await finishGyro(hadSkip.has('gyro3'));
   }
 
+  if (closedEarly) return { completed: true, aborted: true };
+
   if (!finished.length) {
     close();
+    toast(aborted ? '已退出自动引导，未记录任何结果' : '没有采集到可用结果，未写入记录', 'warn');
     return { completed: false, aborted: true };
   }
 
