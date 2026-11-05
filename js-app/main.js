@@ -39,6 +39,48 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
+// ---------------------------------------------------------------------------
+// 本地设置（记住上次选文件的目录）
+// ---------------------------------------------------------------------------
+
+let settingsCache = null;
+
+function settingsFile() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+function loadSettings() {
+  if (settingsCache) return settingsCache;
+  try {
+    const raw = fs.readFileSync(settingsFile(), 'utf-8');
+    const parsed = JSON.parse(raw);
+    settingsCache = parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (_) {
+    settingsCache = {};
+  }
+  return settingsCache;
+}
+
+function saveSettings() {
+  try {
+    fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
+    fs.writeFileSync(settingsFile(), JSON.stringify(settingsCache || {}, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('保存设置失败:', err.message || err);
+  }
+}
+
+/** 上次选文件的目录；目录已被删除时返回 undefined，交给系统默认。 */
+function lastPickDir() {
+  const dir = loadSettings().lastPickDir;
+  if (typeof dir !== 'string' || !dir) return undefined;
+  try {
+    return fs.statSync(dir).isDirectory() ? dir : undefined;
+  } catch (_) {
+    return undefined;
+  }
+}
+
 function startStaticServer() {
   return new Promise((resolve, reject) => {
     server = http.createServer(async (req, res) => {
@@ -237,11 +279,19 @@ function registerIpc() {
   ipcMain.handle('file:pick', async (_e, options = {}) => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: options.title || '选择文件',
+      defaultPath: options.defaultPath || lastPickDir(),
       properties: ['openFile'],
       filters: options.filters || [{ name: '所有文件', extensions: ['*'] }],
     });
     if (result.canceled || !result.filePaths.length) return null;
-    return result.filePaths[0];
+    const filePath = result.filePaths[0];
+    if (!path.isAbsolute(filePath)) return null;
+    const dir = path.dirname(filePath);
+    if (loadSettings().lastPickDir !== dir) {
+      loadSettings().lastPickDir = dir;
+      saveSettings();
+    }
+    return filePath;
   });
 
   ipcMain.handle('file:read', async (_e, filePath) => {
