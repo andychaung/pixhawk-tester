@@ -805,6 +805,17 @@ export function createFlashView(root) {
 
           const found = await waitBootloaderLink(beforeKeys);
           if (!found) {
+            // 有 DFU 设备重新出现，说明板子又进了 ROM DFU：多半是 BOOT0/BOOT 仍被按住
+            let backToDfu = false;
+            try {
+              const devs = await getGrantedDfuDevices();
+              backToDfu = devs.some((d) => d.vendorId === 0x0483 && d.productId === 0xdf11);
+            } catch (_) { /* noop */ }
+            if (backToDfu) {
+              log('warn', '飞控又回到 STM32 ROM DFU（0483:DF11）');
+              throw new Error('烧录后飞控没有运行新 bootloader，而是回到了 ROM DFU：'
+                + 'BOOT0 / BOOT 按键/跳线仍被按住。请松开后拔插 USB（或重新上电），再重新烧录。');
+            }
             throw new Error('未发现 bootloader 串口。请确认已松开 BOOT/DFU 按键；'
               + '若设备管理器出现「未知 USB 设备（代码 43）」，请拔插 USB 或重新上电后再试；'
               + '也可以点「连接 Bootloader 串口」手动选择后，再点开始烧录 PX4');

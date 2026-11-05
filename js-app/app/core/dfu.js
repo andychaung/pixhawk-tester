@@ -26,6 +26,17 @@ const DFU_STATE = {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** WebUSB 的控制传输没有超时参数；个别固件会一直 NAK，必须自己设上限。 */
+function withTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label}超时（${ms} ms），设备无响应`)), ms);
+    promise.then(
+      (v) => { clearTimeout(timer); resolve(v); },
+      (e) => { clearTimeout(timer); reject(e); },
+    );
+  });
+}
+
 export function hasWebUsb() {
   return typeof navigator !== 'undefined' && 'usb' in navigator;
 }
@@ -147,17 +158,17 @@ export class DfuSession {
   }
 
   async ctrlIn(request, value, length) {
-    const res = await this.device.controlTransferIn({
+    const res = await withTimeout(this.device.controlTransferIn({
       requestType: 'class', recipient: 'interface', request, value, index: this.iface.interfaceNumber,
-    }, length);
+    }, length), 8000, 'DFU 控制读');
     if (res.status !== 'ok') throw new Error(`DFU 控制读失败 status=${res.status}`);
     return new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
   }
 
   async ctrlOut(request, value, data = new Uint8Array(0)) {
-    const res = await this.device.controlTransferOut({
+    const res = await withTimeout(this.device.controlTransferOut({
       requestType: 'class', recipient: 'interface', request, value, index: this.iface.interfaceNumber,
-    }, data);
+    }, data), 8000, 'DFU 控制写');
     if (res.status !== 'ok') throw new Error(`DFU 控制写失败 status=${res.status}`);
     return res.bytesWritten;
   }
