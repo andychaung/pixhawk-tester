@@ -1,0 +1,557 @@
+'use strict';
+
+/**
+ * 传感器判据（逐条移植 Python 版 R14）：
+ *   - 实例清单/真实发布率：uorb top（内核 2s 窗口）
+ *   - 数据内容/新鲜度：listener 快照
+ *   - 未校准判据：raw 零偏/模长、量程端点、温度、同板互差
+ *   - 磁力计 R14：raw 模长越界不再判 WARN，只写 PASS 说明；
+ *     判器件的只剩 塌陷 / 打端点 / error_count / nan / 实例缺失 / 低速率。
+ */
+
+import { stripAnsi } from './link.js';
+
+export const PASS = 'PASS';
+export const FAIL = 'FAIL';
+export const WARN = 'WARN';
+export const SKIP = 'SKIP';
+
+export const FALLBACK_RATE_MIN = { gyro: 50, accel: 50, mag: 16, baro: 18 };
+
+export const RATE_BASELINES = {
+  '0x003': {
+    sensor_gyro: { 0: 320, 1: 320, 2: 320 },
+    sensor_accel: { 0: 160, 1: 320, 2: 320 },
+    sensor_mag: { 0: 16 },
+    sensor_baro: { 0: 18, 1: 18 },
+  },
+};
+
+const GYRO_BIAS_SUSPECT = 0.05;
+const GYRO_BIAS_MAX = 0.175;
+const ACCEL_G = 9.81;
+const ACCEL_SUSPECT_TOL = 0.5;
+const ACCEL_FAIL_TOL = 1.0;
+const ACCEL_PEER_TOL = 0.5;
+const GYRO_RAIL = (2000 * Math.PI / 180) * 0.99;
+const ACCEL_RAIL = 16.0 * 9.80665 * 0.99;
+const MAG_MIN = 0.10;
+const MAG_MAX = 1.50;
+const MAG_COLLAPSE_MIN = 0.02;
+const MAG_RAIL = 13.0 * 0.99;
+const BARO_MIN = 30000.0;
+const BARO_MAX = 120000.0;
+const BARO_PAIR_MAX_DIFF = 500.0;
+const TEMP_MIN = -40.0;
+const TEMP_MAX = 85.0;
+const GPS_RATE_MIN = 2.0;
+const BATT_AGE_MAX = 3.0;
+
+export function clearSensorCache(state) {
+  state.sensorCache = new Map();
+}
+
+const NUM = '([-+]?(?:nan|inf|\\d+(?:\\.\\d*)?(?:\\.\\d+)?(?:[eE][-+]?\\d+)?))';
+const reNum = (key, flags = 'i') => new RegExp(`\\b${key}:\\s*${NUM}`, flags);
+
+function toNum(s) {
+  if (s === undefined || s === null) return null;
+  const v = Number(s);
+  return Number.isNaN(v) && !/^[-+]?nan$/i.test(s) ? null : v;
+}
+
+function parseSample(block) {
+  const s = { _raw: block };
+  const grab = (key) => {
+    const m = reNum(key).exec(block);
+    return m ? toNum(m[1]) : null;
+  };
+  s.x = grab('x'); s.y = grab('y'); s.z = grab('z');
+  s.pressure = grab('pressure');
+  s.temperature = grab('temperature');
+  const ts = /timestamp:\s*(\d+)/.exec(block);
+  s.ts = ts ? Number(ts[1]) : null;
+  const ago = /\(([-\d.]+) seconds ago\)/.exec(block);
+  s.age = ago ? Number(ago[1]) : null;
+  const did = /device_id:\s*(\d+)(?:\s*\(Type:\s*(0x[0-9A-Fa-f]+),\s*([^:\s]+):\s*(\d+))?/.exec(block);
+  s.device_id = did ? Number(did[1]) : null;
+  s.device_desc = did && did[2] ? `Type ${did[2]}@${did[3]}:${did[4]}` : '';
+  const ec = /error_count:\s*(\d+)/.exec(block);
+  s.error_count = ec ? Number(ec[1]) : null;
+  const clip = /clip_counter:\s*\[([^\]]*)\]/.exec(block);
+  s.clip = clip ? (clip[1].match(/-?\d+/g) || []).map(Number) : null;
+  const smp = /samples:\s*(\d+)/.exec(block);
+  s.samples = smp ? Number(smp[1]) : null;
+  return s;
+}
+
+export function parseListener(text) {
+  const clean = stripAnsi(text || '');
+  const low = clean.toLowerCase();
+  if (/not found|did not match|never published/.test(low)) return null;
+  let blocks = clean.split(/(?=Instance\s+\d+:)/);
+  if (!blocks.some((b) => /^\s*Instance\s+\d+:/.test(b)) && /timestamp:/.test(low)) {
+    blocks = [`Instance 0: ${clean}`];
+  }
+  const map = {};
+  for (const b of blocks) {
+    const m = /^\s*Instance\s+(\d+):/.exec(b);
+    if (!m) continue;
+    map[Number(m[1])] = parseSample(b);
+  }
+  return Object.keys(map).length ? map : null;
+}
+
+export async function sampleTopic(conn, state, topic, { force = false } = {}) {
+  state.sensorCache ||= new Map();
+  if (!force && state.sensorCache.has(topic)) return state.sensorCache.get(topic);
+  if (force) state.sensorCache.delete(topic);
+  const out = await conn.sendNshCommand(`listener ${topic}`, { timeout: 6.0 });
+  const map = parseListener(out);
+  state.sensorCache.set(topic, map);
+  return map;
+}
+
+export function rateMinFor(state, conn, topic, instance, kind) {
+  const ver = state.hwVersion || null;
+  if (ver) {
+    const v = RATE_BASELINES[ver]?.[topic]?.[instance];
+    if (v !== undefined) return { min: v, basis: 'baseline' };
+  }
+  return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback' };
+}
+
+const vec3 = (s) => (s && s.x !== null && s.y !== null && s.z !== null)
+  ? Math.sqrt(s.x * s.x + s.y * s.y + s.z * s.z) : null;
+const median = (arr) => {
+  if (!arr.length) return null;
+  const a = arr.slice().sort((x, y) => x - y);
+  const mid = a.length >> 1;
+  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+};
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+
+function tempOk(s) {
+  const t = s?.temperature;
+  return t === null || t === undefined || Number.isNaN(t) || (t >= TEMP_MIN && t <= TEMP_MAX);
+}
+
+function devTag(s) {
+  if (!s) return '';
+  const head = s.device_id === null || s.device_id === undefined
+    ? '器件号未回显'
+    : `器件 ${s.device_id}${s.device_desc ? `（${s.device_desc}）` : ''}`;
+  const ec = s.error_count === null || s.error_count === undefined
+    ? ', error_count 未回显' : `, error_count=${s.error_count}`;
+  return `${head}${ec}`;
+}
+
+function peersText(instMap, instance) {
+  const others = Object.keys(instMap).map(Number).filter((i) => i !== instance)
+    .map((i) => ({ i, s: instMap[i], n: vec3(instMap[i]) })).filter((p) => p.n !== null);
+  if (!others.length) return '';
+  return others.map((p) => `IMU#${p.i + 1} 模长 ${p.n.toFixed(3)}`).join('，');
+}
+
+function gyroPeers(instMap, instance) {
+  const peers = Object.keys(instMap).map(Number).filter((i) => i !== instance)
+    .map((i) => {
+      const s = instMap[i];
+      if (!s || s.x === null || s.y === null || s.z === null) return null;
+      return `IMU#${i + 1} max|ω|=${Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z)).toFixed(4)}`;
+    }).filter(Boolean);
+  return peers.length ? `；同板对照 ${peers.join('，')}` : '';
+}
+
+function clipText(s) {
+  return s.clip ? `${JSON.stringify(s.clip)}/${s.samples ?? '?'}` : '未回显';
+}
+
+/**
+ * 单次快照判定。返回 {path, plaus, warns, notes, valTxt}
+ */
+export function contentJudge(kind, axisName, unit, instMap, instance) {
+  const s = instMap[instance];
+  const path = []; const plaus = []; const warns = []; const notes = [];
+  let valTxt = '';
+
+  if (s.age === null || s.age === undefined || s.age > 0.2) {
+    path.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
+  }
+  const xyz = [s.x, s.y, s.z];
+  if (xyz.some((v) => v === null || v === undefined)) {
+    path.push('缺少 x/y/z 数据');
+  } else if (!xyz.every(finite)) {
+    valTxt = `X=${s.x}, Y=${s.y}, Z=${s.z}（非有限值，无有效读数）`;
+    plaus.push(`读数非有限值(nan/inf): X=${s.x}, Y=${s.y}, Z=${s.z}——驱动输出无效，判该路异常`);
+  } else if (kind === 'gyro') {
+    const mx = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    const nm = vec3(s);
+    valTxt = `max|${axisName}|=${mx.toFixed(4)} rad/s（${(mx * 180 / Math.PI).toFixed(1)} dps），`
+      + `‖ω‖=${nm.toFixed(4)}（${(nm * 180 / Math.PI).toFixed(1)} dps），`
+      + `X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}`;
+    const peerTxt = gyroPeers(instMap, instance);
+    const clipped = (s.clip || []).some((c) => c > 0);
+    const allClipped = !!s.samples && (s.clip || []).length === 3 && s.clip.every((c) => c >= s.samples);
+    if (mx >= GYRO_RAIL) {
+      if (clipped) {
+        plaus.push(`陀螺读数打满量程（clipping）: max|${axisName}|=${mx.toFixed(4)} rad/s`
+          + `（${(mx * 180 / Math.PI).toFixed(1)} dps ≈ ±2000 dps 端点），本批 clip_counter=${clipText(s)}`
+          + (allClipped ? '（三轴每个样本都打端点）' : '')
+          + `，X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}`
+          + `——这不是零偏：零偏是静态小量，clipping 是 raw 落到量程端点；`
+          + `固件侧 vehicle_imu 会独立报「Gyro ${instance} clipping, not safe to fly」，判该路器件异常。`
+          + `先断电重上电复测：仍在端点即坏件${peerTxt}`);
+      } else {
+        plaus.push(`陀螺读数落在量程端点: max|${axisName}|=${mx.toFixed(4)} rad/s`
+          + `（${(mx * 180 / Math.PI).toFixed(1)} dps），但 clip_counter=${clipText(s)}`
+          + `——驱动没记到 clipping，更像数据通路返回的端点/哨兵值而非真实转速；`
+          + `判该路读数无效，先断电重上电复测${peerTxt}`);
+      }
+    } else if (mx >= GYRO_BIAS_MAX) {
+      plaus.push(`静止零偏超差: max|${axisName}|=${mx.toFixed(4)} rad/s（${(mx * 180 / Math.PI).toFixed(1)} dps）`
+        + ` ≥ ${GYRO_BIAS_MAX} rad/s（${(GYRO_BIAS_MAX * 180 / Math.PI).toFixed(0)} dps）`
+        + `——出厂不校准，raw 读数含零偏属正常，但这个量级已超任何在规格内的料（同类料上限 ±10 dps）${peerTxt}`);
+    } else if (mx >= GYRO_BIAS_SUSPECT) {
+      warns.push(`静止零偏偏大（可疑，不判坏）: max|${axisName}|=${mx.toFixed(4)} rad/s`
+        + `（${(mx * 180 / Math.PI).toFixed(1)} dps）≥ 可疑线 ${GYRO_BIAS_SUSPECT} rad/s`
+        + `（${(GYRO_BIAS_SUSPECT * 180 / Math.PI).toFixed(1)} dps），但未超差（${GYRO_BIAS_MAX} rad/s）`
+        + `——未校准料本身就有几 dps 零偏，请静置勿碰复测一次${peerTxt}`);
+    }
+  } else if (kind === 'accel') {
+    const norm = vec3(s);
+    valTxt = `X=${s.x.toFixed(3)}, Y=${s.y.toFixed(3)}, Z=${s.z.toFixed(3)}, |a|=${norm.toFixed(3)}`;
+    const ax = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    if (ax >= ACCEL_RAIL) {
+      plaus.push(`加速度计读数打满量程（clipping）: max|a_axis|=${ax.toFixed(1)} m/s²`
+        + `（≈±16 g 端点），本批 clip_counter=${clipText(s)}——不是零偏或标度误差，是 raw 打端点；`
+        + `判该路器件/受冲击异常，先静置断电重上电复测`);
+    } else {
+      const dev = Math.abs(norm - ACCEL_G);
+      const peerNorms = Object.keys(instMap).map(Number).filter((i) => i !== instance)
+        .map((i) => vec3(instMap[i])).filter((n) => n !== null);
+      let peerTxt = ''; let peerDev = null; let excess = null;
+      if (peerNorms.length >= 2) {
+        const med = median(peerNorms);
+        peerDev = median(peerNorms.map((n) => Math.abs(n - ACCEL_G)));
+        excess = dev - peerDev;
+        peerTxt = `；同板其它路 |a| 中位数 ${med.toFixed(3)}（只偏离 1 g ${peerDev.toFixed(3)}，`
+          + `本路离群、比同板多偏 ${excess >= 0 ? '+' : ''}${excess.toFixed(3)}）`;
+      }
+      if (dev > ACCEL_FAIL_TOL) {
+        plaus.push(`静置模长超差: |a|=${norm.toFixed(3)} ${unit}，偏离 1 g 达 ${dev.toFixed(3)} m/s²`
+          + `（>${ACCEL_FAIL_TOL.toFixed(1)}），允许 ${(ACCEL_G - ACCEL_FAIL_TOL).toFixed(2)}~`
+          + `${(ACCEL_G + ACCEL_FAIL_TOL).toFixed(2)}——模长与摆放姿态无关，`
+          + `未校准料也只能解释百分之几${peerTxt}`);
+      } else if (peerDev !== null && dev > ACCEL_SUSPECT_TOL && excess > ACCEL_PEER_TOL) {
+        warns.push(`同板离群（可疑，不判坏）: |a|=${norm.toFixed(3)} ${unit} 偏离 1 g ${dev.toFixed(3)} m/s²`
+          + `（未超差线 ${ACCEL_FAIL_TOL.toFixed(1)}，但已超可疑线 ${ACCEL_SUSPECT_TOL.toFixed(1)}），`
+          + `同板其它路只偏离 ${peerDev.toFixed(3)}，本路离群多 ${excess.toFixed(3)}`
+          + ` > ${ACCEL_PEER_TOL.toFixed(1)}——未校准零偏逐颗独立、不是共模，同板互差只说明这颗离群；`
+          + `${dev.toFixed(3)} m/s²（${(dev / 9.80665 * 1000).toFixed(0)} mg）仍在 ZGA 上限`
+          + `（±80~150 mg）内，故不判器件。请静置复测；重启后仍离群再查该芯片`);
+      } else if (dev > ACCEL_SUSPECT_TOL) {
+        warns.push(`静置模长离群（可疑，不判坏）: |a|=${norm.toFixed(3)} ${unit}，偏离 ${dev.toFixed(3)} m/s²，`
+          + `未超差（${ACCEL_FAIL_TOL.toFixed(1)}）但已超可疑线（${ACCEL_SUSPECT_TOL.toFixed(1)}），`
+          + `未校准好料实测偏离 ≤0.09${peerTxt}`);
+      }
+    }
+  } else {
+    const norm = vec3(s);
+    valTxt = `X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}, |m|=${norm.toFixed(4)}`;
+    const ec = s.error_count;
+    const mx = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    if (mx >= MAG_RAIL) {
+      plaus.push(`磁力计读数打满量程（clipping）: max|m_axis|=${mx.toFixed(4)} ${unit}`
+        + `（≈±13 G 端点，BMM150 固定量程 ±1300 μT，无可编程档位），`
+        + `X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}`
+        + `——这不是场强过大：地磁只有 0.25~0.65 G；raw 落到端点说明数据通路或芯片输出异常，`
+        + `判该路器件异常，先断电重上电复测`);
+    } else if (norm < MAG_COLLAPSE_MIN) {
+      plaus.push(`磁力计读数塌陷: |m|=${norm.toFixed(4)} ${unit} < ${MAG_COLLAPSE_MIN} Ga（2 μT），`
+        + `X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}`
+        + `——地磁 0.25~0.65 G 在任何朝向下都不会只剩这么点（硬磁偏置最多把某个朝向抵消到 ~0.07 G，`
+        + `本板实测最小值 0.0706），判该路器件/数据通路异常，先断电重上电复测`);
+    } else if (norm < MAG_MIN || norm > MAG_MAX) {
+      if (ec) {
+        plaus.push(`模长 |m|=${norm.toFixed(4)} ${unit} 超出未校准宽区间 ${MAG_MIN}~${MAG_MAX}，`
+          + `且 error_count=${ec}（驱动读该器件已失败 ${ec} 次）——量级异常叠加总线读失败，`
+          + `判该路器件/总线；先查外接罗盘的插座与线材，重插后复测仍在区间外即按坏件处理`);
+      } else {
+        notes.push(`raw 模长 |m|=${norm.toFixed(4)} ${unit} 在宽区间 ${MAG_MIN}~${MAG_MAX} 之外，`
+          + `但器件证据正常（error_count=${ec ?? '未回显'}、实例在位、发布率达标）`
+          + `——raw 未扣硬磁偏置，|m| 随摆放朝向与周边磁源变化（本板同一颗器件实测 0.07~0.42 G），`
+          + `这是场/姿态的证据、不是芯片证据，本项不判器件、按 PASS；`
+          + `若需要磁罗盘精度，请做 6 面场校准后再测`);
+      }
+    }
+  }
+
+  if (!tempOk(s)) {
+    const t = s.temperature;
+    if (plaus.length) {
+      plaus.push(`同批温度读数 ${t}℃ 超出芯片输出范围（-40~85℃）——温度通道与上述轴异常同源，进一步指向该器件`);
+    } else if (path.length) {
+      path.push(`温度读数异常: ${t}℃（超出 -40~85℃）`);
+    } else {
+      warns.push(`温度读数异常: ${t}℃（超出 -40~85℃）——芯片温度通道/单次转换异常，本项不判器件；`
+        + `请断电重上电复测，若与轴异常同时出现再按该器件异常处理`);
+    }
+  }
+  return { path, plaus, warns, notes, valTxt };
+}
+
+function needsConfirm(kind, path, plaus) {
+  if (kind === 'mag') {
+    return plaus.some((p) => p.startsWith('磁力计读数塌陷') || p.startsWith('磁力计读数打满量程')
+      || p.startsWith('读数非有限值'));
+  }
+  if (plaus.length) return true;
+  return path.some((p) => p.startsWith('缺少 x/y/z') || p.startsWith('缺少 pressure')
+    || p.startsWith('温度读数异常'));
+}
+
+async function magFieldCorroboration(conn) {
+  const txt = (await conn.getDmesg().catch(() => '')) || '';
+  if (/Strong magnetic interference|mag_field_disturbed/.test(txt)) {
+    return '固件自身 preflight 也在报「Strong magnetic interference」'
+      + '（EKF2 的 mag_field_disturbed 位 → estimatorCheck.cpp:176-195）——'
+      + '与本路 raw 模长越界互相印证，指向现场磁场受扰而不是读数丢失';
+  }
+  return '';
+}
+
+async function gyroClipCorroboration(conn, instance) {
+  const txt = (await conn.getDmesg().catch(() => '')) || '';
+  if (txt.includes(`Gyro ${instance} clipping`)) {
+    return `固件 vehicle_imu 同时报「Gyro ${instance} clipping, not safe to fly!」——`
+      + '与 clip_counter 互相印证，指向该路 raw 打端点';
+  }
+  return '';
+}
+
+export async function judgeVecSensor(conn, state, name, topic, axisName, unit, kind, instance) {
+  const { min: rateMin, basis } = rateMinFor(state, conn, topic, instance, kind);
+  const table = state.uorbTop || {};
+  const topicRates = table[topic] || {};
+  const fails = [];
+
+  if (topicRates[instance] === undefined) {
+    const avail = Object.keys(topicRates).sort().join(',') || '无';
+    const hint = Object.keys(table).length ? '' : '（uorb top 表为空：链路忙或 shell 未就绪，请重试）';
+    return { name, status: FAIL, detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）不存在`
+      + `（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${hint}` };
+  }
+
+  let instMap = await sampleTopic(conn, state, topic);
+  if (!instMap || instMap[instance] === undefined) {
+    const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
+    return { name, status: FAIL, detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）无数据`
+      + `（listener 快照仅见实例 ${avail}）` };
+  }
+
+  const rate = topicRates[instance];
+  if (rate < rateMin - 1) fails.push(`刷新率 ${rate} Hz < ${rateMin.toFixed(0)} Hz（发布过慢）`);
+
+  let { path, plaus, warns, notes, valTxt } = contentJudge(kind, axisName, unit, instMap, instance);
+  let note = '';
+  if (needsConfirm(kind, path, plaus)) {
+    const firstTxt = plaus.length ? valTxt : path.join('；');
+    const m2 = await sampleTopic(conn, state, topic, { force: true });
+    if (!m2 || m2[instance] === undefined) {
+      note = '；复读采样失败（本次只有一次快照，按该次判定）';
+    } else {
+      const r2 = contentJudge(kind, axisName, unit, m2, instance);
+      instMap = m2; path = r2.path; warns = r2.warns; notes = r2.notes; valTxt = r2.valTxt;
+      if (r2.plaus.length) {
+        plaus = r2.plaus;
+        if (r2.plaus.some((t) => t.includes('非有限值'))) {
+          note = `；两次独立现采均无效（首轮 ${firstTxt} → 复读 ${r2.valTxt}），不是单次转换坏值`;
+        } else {
+          note = `；两次独立现采均超差（首轮 ${firstTxt} → 复读 ${r2.valTxt}），量级稳定，不是搬运或瞬时受扰`;
+        }
+      } else if (needsConfirm(kind, r2.path, [])) {
+        plaus = [];
+        const retryTxt = r2.path.join('；') + (r2.valTxt ? `；${r2.valTxt}` : '');
+        note = `；两次独立现采均异常（首轮 ${firstTxt} → 复读 ${retryTxt}），不是串口偶发截断或单次转换坏值`;
+      } else {
+        plaus = [];
+        warns = r2.warns.concat([`首轮快照 ${firstTxt} 判异常，复读 ${r2.valTxt || '正常'} 未复现——`
+          + `疑串口截断/瞬时坏值，未复现不判器件，请静置勿碰复测一次`]);
+      }
+    }
+  }
+  fails.push(...path, ...plaus);
+
+  if (kind === 'mag' && [...fails, ...warns, ...notes].some((t) => t.includes('模长 |m|'))) {
+    const cor = await magFieldCorroboration(conn);
+    if (cor) notes.push(cor);
+  }
+  if (kind === 'gyro' && fails.some((t) => t.includes('打满量程（clipping）'))) {
+    const cor = await gyroClipCorroboration(conn, instance);
+    if (cor) warns.push(cor);
+  }
+
+  const s = instMap[instance];
+  let detail = valTxt ? `${rate} Hz, ${valTxt}` : `${rate} Hz`;
+  const dt = devTag(s);
+  if (dt) detail += `, ${dt}`;
+  if ((kind === 'gyro' || kind === 'accel') && s.clip) detail += `, clip=${JSON.stringify(s.clip)}/${s.samples}`;
+  if (basis === 'fallback') {
+    warns.push(`硬件版本未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
+  }
+
+  if (fails.length) {
+    return { name, status: FAIL, detail: `${[...fails, ...warns, ...notes].join('；')} (${detail}${note})` };
+  }
+  if (warns.length) {
+    return { name, status: WARN, detail: `${[...warns, ...notes].join('；')}（实测 ${detail}）——按未校准判据不判坏` };
+  }
+  let msg = `刷新率 ${detail}`;
+  if (notes.length) msg += `；${notes.join('；')}`;
+  return { name, status: PASS, detail: msg };
+}
+
+function baroContent(instMap, instance) {
+  const s = instMap[instance];
+  const p = s.pressure;
+  if (p === null || p === undefined) return { path: ['缺少 pressure 数据'], plaus: [], valTxt: '' };
+  if (!Number.isFinite(p)) {
+    return { path: [], plaus: ['气压读数为 nan——驱动输出无效，判该路异常'], valTxt: `${p}（非有限值，无有效读数）` };
+  }
+  const valTxt = `${p.toFixed(1)} Pa`;
+  const plaus = [];
+  if (p < BARO_MIN || p > BARO_MAX) {
+    plaus.push(`气压 ${p.toFixed(1)} Pa 超出 ${BARO_MIN.toFixed(0)}~${BARO_MAX.toFixed(0)}`
+      + `（量程外不是校准能解释的，器件或总线异常）`);
+  }
+  if (instance === 1 && instMap[0]) {
+    const p0 = instMap[0].pressure;
+    if (p0 !== null && p0 !== undefined && Number.isFinite(p0)) {
+      const diff = Math.abs(p - p0);
+      if (diff > BARO_PAIR_MAX_DIFF) {
+        plaus.push(`两路气压差 ${diff.toFixed(1)} Pa > ${BARO_PAIR_MAX_DIFF.toFixed(0)}`
+          + `（同一块板同一气腔，相差这么多只可能是这一路）`);
+      }
+    }
+  }
+  return { path: [], plaus, valTxt };
+}
+
+export async function testBaro(conn, state, instance) {
+  const name = `气压计 #${instance + 1}`;
+  const rates = (state.uorbTop || {}).sensor_baro || {};
+  if (rates[instance] === undefined) {
+    const avail = Object.keys(rates).sort().join(',') || '无';
+    return { name, status: FAIL, detail: `实例 ${instance} 不存在（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）` };
+  }
+  let instMap = await sampleTopic(conn, state, 'sensor_baro');
+  if (!instMap || instMap[instance] === undefined) {
+    const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
+    return { name, status: FAIL, detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）` };
+  }
+  const rate = rates[instance];
+  const { min: rateMin, basis } = rateMinFor(state, conn, 'sensor_baro', instance, 'baro');
+  const fails = [];
+  if (rate < rateMin - 1) fails.push(`刷新率 ${rate} Hz < ${rateMin} Hz（发布过慢）`);
+
+  let c = baroContent(instMap, instance);
+  let s = instMap[instance];
+  if (s.age === null || s.age === undefined || s.age > 0.2) c.path.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
+  if (!tempOk(s)) c.path.push(`温度读数异常: ${s.temperature}`);
+  const warns = [];
+  let note = '';
+  if (needsConfirm('baro', c.path, c.plaus)) {
+    const firstTxt = c.plaus.length ? c.valTxt : c.path.join('；');
+    const m2 = await sampleTopic(conn, state, 'sensor_baro', { force: true });
+    if (!m2 || m2[instance] === undefined) {
+      note = '；复读采样失败（本次只有一次快照，按该次判定）';
+    } else {
+      const c2 = baroContent(m2, instance);
+      const s2 = m2[instance];
+      if (s2.age === null || s2.age === undefined || s2.age > 0.2) c2.path.push(`数据不新鲜（${s2.age ?? '?'}s 前更新）`);
+      if (!tempOk(s2)) c2.path.push(`温度读数异常: ${s2.temperature}`);
+      instMap = m2; s = s2; c = c2;
+      if (c2.plaus.length) {
+        note = `；两次独立现采均超差（首轮 ${firstTxt} → 复读 ${c2.valTxt}），不是瞬时气扰或堵住嘴吹`;
+      } else if (needsConfirm('baro', c2.path, [])) {
+        note = `；两次独立现采均异常（首轮 ${firstTxt} → 复读 ${c2.path.join('；')}${c2.valTxt ? `；${c2.valTxt}` : ''}），`
+          + `不是串口偶发截断或单次转换坏值`;
+      } else {
+        c.plaus = [];
+        warns.push(`首轮快照 ${firstTxt} 判异常，复读 ${c2.valTxt || '正常'} 未复现——未复现不判器件，请静置复测`);
+      }
+    }
+  }
+  fails.push(...c.path, ...c.plaus);
+  if (basis === 'fallback') {
+    warns.push(`硬件版本未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
+  }
+  const t = s.temperature;
+  const p = s.pressure;
+  const tTxt = (t !== null && t !== undefined && Number.isFinite(t)) ? `, Temp: ${t.toFixed(2)} C` : '';
+  const detail = (p !== null && p !== undefined) ? `${rate} Hz, ${(p / 100).toFixed(2)} hPa${tTxt}` : `${rate} Hz`;
+  if (fails.length) return { name, status: FAIL, detail: `${[...fails, ...warns].join('；')} (${detail}${note})` };
+  if (warns.length) return { name, status: WARN, detail: `${warns.join('；')}（实测 ${detail}）——按未校准判据不判坏` };
+  return { name, status: PASS, detail: `刷新率 ${detail}` };
+}
+
+function numField(sample, key) {
+  const m = new RegExp(`^\\s*${key}:\\s*([-+]?\\d+\\.?\\d*(?:[eE][-+]?\\d+)?)`, 'm').exec(sample?._raw || '');
+  return m ? Number(m[1]) : null;
+}
+
+export async function testGps(conn, state, instance) {
+  const name = `GPS #${instance + 1}`;
+  const rates = (state.uorbTop || {}).sensor_gps || {};
+  if (rates[instance] === undefined) {
+    const avail = Object.keys(rates).sort().join(',') || '无';
+    return { name, status: FAIL, detail: `sensor_gps 实例 ${instance} 不存在（uorb top 仅见实例 ${avail}，该座未接 GPS 或串口驱动未启动）` };
+  }
+  const rate = rates[instance];
+  const instMap = await sampleTopic(conn, state, 'sensor_gps');
+  if (!instMap || instMap[instance] === undefined) {
+    const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
+    return { name, status: FAIL, detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）` };
+  }
+  const s = instMap[instance];
+  const fails = [];
+  if (rate < GPS_RATE_MIN) fails.push(`发布率 ${rate} Hz < ${GPS_RATE_MIN} Hz`);
+  if (s.age === null || s.age === undefined || s.age > 1.5) fails.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
+  if (fails.length) return { name, status: FAIL, detail: fails.join('；') };
+  const fix = numField(s, 'fix_type');
+  const sats = numField(s, 'satellites_visible');
+  return { name, status: PASS, detail: `GPS 在位并以 ${rate} Hz 更新`
+    + `（定位类型 ${fix ?? '?'}/可见卫星 ${sats !== null ? Math.trunc(sats) : '?'}；${s.age.toFixed(2)}s 内有帧）` };
+}
+
+export async function testBattery(conn, state) {
+  const name = '电池';
+  const rates = (state.uorbTop || {}).battery_status || {};
+  if (!Object.keys(rates).length) return { name, status: FAIL, detail: 'battery_status 主题无实例（未接电源模块或驱动未启动）' };
+  const instMap = await sampleTopic(conn, state, 'battery_status');
+  if (!instMap) return { name, status: FAIL, detail: 'battery_status 快照无数据' };
+  for (const inst of Object.keys(instMap).map(Number).sort((a, b) => a - b)) {
+    const s = instMap[inst];
+    const v = numField(s, 'voltage_v');
+    if (v === null) {
+      if (/^\s*voltage_v:\s*(nan|inf|-inf)\b/mi.test(s._raw || '')) {
+        return { name, status: FAIL, detail: '电压读数为非有限值(nan/inf)，电源模块采样通路无效（判该路异常，不当成「电压低」）' };
+      }
+      continue;
+    }
+    if (v < 0.5) return { name, status: FAIL, detail: `电压读数 ${v.toFixed(2)} V 无效（电源模块未接或采样异常）` };
+    if (s.age === null || s.age === undefined || s.age > BATT_AGE_MAX) {
+      return { name, status: FAIL, detail: `电压 ${v.toFixed(2)} V 但数据不新鲜（${s.age ?? '?'}s 前更新）` };
+    }
+    const extra = [];
+    const cur = numField(s, 'current_a');
+    const rem = numField(s, 'remaining');
+    if (cur !== null) extra.push(`电流 ${cur.toFixed(2)} A`);
+    if (rem !== null && rem >= 0) extra.push(`电量 ${(rem * 100).toFixed(0)}%`);
+    return { name, status: PASS, detail: `电压 ${v.toFixed(2)} V${extra.length ? `, ${extra.join(' ')}` : ''}（${s.age.toFixed(2)}s 内有帧）` };
+  }
+  return { name, status: FAIL, detail: 'battery_status 无 voltage_v 字段' };
+}
+
+export { ACCEL_G, MAG_MIN, MAG_MAX, BARO_MIN, BARO_MAX, TEMP_MIN, TEMP_MAX };

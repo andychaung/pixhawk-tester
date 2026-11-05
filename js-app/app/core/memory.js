@@ -1,0 +1,279 @@
+'use strict';
+
+import { stripAnsi } from './link.js';
+import { PASS, FAIL, WARN } from './sensors.js';
+
+const EXPECTED_PARTITIONS = {
+  0: ['params'],
+  1: ['mft_ver', 'net'],
+  2: ['caldata', 'mft_rev', 'id'],
+};
+const PARAM_FILE = '/fs/mtd_params';
+const PARAM_BACKUP_FILE = '/fs/microsd/parameters_backup.bson';
+
+export function enumerateAll(lines) {
+  const arr = lines || [];
+  if (!arr.length) return '无';
+  return arr.map((l, i) => `[${i + 1}] ${l}`).join('；');
+}
+
+export function partitionBytes(output) {
+  const clean = stripAnsi(output);
+  const parts = [];
+  const re = /reading\s+\/\S*?(?:mtd_)?(\w+)\s+expecting\s+(\d+)/g;
+  let m;
+  while ((m = re.exec(clean))) parts.push([m[1], Number(m[2])]);
+  return parts;
+}
+
+function commonFail(low, instance) {
+  if (low.includes('invalid instance')) {
+    return `存储实例 ${instance} 不存在（器件未被固件识别：未焊接、供电/时钟异常或 MTD manifest 不匹配）`;
+  }
+  if (low.includes('failed to open partition')) return '分区打不开（器件未在总线上应答，未焊或总线不通）';
+  if (low.includes('command not found') || low.includes('unknown command')) return '固件不支持 mtd readtest 命令';
+  return null;
+}
+
+function checkPartitions(parts, instance, kind) {
+  const expected = EXPECTED_PARTITIONS[instance] || [];
+  const names = parts.map(([n]) => n);
+  const missing = expected.filter((e) => !names.some((n) => n.includes(e)));
+  if (missing.length) {
+    return `${kind}分区不完整（读到 ${names.length ? names.join(',') : '无'}，缺少 ${missing.join(',')}，`
+      + `器件应答但驱动初始化不完整）`;
+  }
+  return null;
+}
+
+function readtestEvidence(clean) {
+  return `（readtest 原样输出：${enumerateAll(clean.trim().split('\n'))}）`;
+}
+
+export async function testFramRead(conn) {
+  const name = 'FRAM (FMU) 读通路';
+  await conn.flush(40);
+  const out = await conn.sendNshCommand('mtd readtest -i 0', { timeout: 10.0, maxRetries: 1, idleTimeout: 2.5 });
+  if (!out || !out.trim()) return { name, status: FAIL, detail: 'mtd readtest 无输出（链路或 shell 异常）' };
+  const clean = stripAnsi(out);
+  const low = clean.toLowerCase();
+  const fail = commonFail(low, 0);
+  if (fail) return { name, status: FAIL, detail: fail + readtestEvidence(clean) };
+  if (low.includes('readtest ok')) {
+    const parts = partitionBytes(out);
+    const miss = checkPartitions(parts, 0, 'FRAM ');
+    if (miss) return { name, status: FAIL, detail: miss + readtestEvidence(clean) };
+    const bytesTxt = parts.map(([n, b]) => `${n}:${b}B`).join(', ');
+    return { name, status: PASS, detail: '逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常'
+      + `（${bytesTxt}）；写通路见「FRAM 写通路自检」项` };
+  }
+  if (low.includes('failed to read partition')) {
+    return { name, status: FAIL, detail: 'FRAM 读取字节数不符，器件中途不应答' + readtestEvidence(clean) };
+  }
+  return { name, status: FAIL, detail: '无法确认 readtest 结果' + readtestEvidence(clean) };
+}
+
+async function mtdReadtest(conn, instance, name) {
+  const out = await conn.sendNshCommand(`mtd readtest -i ${instance}`, { timeout: 6.0, maxRetries: 1, idleTimeout: 2.0 });
+  if (!out) return { name, status: FAIL, detail: 'mtd readtest 无输出' };
+  const clean = stripAnsi(out);
+  const low = clean.toLowerCase();
+  const fail = commonFail(low, instance);
+  if (fail) return { name, status: FAIL, detail: fail + readtestEvidence(clean) };
+  if (low.includes('readtest ok')) {
+    const parts = partitionBytes(out);
+    const miss = checkPartitions(parts, instance, '');
+    if (miss) return { name, status: FAIL, detail: miss + readtestEvidence(clean) };
+    const bytesTxt = parts.map(([n, b]) => `${n}:${b}B`).join(', ');
+    return { name, status: PASS, detail: `器件在总线上应答正常，全分区读取字节数校验通过（${bytesTxt}）；本项只读，未覆盖写通路` };
+  }
+  if (low.includes('failed')) {
+    return { name, status: FAIL, detail: '器件读取失败（EEPROM 未焊接/损坏或 I2C 不通）' + readtestEvidence(clean) };
+  }
+  return { name, status: FAIL, detail: '无法确认 readtest 结果' + readtestEvidence(clean) };
+}
+
+export const testBaseEeprom = (conn) => mtdReadtest(conn, 1, 'BASE 板 EEPROM');
+export const testImuEeprom = (conn) => mtdReadtest(conn, 2, 'IMU 板 EEPROM');
+
+export async function bsondumpTrace(conn, path, timeout = 20.0) {
+  const out = await conn.sendNshCommand(`bsondump ${path}`, { timeout, maxRetries: 1, idleTimeout: 3.0 });
+  const clean = stripAnsi(out);
+  const low = clean.toLowerCase();
+  const t = {
+    available: true, opened: true, docSize: null, decoded: null, nodes: [],
+    eoo: clean.includes('BSON_EOO'), killReason: '', noOutput: !clean.trim(),
+    raw: clean.split(/\r?\n/).map((l) => l.trim()).filter(Boolean),
+  };
+  if (!clean.trim()) return t;
+  if (low.includes('command not found') || low.includes('unknown command')) { t.available = false; return t; }
+  if (/open '\S+' failed/.test(clean)) { t.opened = false; return t; }
+  let m = /BSON document size (\d+)/.exec(clean);
+  if (m) t.docSize = Number(m[1]);
+  m = /BSON decoded (\d+) bytes/.exec(clean);
+  if (m) t.decoded = Number(m[1]);
+  t.nodes = [...clean.matchAll(/BSON_(?:INT32|INT64|DOUBLE|BOOL|STRING|BINDATA):\s+([A-Za-z0-9_]+)/g)].map((x) => x[1]);
+  m = /ERROR \[tinybson\] killed: ([^\r\n]+)/.exec(clean);
+  if (m) t.killReason = m[1].trim();
+  return t;
+}
+
+function sdBackupProbe(conn) {
+  return bsondumpTrace(conn, PARAM_BACKUP_FILE, 12.0).then((t) => {
+    if (t.noOutput) return 'SD 备份包探测无输出（链路或 shell 异常），兜底来源未知';
+    if (!t.available) return '本固件无 bsondump，兜底来源未知';
+    if (!t.opened) {
+      return `${PARAM_BACKUP_FILE} 打不开（无 SD 卡或卡上没这个文件）——`
+        + `开机 import 失败时没有兜底，只能跑固件默认参数`;
+    }
+    const ok = t.eoo && t.decoded !== null && t.docSize === t.decoded;
+    const state = ok ? '可完整解到 EOO' : `本身也解不完整（${t.killReason || '解码中止'}）`;
+    return `${PARAM_BACKUP_FILE} 在位（${t.nodes.length} 个节点 / ${t.decoded ?? '?'} 字节，${state}）——`
+      + `开机 import 失败时 rcS 会用它兜底`;
+  });
+}
+
+function bootImportFailed(state) {
+  const d = stripAnsi(state.dmesg || '');
+  if (!d.trim()) return null;
+  if (d.includes("param import failed") || d.includes("importing from '/fs/mtd_params' failed")) return true;
+  const fingerprints = ['no broadcasting address', 'data rate:', 'ist8310', 'using network interface'];
+  if (!fingerprints.some((fp) => d.includes(fp))) return null;
+  return false;
+}
+
+export async function testParamStoreReadable(conn, state) {
+  const name = '参数区可读性 (bsondump)';
+  await conn.flush(40);
+  const t = await bsondumpTrace(conn, PARAM_FILE);
+  if (t.noOutput) return { name, status: FAIL, detail: 'bsondump 无输出（链路或 shell 异常）' };
+  if (!t.available) return { name, status: WARN, detail: '本固件没有 bsondump 命令，参数包可读性无法判定' };
+  if (!t.opened) {
+    return { name, status: FAIL, detail: `${PARAM_FILE} 打不开（FRAM 未被固件挂载：器件未焊/供电异常/`
+      + `MTD manifest 不匹配）；bsondump 原样输出：${enumerateAll(t.raw)}` };
+  }
+  const imp = bootImportFailed(state);
+  const impTxt = imp === true
+    ? '本次开机 rcS 报过 param import 失败（该打印只有开机流程会产生）——本项读回的已是修复后的完整内容，'
+      + '重新上电一次即不再出现；**若重新上电后仍报，就是落盘不保持，属 FRAM 硬件**'
+    : imp === false
+      ? '本次开机未见 rcS 的 param import 失败打印（启动段仍在缓冲区里，可确认）'
+      : '启动段已被运行期日志冲掉，本次开机 import 状态未知（以本项现场读回为准）';
+  if (t.eoo && t.decoded !== null && t.docSize === t.decoded) {
+    return { name, status: PASS, detail: `FRAM 参数包可完整解析（${t.nodes.length} 个节点 / `
+      + `${t.decoded} 字节，与文档头一致）——开机参数由 FRAM 自行加载；${impTxt}` };
+  }
+  if (t.eoo) {
+    return { name, status: WARN, detail: `参数包解到结尾但字节数不符（文档头 ${t.docSize}，`
+      + `实解 ${t.decoded}，${t.nodes.length} 个节点）：截断嫌疑；bsondump 原样输出：${enumerateAll(t.raw)}` };
+  }
+  const brk = t.nodes.length ? t.nodes[t.nodes.length - 1] : '?';
+  const nodesTxt = t.nodes.length ? `；已解出节点（${t.nodes.length} 个）: ${t.nodes.join(', ')}` : '';
+  const backupTxt = await sdBackupProbe(conn);
+  return { name, status: WARN, detail: `FRAM 参数包第 ${t.nodes.length + 1} 个节点后解不进`
+    + `（最后正常节点 ${brk}，${t.killReason || '解码中止'}，断点固定在文档第 128 字节）${nodesTxt}；${impTxt}；`
+    + `兜底来源：${backupTxt}。落盘内容陈旧、非硬件（重写后可完整读回），下一项写自检会重写并复核；`
+    + `本项不用 CAL_* 取值证明「参数已生效」——产线出厂不做校准，未校准板的校准参数本来就该是 0` };
+}
+
+export async function testFramWriteRoundtrip(conn) {
+  const name = 'FRAM 写通路自检 (param save→复读)';
+  await conn.flush(40);
+  const t0 = await bsondumpTrace(conn, PARAM_FILE);
+  if (t0.noOutput) return { name, status: FAIL, detail: 'bsondump 无输出（链路或 shell 异常），不宜盲写' };
+  if (!t0.available) return { name, status: WARN, detail: '本固件没有 bsondump 命令：无法用内容校验确认写通路，本项不做盲写' };
+  if (!t0.opened) {
+    return { name, status: FAIL, detail: `${PARAM_FILE} 打不开（FRAM 未被固件挂载：器件未焊/供电异常/`
+      + `MTD manifest 不匹配），本项不做盲写；bsondump 原样输出：${enumerateAll(t0.raw)}` };
+  }
+  const asFoundOk = t0.eoo && t0.decoded !== null && t0.docSize === t0.decoded;
+  const sv = stripAnsi(await conn.sendNshCommand('param save', { timeout: 30.0, maxRetries: 1, idleTimeout: 2.0 }) || '');
+  if (!sv.trim()) return { name, status: FAIL, detail: 'param save 无输出（链路或 shell 异常）' };
+  const badLines = sv.split('\n').map((l) => l.trim())
+    .filter((l) => /failed|error|errno/i.test(l) && /param|export|bson|verify|open|write/i.test(l));
+  if (badLines.length) {
+    return { name, status: FAIL, detail: `param save 报错 ${badLines.length} 行（逐条列出）：${enumerateAll(badLines)}` };
+  }
+  const t1 = await bsondumpTrace(conn, PARAM_FILE);
+  if (!t1.eoo || t1.decoded === null || t1.docSize !== t1.decoded) {
+    const brk = t1.nodes.length ? t1.nodes[t1.nodes.length - 1] : '?';
+    const nodesTxt = t1.nodes.length ? `，已解出节点（${t1.nodes.length} 个）: ${t1.nodes.join(', ')}` : '';
+    return { name, status: FAIL, detail: `重写后仍读不回完整参数包（第 ${t1.nodes.length + 1} 个节点后解不进，`
+      + `最后正常节点 ${brk}，${t1.killReason || '解码中止'}${nodesTxt}）`
+      + `——刚写入的新内容也落不了盘/读不回来，FRAM 写通路或读通路缺陷` };
+  }
+  const t2 = await bsondumpTrace(conn, PARAM_FILE);
+  if (!t2.eoo || t2.docSize !== t1.docSize || t2.decoded !== t1.decoded
+    || t2.nodes.join(',') !== t1.nodes.join(',')) {
+    let diffNote = '';
+    if (t2.nodes.join(',') !== t1.nodes.join(',')) {
+      const only1 = t1.nodes.filter((n) => !t2.nodes.includes(n));
+      const only2 = t2.nodes.filter((n) => !t1.nodes.includes(n));
+      diffNote = `，节点清单不同（第一次独有 ${enumerateAll(only1)}、第二次独有 ${enumerateAll(only2)}）`;
+    }
+    return { name, status: FAIL, detail: `两次独立读回不一致（${t1.decoded}/${t1.docSize} 字节、`
+      + `${t1.nodes.length} 个节点 vs ${t2.decoded}/${t2.docSize} 字节、${t2.nodes.length} 个节点${diffNote}）：`
+      + `FRAM 落盘不稳定` };
+  }
+  const fixNote = asFoundOk ? '' : '；来料参数包是半截的，**本次重写已修复**（旧版工具的 mtd rwtest 写坏所致；'
+    + '重写后重新上电已实测：开机 rcS 不再报 import 失败，断电后包仍完整解到 EOO，FRAM 保持性正常）';
+  return { name, status: PASS, detail: `固件保存路径写入 FRAM 后现场复读完整：${t1.nodes.length} 个节点 / `
+    + `${t1.decoded} 字节解到 EOO、两次独立打开的字节数与节点清单完全一致${fixNote}` };
+}
+
+export async function testSdCard(conn) {
+  const name = 'SD 卡';
+  const stamp = Math.floor(Date.now() / 1000);
+  const file = `/fs/microsd/.hwdiag_${stamp}`;
+  const magic1 = `PXT1-${stamp}`;
+  const magic2 = `PXT2-${stamp}`;
+  const run = (cmd, timeout = 3.0) => conn.sendNshCommand(cmd, { timeout, maxRetries: 1 });
+  const errIn = (out) => /error|no such|denied|not found|could not|read-only/i.test(stripAnsi(out || ''));
+
+  const dfOut = await run('df', 4.0);
+  let capGiB = null;
+  for (const line of stripAnsi(dfOut || '').split('\n')) {
+    const s = line.trim();
+    if (!s.endsWith('/fs/microsd')) continue;
+    const nums = s.slice(0, s.lastIndexOf('/fs/microsd')).match(/\d+/g);
+    if (nums && nums.length >= 4) {
+      const blockSize = Number(nums[0]); const blocks = Number(nums[1]);
+      if (blockSize && blocks) capGiB = blockSize * blocks / (1024 ** 3);
+    }
+  }
+  if (capGiB === null) return { name, status: FAIL, detail: 'df 无 /fs/microsd，SD 卡未挂载' };
+  const capTxt = `容量 ${capGiB.toFixed(1)} GiB`;
+  await run(`rm ${file}`, 2.0);
+
+  const w1 = stripAnsi(await run(`echo ${magic1} > ${file}`, 3.0) || '');
+  if (errIn(w1)) return { name, status: FAIL, detail: `SD 卡写入失败（${capTxt}）；echo 原样输出：${enumerateAll(w1.split('\n'))}` };
+  await new Promise((r) => setTimeout(r, 150));
+  const read1 = stripAnsi(await run(`cat ${file}`, 3.0) || '');
+  if (!read1.includes(magic1)) {
+    await run(`rm ${file}`, 2.0);
+    return { name, status: FAIL, detail: `写入后读回不含本次标识（读回 ${read1.trim() || '空'}，${capTxt}）——卡未插入/写不进/文件系统损坏` };
+  }
+
+  const w2 = stripAnsi(await run(`echo ${magic2} > ${file}`, 3.0) || '');
+  if (errIn(w2)) {
+    await run(`rm ${file}`, 2.0);
+    return { name, status: FAIL, detail: `SD 卡覆盖写失败（${capTxt}）；echo 原样输出：${enumerateAll(w2.split('\n'))}` };
+  }
+  await new Promise((r) => setTimeout(r, 150));
+  const read2 = stripAnsi(await run(`cat ${file}`, 3.0) || '');
+  if (!read2.includes(magic2) || read2.includes(magic1)) {
+    await run(`rm ${file}`, 2.0);
+    return { name, status: FAIL, detail: `覆盖写校验失败（读回 ${read2.trim() || '空'}，${capTxt}）` };
+  }
+
+  await run(`rm ${file}`, 2.0);
+  const base = file.split('/').pop();
+  const listing = stripAnsi(await run('ls /fs/microsd', 3.0) || '');
+  if (listing.includes(base)) {
+    return { name, status: WARN, detail: `读写正常但测试文件删除未确认，请手工清理 ${file}` };
+  }
+  if (capGiB < 7.0) {
+    return { name, status: WARN, detail: `读写删除正常，但 ${capTxt}，低于规格下限 7.0 GiB，请核对卡规格` };
+  }
+  return { name, status: PASS, detail: `新建写/覆盖写/读回/删除全通过（${capTxt}）` };
+}

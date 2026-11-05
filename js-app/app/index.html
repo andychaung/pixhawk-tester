@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+  <title>PIXhawk 6X 产线检测工具</title>
+  <link rel="stylesheet" href="styles/app.css">
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">PX4</div>
+        <div class="brand-text">
+          <h1>PIXHAWK 6X <span>产线检测</span></h1>
+          <p>基础功能测试 · 高级动态测试 · 固件烧录</p>
+        </div>
+      </div>
+
+      <nav class="tabs" id="navTabs" aria-label="功能切换">
+        <button type="button" class="tab active" data-view="basic">
+          <span class="tab-ico">▤</span>基础测试
+        </button>
+        <button type="button" class="tab" data-view="advanced">
+          <span class="tab-ico">◈</span>高级测试
+        </button>
+        <button type="button" class="tab" data-view="flash">
+          <span class="tab-ico">⇩</span>固件烧录
+        </button>
+      </nav>
+
+      <div class="conn-summary" id="connSummary">
+        <span class="conn-dot" id="connDot"></span>
+        <div class="conn-text">
+          <b id="connTitle">未连接</b>
+          <small id="connSub">选择串口后连接飞控</small>
+        </div>
+        <button type="button" class="btn btn-connect" id="connBtn">连接</button>
+      </div>
+    </header>
+
+    <main id="viewHost">
+      <section class="view active" id="view-basic"></section>
+      <section class="view" id="view-advanced"></section>
+      <section class="view" id="view-flash"></section>
+    </main>
+
+    <footer class="statusbar">
+      <span class="status-left">
+        <span class="status-dot" id="statusDot"></span>
+        <span id="statusMsg">就绪</span>
+      </span>
+      <span class="status-meta" id="statusMeta">判据 R14 · 2026.10.24</span>
+    </footer>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="pickerRoot"></div>
+  <div id="toastRoot"></div>
+
+  <script type="module" src="renderer.js"></script>
+</body>
+</html>

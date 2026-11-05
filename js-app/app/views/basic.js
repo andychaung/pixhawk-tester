@@ -1,0 +1,710 @@
+'use strict';
+
+import { ctx, describePort, looksPixhawkPort } from '../ui/session.js';
+import { GROUPS, ALL_ITEMS, defaultSelection, runSelected } from '../core/registry.js';
+import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
+import { toast, confirmDialog } from '../ui/overlay.js';
+
+const RULE_STAMP = 'R14-2026.10.24';
+
+export function createBasicView(root) {
+  const selection = defaultSelection();
+  const itemNodes = new Map();
+  const groupNodes = new Map();
+  let results = [];
+  let running = false;
+  let aborted = false;
+  let currentId = null;
+  let selectedResultId = null;
+  let filter = 'all';
+  let ports = [];
+  let monitorTimer = null;
+
+  // ---------------------------------------------------------------------
+  // DOM 骨架
+  // ---------------------------------------------------------------------
+
+  const badgeState = h('span', { class: 'pill-soft', text: '未连接' });
+  const portSelect = h('select', { class: 'select', style: 'width:100%' });
+  const baudSelect = h('select', { class: 'select' });
+  for (const b of [57600, 115200, 921600]) {
+    baudSelect.append(h('option', { value: String(b), text: `${b}`, selected: b === ctx.baud }));
+  }
+  const refreshBtn = h('button', { class: 'btn sm ghost', text: '刷新' });
+  const pickBtn = h('button', { class: 'btn sm', text: '选择端口…' });
+  const connectBtn = h('button', { class: 'btn primary', style: 'width:100%', text: '连接飞控' });
+  const connMeta = h('span', { text: '未连接' });
+  const rxLabel = h('span', { class: 'rx', text: '↑0 ↓0' });
+  const monitorCheck = h('input', { type: 'checkbox', checked: true });
+
+  const connCard = h('div', { class: 'card conn-card' },
+    h('div', { class: 'card-head' },
+      h('h3', { text: '设备连接' }), h('div', { class: 'spacer' }), badgeState),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'field' }, h('label', { text: '串口设备（Web Serial）' }), portSelect),
+      h('div', { class: 'row', style: 'margin-top:7px' }, refreshBtn, pickBtn,
+        h('div', { class: 'spacer' }),
+        h('div', { class: 'field', style: 'width:92px' }, h('label', { text: '波特率' }), baudSelect)),
+      connectBtn,
+      h('div', { class: 'monitor-line' },
+        h('label', { class: 'check' }, monitorCheck, '端口监控'),
+        h('span', { class: 'muted', style: 'font-size:10px', text: '|' }),
+        connMeta,
+        rxLabel),
+    ),
+  );
+
+  const selCount = h('span', { class: 'count', text: '' });
+  const groupList = h('div', { class: 'group-list' });
+  const selectionWrap = h('div', { class: 'selection-wrap' },
+    h('div', { class: 'selection-head' },
+      h('h2', { text: '检测项目' }),
+      selCount,
+      h('div', { class: 'spacer' }),
+      h('button', {
+        class: 'link-btn', text: '全选',
+        onclick: () => { for (const it of ALL_ITEMS) selection.add(it.id); syncChecks(); },
+      }),
+      h('button', {
+        class: 'link-btn muted', text: '清空',
+        onclick: () => { selection.clear(); syncChecks(); },
+      }),
+      h('button', {
+        class: 'link-btn muted', text: '默认',
+        onclick: () => {
+          selection.clear();
+          for (const id of defaultSelection()) selection.add(id);
+          syncChecks();
+        },
+      })),
+    groupList,
+  );
+
+  const overall = h('div', { class: 'overall', text: 'READY' });
+  const statNodes = {
+    pass: makeStat('通过', 'pass'),
+    fail: makeStat('失败', 'fail'),
+    warn: makeStat('警告', 'warn'),
+    skip: makeStat('跳过', 'skip'),
+  };
+  const runBtn = h('button', { class: 'btn primary', text: '▶ 运行选中' });
+  const stopBtn = h('button', { class: 'btn danger', text: '■ 停止', disabled: true });
+  const clearBtn = h('button', { class: 'btn ghost', text: '清空结果' });
+  const reportBtn = h('button', { class: 'btn', text: '保存报告' });
+
+  const summaryRow = h('div', { class: 'summary-row' },
+    overall,
+    h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.skip.node),
+    h('div', { class: 'spacer' }),
+    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, stopBtn, runBtn),
+  );
+
+  const progressBar = h('div', { class: 'progress-bar' });
+  const progressText = h('span', { class: 'progress-text', text: '0 / 0' });
+  const progressRow = h('div', { class: 'progress-wrap' },
+    h('div', { class: 'progress-track' }, progressBar), progressText);
+
+  const filterChips = {
+    all: h('button', { class: 'filter-chip active', text: '全部', onclick: () => setFilter('all') }),
+    fail: h('button', { class: 'filter-chip', text: '失败', onclick: () => setFilter('fail') }),
+    warn: h('button', { class: 'filter-chip', text: '警告', onclick: () => setFilter('warn') }),
+  };
+  const resultCount = h('span', { class: 'muted', style: 'font-size:10.5px', text: '0 项' });
+  const tbody = h('tbody');
+  const resultsCard = h('div', { class: 'card results-card' },
+    h('div', { class: 'results-head' },
+      h('h3', { text: '检测结果' }),
+      resultCount,
+      h('div', { class: 'spacer' }),
+      filterChips.all, filterChips.fail, filterChips.warn),
+    h('div', { class: 'table-wrap' },
+      h('table', { class: 'results' },
+        h('thead', {}, h('tr', {},
+          h('th', { text: '状态' }),
+          h('th', { text: '分组' }),
+          h('th', { text: '测试项目' }),
+          h('th', { text: '耗时' }),
+          h('th', { text: '详细信息' }))),
+        tbody)),
+  );
+
+  const tabProblem = h('button', { class: 'detail-tab active', text: '问题明细' });
+  const tabItem = h('button', { class: 'detail-tab', text: '当前项' });
+  const tabLog = h('button', { class: 'detail-tab', text: '运行日志' });
+  const problemBadge = h('span', { class: 'badge hidden', text: '0' });
+  tabProblem.append(problemBadge);
+  const detailBody = h('div', { class: 'detail-body' });
+  const detailCard = h('div', { class: 'card detail-card' },
+    h('div', { class: 'detail-tabs' }, tabProblem, tabItem, tabLog),
+    detailBody,
+  );
+
+  const mainCol = h('section', { class: 'main-col' },
+    summaryRow, progressRow, resultsCard, detailCard);
+  const layout = h('div', { class: 'basic-layout' },
+    h('aside', { class: 'side' }, connCard, selectionWrap),
+    mainCol);
+  root.append(layout);
+
+  // ---------------------------------------------------------------------
+  // 构建项目列表
+  // ---------------------------------------------------------------------
+
+  for (const group of GROUPS) {
+    const countNode = h('span', { class: 'g-count', text: '0/0' });
+    const itemsNode = h('div', { class: 'group-items' });
+    const head = h('div', { class: 'group-head' },
+      h('span', { class: 'g-name', text: group.label }),
+      h('span', { class: 'g-hint', text: group.hint }),
+      countNode);
+    for (const item of group.items) {
+      const input = h('input', { type: 'checkbox', checked: selection.has(item.id) });
+      const mini = h('span', { class: 'mini-status' });
+      const row = h('label', { class: 'check-row' }, input, h('span', { class: 'label', text: item.label }), mini);
+      input.addEventListener('change', () => {
+        if (input.checked) selection.add(item.id);
+        else selection.delete(item.id);
+        syncCounts();
+      });
+      itemsNode.append(row);
+      itemNodes.set(item.id, { input, row, mini, item });
+    }
+    head.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      const ids = group.items.map((it) => it.id);
+      const allOn = ids.every((id) => selection.has(id));
+      for (const id of ids) {
+        if (allOn) selection.delete(id); else selection.add(id);
+      }
+      syncChecks();
+    });
+    const node = h('div', { class: `group accent-${group.accent}` }, head, itemsNode);
+    groupNodes.set(group.id, { node, group, countNode });
+    groupList.append(node);
+  }
+
+  // ---------------------------------------------------------------------
+  // 状态刷新
+  // ---------------------------------------------------------------------
+
+  function makeStat(label, kind) {
+    const b = h('b', { text: '0' });
+    const node = h('div', { class: `stat ${kind}` }, b, h('span', { text: label }));
+    return { node, b };
+  }
+
+  function syncCounts() {
+    let total = 0;
+    for (const { group, countNode } of groupNodes.values()) {
+      let on = 0;
+      for (const it of group.items) {
+        if (selection.has(it.id)) on++;
+        total++;
+      }
+      countNode.textContent = `${on}/${group.items.length}`;
+    }
+    selCount.textContent = `已选 ${selection.size}/${total}`;
+  }
+
+  function syncChecks() {
+    for (const [id, node] of itemNodes) node.input.checked = selection.has(id);
+    syncCounts();
+  }
+
+  function setFilter(next) {
+    filter = next;
+    for (const [key, chip] of Object.entries(filterChips)) chip.classList.toggle('active', key === next);
+    renderResults();
+  }
+
+  function updateOverall() {
+    if (running) {
+      overall.className = 'overall running';
+      overall.textContent = 'RUN';
+      return;
+    }
+    if (!results.length) {
+      overall.className = 'overall';
+      overall.textContent = 'READY';
+      return;
+    }
+    const failed = results.filter((r) => r.status === 'FAIL').length;
+    const warned = results.filter((r) => r.status === 'WARN').length;
+    const skipped = results.filter((r) => r.status === 'SKIP').length;
+    if (failed) { overall.className = 'overall fail'; overall.textContent = 'FAIL'; }
+    else if (warned || skipped) { overall.className = 'overall warn'; overall.textContent = 'WARN'; }
+    else { overall.className = 'overall pass'; overall.textContent = 'PASS'; }
+  }
+
+  function updateStats() {
+    const count = (s) => results.filter((r) => r.status === s).length;
+    statNodes.pass.b.textContent = String(count('PASS'));
+    statNodes.fail.b.textContent = String(count('FAIL'));
+    statNodes.warn.b.textContent = String(count('WARN'));
+    statNodes.skip.b.textContent = String(count('SKIP'));
+    resultCount.textContent = `${results.length} 项`;
+  }
+
+  function rowFor(result) {
+    const tr = h('tr', { dataset: { id: result.id } });
+    if (result.id === selectedResultId) tr.classList.add('selected');
+    tr.append(
+      h('td', { class: 'c-status' }, h('span', { class: `status-pill ${String(result.status).toLowerCase()}`, text: statusText(result.status) })),
+      h('td', { class: 'c-group', text: result.groupLabel || '' }),
+      h('td', { class: 'c-name', title: result.label || result.name || '', text: result.label || result.name || '' }),
+      h('td', { class: 'c-time', text: result.duration !== undefined ? fmtDuration(result.duration) : '—' }),
+      h('td', { class: 'c-detail', title: result.detail || '', text: result.detail || '' }),
+    );
+    tr.addEventListener('click', () => {
+      selectedResultId = result.id;
+      setDetailTab('item');
+      renderResults();
+    });
+    return tr;
+  }
+
+  function renderResults() {
+    clear(tbody);
+    let list = results;
+    if (filter === 'fail') list = results.filter((r) => r.status === 'FAIL');
+    else if (filter === 'warn') list = results.filter((r) => r.status === 'WARN');
+    if (!list.length) {
+      tbody.append(h('tr', {}, h('td', { colspan: 5, class: 'empty-row' },
+        results.length ? '当前筛选下没有项目' : '尚未运行测试 — 勾选项目后点击「运行选中」')));
+    } else {
+      for (const r of list) tbody.append(rowFor(r));
+    }
+    updateStats();
+    updateOverall();
+    updateProblemBadge();
+    if (activeDetail === 'problem') renderProblem();
+    if (activeDetail === 'item') renderSelectedDetail();
+  }
+
+  function updateProblemBadge() {
+    const bad = results.filter((r) => r.status === 'FAIL' || r.status === 'WARN');
+    problemBadge.textContent = String(bad.length);
+    problemBadge.classList.toggle('hidden', bad.length === 0);
+  }
+
+  function renderProblem() {
+    clear(detailBody);
+    if (!results.length) {
+      detailBody.append(h('div', { class: 'empty-note', text: '【问题明细】尚未运行测试。' }));
+      return;
+    }
+    const bad = results.filter((r) => r.status === 'FAIL' || r.status === 'WARN');
+    if (!bad.length) {
+      detailBody.append(h('div', { class: 'empty-note',
+        text: `【问题明细】本轮 ${results.length} 项：无失败、无警告。（判据 ${RULE_STAMP}）` }));
+      return;
+    }
+    const nFail = bad.filter((r) => r.status === 'FAIL').length;
+    detailBody.append(h('div', { class: 'hint-line', style: 'margin-bottom:9px',
+      text: `本轮 ${results.length} 项：失败 ${nFail} 项、警告 ${bad.length - nFail} 项 —— 逐条完整列出（判据 ${RULE_STAMP}）` }));
+    const list = h('div', { class: 'problem-list' });
+    bad.forEach((r, i) => {
+      list.append(h('div', { class: `problem-item${r.status === 'WARN' ? ' warn' : ''}` },
+        h('div', { class: 'pi-head' },
+          h('span', { class: `status-pill ${String(r.status).toLowerCase()}`, text: statusText(r.status) }),
+          h('span', { class: 'pi-name', text: `${i + 1}. ${r.label || r.name}` }),
+          h('span', { class: 'muted small', text: r.groupLabel || '' })),
+        h('div', { class: 'pi-body', text: r.detail || '' })));
+    });
+    detailBody.append(list);
+  }
+
+  function renderSelectedDetail() {
+    clear(detailBody);
+    const r = results.find((x) => x.id === selectedResultId);
+    if (!r) {
+      detailBody.append(h('div', { class: 'empty-note', text: '在结果表中点击一行查看完整信息。' }));
+      return;
+    }
+    detailBody.append(h('div', { class: 'hint-line', style: 'margin-bottom:8px' },
+      `测试项目：${r.label || r.name}\n状态：${statusText(r.status)}    分组：${r.groupLabel || ''}`
+      + `    耗时：${r.duration !== undefined ? fmtDuration(r.duration) : '—'}`));
+    detailBody.append(h('pre', { text: r.detail || '（无详细信息）' }));
+  }
+
+  function renderLog() {
+    clear(detailBody);
+    const pre = h('pre');
+    const entries = ctx.logs.slice(-500);
+    for (const entry of entries) {
+      pre.append(h('span', { class: `log-${entry.level}`, text: `${timeOf(entry.at)} [${entry.level.toUpperCase()}] ${entry.message}\n` }));
+    }
+    detailBody.append(pre);
+    detailBody.scrollTop = detailBody.scrollHeight;
+    return pre;
+  }
+
+  function timeOf(at) {
+    const d = new Date(at);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+
+  let activeDetail = 'problem';
+  function setDetailTab(tab) {
+    activeDetail = tab;
+    tabProblem.classList.toggle('active', tab === 'problem');
+    tabItem.classList.toggle('active', tab === 'item');
+    tabLog.classList.toggle('active', tab === 'log');
+    if (tab === 'problem') renderProblem();
+    else if (tab === 'item') renderSelectedDetail();
+    else renderLog();
+  }
+  tabProblem.addEventListener('click', () => setDetailTab('problem'));
+  tabItem.addEventListener('click', () => setDetailTab('item'));
+  tabLog.addEventListener('click', () => setDetailTab('log'));
+  ctx.on((type, payload) => {
+    if (type === 'log' && activeDetail === 'log') {
+      const pre = detailBody.querySelector('pre');
+      if (pre) {
+        pre.append(h('span', { class: `log-${payload.level}`,
+          text: `${timeOf(payload.at)} [${payload.level.toUpperCase()}] ${payload.message}\n` }));
+        detailBody.scrollTop = detailBody.scrollHeight;
+      } else renderLog();
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // 串口控制
+  // ---------------------------------------------------------------------
+
+  async function refreshPorts({ keep = true } = {}) {
+    const prev = ctx.port;
+    ports = await ctx.grantedPorts();
+    clear(portSelect);
+    if (!ports.length) {
+      portSelect.append(h('option', { value: '', text: '（无已授权串口）' }));
+      portSelect.disabled = true;
+      return;
+    }
+    portSelect.disabled = running || ctx.connected;
+    ports.forEach((port, i) => {
+      const label = `${describePort(port)}${looksPixhawkPort(port) ? ' · PX4' : ''}`;
+      portSelect.append(h('option', { value: String(i), text: label }));
+    });
+    const target = keep ? (prev && ports.includes(prev) ? prev : (ports.find(looksPixhawkPort) || ports[0])) : ports[0];
+    if (target) portSelect.value = String(ports.indexOf(target));
+  }
+
+  refreshBtn.addEventListener('click', async () => {
+    await refreshPorts();
+    toast(`已刷新：${ports.length} 个已授权串口`, ports.length ? 'ok' : 'warn');
+  });
+
+  pickBtn.addEventListener('click', async () => {
+    if (running) { toast('测试运行中，不能切换串口', 'warn'); return; }
+    try {
+      const port = await navigator.serial.requestPort();
+      if (!port) return;
+      if (!ports.includes(port)) ports.push(port);
+      ctx.port = port;
+      ctx.portLabel = describePort(port);
+      clear(portSelect);
+      portSelect.disabled = false;
+      ports.forEach((p, i) => portSelect.append(h('option', { value: String(i), text: `${describePort(p)}${looksPixhawkPort(p) ? ' · PX4' : ''}` })));
+      portSelect.value = String(ports.indexOf(port));
+      toast('端口已授权，点击「连接飞控」', 'ok');
+      updateConnCard();
+    } catch (err) {
+      if (err?.name !== 'NotFoundError') toast(`选择端口失败：${err.message || err}`, 'err');
+    }
+  });
+
+  portSelect.addEventListener('change', () => {
+    const p = ports[Number(portSelect.value)];
+    if (p) { ctx.port = p; ctx.portLabel = describePort(p); updateConnCard(); }
+  });
+
+  baudSelect.addEventListener('change', () => { ctx.baud = Number(baudSelect.value) || 57600; });
+
+  connectBtn.addEventListener('click', async () => {
+    if (ctx.connecting) return;
+    if (ctx.connected) {
+      const yes = await confirmDialog({
+        title: '断开飞控连接？',
+        body: running ? '测试正在运行，断开将立即停止本轮测试，未完成项保持未测。' : '断开后可重新选择端口连接。',
+        okText: '断开', danger: true,
+      });
+      if (yes) await ctx.disconnect();
+      return;
+    }
+    let port = ports[Number(portSelect.value)] || ctx.port;
+    if (!port) {
+      try {
+        port = await navigator.serial.requestPort();
+        if (port) {
+          ports.push(port);
+          ctx.port = port;
+          ctx.portLabel = describePort(port);
+        }
+      } catch (err) {
+        if (err?.name !== 'NotFoundError') toast(`打开端口失败：${err.message || err}`, 'err');
+        return;
+      }
+    }
+    if (!port) return;
+    try {
+      await ctx.connect(port, Number(baudSelect.value) || 57600);
+      toast('飞控连接成功', 'ok');
+    } catch (err) {
+      toast(`连接失败：${err.message || err}`, 'err', 5200);
+    }
+  });
+
+  function hbLabel() {
+    const hb = ctx.conn?.heartbeatInfo;
+    return hb?.sysid != null ? `SYS ${hb.sysid} / COMP ${hb.compid ?? '?'} · ` : '';
+  }
+
+  function updateConnCard() {
+    if (ctx.connected) {
+      badgeState.textContent = '已连接';
+      badgeState.style.color = 'var(--green)';
+      badgeState.style.borderColor = 'rgba(46,204,113,.4)';
+      connectBtn.textContent = '断开连接';
+      connectBtn.className = 'btn danger';
+      portSelect.disabled = true;
+      baudSelect.disabled = true;
+      pickBtn.disabled = true;
+      connMeta.textContent = hbLabel() + (ctx.conn?.heartbeatInfo ? '心跳正常' : '等待心跳');
+    } else if (ctx.connecting) {
+      badgeState.textContent = '连接中';
+      badgeState.style.color = 'var(--amber)';
+      badgeState.style.borderColor = 'rgba(245,165,36,.4)';
+      connectBtn.textContent = '连接中…';
+      connectBtn.className = 'btn primary';
+      connectBtn.disabled = true;
+      connMeta.textContent = '等待心跳…';
+    } else {
+      badgeState.textContent = '未连接';
+      badgeState.style.color = '';
+      badgeState.style.borderColor = '';
+      connectBtn.textContent = '连接飞控';
+      connectBtn.className = 'btn primary';
+      connectBtn.disabled = false;
+      portSelect.disabled = !ports.length || running;
+      baudSelect.disabled = running;
+      pickBtn.disabled = running;
+      connMeta.textContent = ctx.lastError ? '上次连接失败' : '未连接';
+    }
+    const snap = ctx.snapshot();
+    rxLabel.textContent = `↑${snap.txBytes} ↓${snap.rxBytes}`;
+  }
+
+  ctx.on((type) => {
+    if (type === 'connection') {
+      updateConnCard();
+      if (ctx.connected) refreshPorts();
+    }
+  });
+
+  // 每秒刷新计数器 / 心跳
+  monitorTimer = setInterval(() => {
+    if (!monitorCheck.checked) return;
+    const snap = ctx.snapshot();
+    if (ctx.connected) {
+      rxLabel.textContent = `↑${snap.txBytes} ↓${snap.rxBytes}`;
+      if (snap.heartbeatAge !== null) {
+        connMeta.textContent = hbLabel() + (snap.heartbeatAge > 2.5
+          ? `心跳 ${snap.heartbeatAge.toFixed(1)}s 前`
+          : '心跳正常');
+      }
+    }
+  }, 1000);
+
+  // ---------------------------------------------------------------------
+  // 运行 / 停止 / 清空 / 报告
+  // ---------------------------------------------------------------------
+
+  function setRunningUI(on) {
+    running = on;
+    runBtn.disabled = on;
+    stopBtn.disabled = !on;
+    clearBtn.disabled = on;
+    reportBtn.disabled = on;
+    refreshBtn.disabled = on;
+    pickBtn.disabled = on || ctx.connected;
+    portSelect.disabled = on || ctx.connected;
+    baudSelect.disabled = on || ctx.connected;
+    for (const node of itemNodes.values()) node.input.disabled = on;
+    updateOverall();
+  }
+
+  function markItem(id, status) {
+    const node = itemNodes.get(id);
+    if (!node) return;
+    node.row.classList.toggle('running', status === 'RUNNING');
+    clear(node.mini);
+    if (status === 'RUNNING') {
+      node.mini.append(h('span', { class: 'status-pill running', text: '测试中' }));
+    } else if (status) {
+      node.mini.append(h('span', { class: `status-pill ${String(status).toLowerCase()}`, text: statusText(status) }));
+    }
+  }
+
+  runBtn.addEventListener('click', async () => {
+    if (running) return;
+    if (!ctx.connected) { toast('请先连接飞控', 'warn'); return; }
+    const ids = [...selection];
+    if (!ids.length) { toast('请至少勾选一个测试项目', 'warn'); return; }
+
+    results = [];
+    selectedResultId = null;
+    aborted = false;
+    setRunningUI(true);
+    setFilter('all');
+    renderResults();
+    progressBar.style.width = '0%';
+    progressText.textContent = `0 / ${ids.length}`;
+    let done = 0;
+
+    ctx.log('info', `开始测试：${ids.length} 项`);
+    ctx.status(`测试中 0/${ids.length}`, 'busy');
+
+    const expected = new Set(ids);
+    try {
+      await runSelected(ctx.conn, ctx.state, ids, {
+        onStart(item) {
+          currentId = item.id;
+          markItem(item.id, 'RUNNING');
+          ctx.status(`正在测试：${item.groupLabel} / ${item.label}（${done + 1}/${ids.length}）`, 'busy');
+        },
+        onResult(result) {
+          results.push(result);
+          done++;
+          markItem(result.id, result.status);
+          progressBar.style.width = `${Math.round((done / ids.length) * 100)}%`;
+          progressText.textContent = `${done} / ${ids.length}`;
+          ctx.log(result.status === 'PASS' ? 'info' : result.status === 'FAIL' ? 'err' : 'warn',
+            `${result.groupLabel} / ${result.label}：${result.status} — ${result.detail}`);
+          renderResults();
+        },
+        onLog(level, message) {
+          ctx.log(level, message);
+        },
+        isAborted() {
+          return aborted || !ctx.connected;
+        },
+      });
+    } catch (err) {
+      ctx.log('err', `测试执行异常：${err?.message || err}`);
+      toast(`测试执行异常：${err?.message || err}`, 'err', 5200);
+    } finally {
+      currentId = null;
+      setRunningUI(false);
+      progressBar.style.width = `${Math.round((done / Math.max(ids.length, 1)) * 100)}%`;
+      progressText.textContent = `${done} / ${ids.length}`;
+      if (aborted) ctx.status('已停止（未完成项保持未测）', 'warn');
+      else if (!ctx.connected) ctx.status('连接中断，测试已停止', 'err');
+      else {
+        const fail = results.filter((r) => r.status === 'FAIL').length;
+        const warn = results.filter((r) => r.status === 'WARN').length;
+        const skip = results.filter((r) => r.status === 'SKIP').length;
+        const parts = [`完成 ${results.length}/${ids.length} 项`];
+        if (fail) parts.push(`失败 ${fail}`);
+        if (warn) parts.push(`警告 ${warn}`);
+        if (skip) parts.push(`跳过 ${skip}`);
+        ctx.status(parts.join(' · '), fail ? 'err' : warn || skip ? 'warn' : 'ok');
+      }
+      renderResults();
+      updateOverall();
+      setDetailTab('problem');
+      // 未产生结果的项目（中止/掉线）清掉「测试中」标记
+      for (const id of ids) {
+        if (!results.some((r) => r.id === id)) markItem(id, null);
+      }
+    }
+  });
+
+  stopBtn.addEventListener('click', () => {
+    if (!running) return;
+    aborted = true;
+    ctx.log('warn', '操作员点击停止：当前项完成后结束本轮');
+    ctx.status('正在停止…', 'warn');
+    stopBtn.disabled = true;
+  });
+
+  clearBtn.addEventListener('click', () => {
+    if (running) return;
+    results = [];
+    selectedResultId = null;
+    for (const [id] of itemNodes) markItem(id, null);
+    progressBar.style.width = '0%';
+    progressText.textContent = '0 / 0';
+    renderResults();
+    setDetailTab('problem');
+    ctx.status('结果已清空', 'idle');
+  });
+
+  // ---------------------------------------------------------------------
+  // 报告
+  // ---------------------------------------------------------------------
+
+  function buildReport() {
+    const lines = [];
+    const statusCount = (s) => results.filter((r) => r.status === s).length;
+    lines.push('PIXhawk 6X 产线检测报告（JS 版）');
+    lines.push(`生成时间：${fmtStamp()}`);
+    lines.push(`连接端口：${ctx.portLabel} @ ${ctx.baud}`);
+    lines.push(`判据：${RULE_STAMP}`);
+    lines.push(`本轮：${results.length} 项 — 通过 ${statusCount('PASS')} / 失败 ${statusCount('FAIL')}`
+      + ` / 警告 ${statusCount('WARN')} / 跳过 ${statusCount('SKIP')}`);
+    const duration = results.reduce((n, r) => n + (r.duration || 0), 0);
+    lines.push(`总耗时：${duration.toFixed(1)} s`);
+    lines.push('='.repeat(72));
+    for (const r of results) {
+      lines.push(`[${r.status}] ${r.groupLabel || ''} / ${r.label || r.name}`
+        + `${r.duration !== undefined ? ` (${fmtDuration(r.duration)})` : ''}`);
+      lines.push(`    ${r.detail || ''}`);
+    }
+    lines.push('='.repeat(72));
+    const fail = statusCount('FAIL');
+    const warn = statusCount('WARN');
+    lines.push(fail ? `总体：FAIL（${fail} 项失败）`
+      : (warn ? `总体：WARN（${warn} 项警告，需补条件复测）` : '总体：PASS'));
+    lines.push('说明：本报告由 PIXhawk 6X 产线检测工具 JS 版生成；判据与 Python R14 一致。');
+    return lines.join('\n');
+  }
+
+  reportBtn.addEventListener('click', async () => {
+    if (!results.length) { toast('还没有结果可保存', 'warn'); return; }
+    const text = buildReport();
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    const name = `PIXhawk6X_检测报告_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.txt`;
+    try {
+      const saved = await window.native.saveReport({ defaultName: name, text });
+      if (saved) {
+        toast(`报告已保存：${saved}`, 'ok', 4200);
+        ctx.log('info', `报告已保存：${saved}`);
+      }
+    } catch (err) {
+      toast(`保存失败：${err?.message || err}`, 'err');
+    }
+  });
+
+  // ---------------------------------------------------------------------
+  // 初始化
+  // ---------------------------------------------------------------------
+
+  syncCounts();
+  renderResults();
+  refreshPorts();
+  updateConnCard();
+  setDetailTab('problem');
+
+  return {
+    element: root,
+    activate() {
+      refreshPorts();
+      updateConnCard();
+      if (ctx.conn?.lastHeartbeat) ctx.status(`已连接 ${ctx.portLabel}`, 'ok');
+    },
+    deactivate() { /* 保持测试状态，切回时继续显示 */ },
+  };
+}

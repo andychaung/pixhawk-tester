@@ -1,0 +1,35 @@
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('native', {
+  pickFile: (options) => ipcRenderer.invoke('file:pick', options),
+  readFile: (filePath) => ipcRenderer.invoke('file:read', filePath),
+  saveReport: (payload) => ipcRenderer.invoke('report:save', payload),
+  ping: (host) => ipcRenderer.invoke('net:ping', host),
+  appInfo: () => ipcRenderer.invoke('app:info'),
+  openDevTools: () => ipcRenderer.invoke('app:open-devtools'),
+
+  chooseSerial: (portId) => ipcRenderer.invoke('serial:choose', portId),
+  chooseUsb: (deviceId) => ipcRenderer.invoke('usb:choose', deviceId),
+  onSerialPickRequest: (cb) => {
+    const fn = (_e, ports) => cb(ports);
+    ipcRenderer.on('serial:pick-request', fn);
+    return () => ipcRenderer.removeListener('serial:pick-request', fn);
+  },
+  onSerialAutoSelected: (cb) => {
+    const fn = (_e, port) => cb(port);
+    ipcRenderer.on('serial:auto-selected', fn);
+    return () => ipcRenderer.removeListener('serial:auto-selected', fn);
+  },
+  onUsbPickRequest: (cb) => {
+    const fn = (_e, devices) => cb(devices);
+    ipcRenderer.on('usb:pick-request', fn);
+    return () => ipcRenderer.removeListener('usb:pick-request', fn);
+  },
+  onUsbAutoSelected: (cb) => {
+    const fn = (_e, device) => cb(device);
+    ipcRenderer.on('usb:auto-selected', fn);
+    return () => ipcRenderer.removeListener('usb:auto-selected', fn);
+  },
+});

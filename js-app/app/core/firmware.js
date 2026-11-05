@@ -1,0 +1,174 @@
+'use strict';
+
+/**
+ * 固件文件解析：.bin / .hex(Intel HEX) / .dfu(DfuSe) / .px4(PX4 包)
+ * 只做本地解析与校验，不碰设备。所有多字节字段按小端。
+ */
+
+export class FirmwareError extends Error {}
+
+function u32le(buf, off) {
+  return (buf[off] | (buf[off + 1] << 8) | (buf[off + 2] << 16) | (buf[off + 3] << 24)) >>> 0;
+}
+
+export function sha256Short(hex) {
+  return hex ? `${hex.slice(0, 12)}…${hex.slice(-8)}` : '—';
+}
+
+export function parseIntelHex(text) {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim());
+  const segments = [];
+  let base = 0;
+  let eof = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line.startsWith(':')) throw new FirmwareError(`HEX 行格式错误: ${line.slice(0, 20)}`);
+    const bytes = [];
+    for (let i = 1; i < line.length; i += 2) bytes.push(parseInt(line.slice(i, i + 2), 16));
+    if (bytes.some((b) => Number.isNaN(b))) throw new FirmwareError('HEX 含非法十六进制字符');
+    const len = bytes[0];
+    const addr = (bytes[1] << 8) | bytes[2];
+    const type = bytes[3];
+    const data = bytes.slice(4, 4 + len);
+    const checksum = bytes[4 + len];
+    const sum = bytes.slice(0, 4 + len).reduce((a, b) => (a + b) & 0xff, 0);
+    if (((0x100 - sum) & 0xff) !== checksum) throw new FirmwareError(`HEX 校验和错误: ${line.slice(0, 12)}…`);
+    if (type === 0x00) {
+      segments.push({ address: base + addr, data: new Uint8Array(data) });
+    } else if (type === 0x01) { eof = true; break; }
+    else if (type === 0x02) base = ((data[0] << 8) | data[1]) << 4;
+    else if (type === 0x04) base = ((data[0] << 8) | data[1]) << 16;
+  }
+  if (!segments.length) throw new FirmwareError('HEX 没有数据记录');
+  if (!eof) throw new FirmwareError('HEX 缺少 EOF 记录（文件可能被截断）');
+  return segments.sort((a, b) => a.address - b.address);
+}
+
+export function parseDfuSe(data) {
+  const magic = String.fromCharCode(...data.slice(0, 5));
+  if (magic !== 'DfuSe') throw new FirmwareError('不是 DfuSe 文件（缺少 "DfuSe" 头）');
+  const version = data[5];
+  const imageSize = u32le(data, 6);
+  const targets = data[10];
+  let off = 11;
+  if (off + imageSize > data.length) throw new FirmwareError('DfuSe 图像长度超出文件');
+  const out = { version, imageSize, targets: [] };
+  for (let t = 0; t < targets; t++) {
+    const sig = String.fromCharCode(...data.slice(off, off + 6));
+    if (sig !== 'Target') throw new FirmwareError('DfuSe Target 签名错误');
+    off += 6;
+    const name = new TextDecoder().decode(data.slice(off, off + 255)).replace(/\0.*$/, '');
+    off += 255;
+    const size = u32le(data, off); off += 4;
+    const nElems = u32le(data, off); off += 4;
+    const target = { name, size, elements: [] };
+    for (let e = 0; e < nElems; e++) {
+      const address = u32le(data, off); off += 4;
+      const elemSize = u32le(data, off); off += 4;
+      if (off + elemSize > data.length) throw new FirmwareError('DfuSe 元素数据越界');
+      target.elements.push({ address, data: data.slice(off, off + elemSize) });
+      off += elemSize;
+    }
+    out.targets.push(target);
+  }
+  return out;
+}
+
+export function parsePx4Package(data) {
+  if (data.length < 12) throw new FirmwareError('.px4 文件过短');
+  const magic = String.fromCharCode(data[0], data[1], data[2], data[3]);
+  if (!magic.startsWith('PX4')) throw new FirmwareError('不是 PX4 固件包（缺少 PX4 magic）');
+  const headerLen = u32le(data, 4);
+  if (headerLen <= 0 || 8 + headerLen > data.length || headerLen > 65535) {
+    throw new FirmwareError('.px4 头长度异常');
+  }
+  const headerText = new TextDecoder().decode(data.slice(8, 8 + headerLen)).replace(/\0+$/, '');
+  let meta;
+  try { meta = JSON.parse(headerText); } catch (err) {
+    throw new FirmwareError(`.px4 头 JSON 解析失败: ${err.message}`);
+  }
+  const image = data.slice(8 + headerLen);
+  if (!image.length) throw new FirmwareError('.px4 不含固件镜像');
+  return { meta, image };
+}
+
+export function stripPrefix(name) {
+  return name.replace(/\.[^.]+$/, '');
+}
+
+/**
+ * 解析任意固件文件，返回：
+ * { format, kind:'bootloader'|'app'|'auto', segments:[{address,data}], image, meta }
+ */
+export function parseFirmware(file) {
+  const data = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
+  const lower = (file.name || '').toLowerCase();
+  const u32_0 = data.length >= 4 ? u32le(data, 0) : 0;
+
+  if (lower.endsWith('.hex') || lower.endsWith('.ihex')) {
+    const text = new TextDecoder('ascii').decode(data);
+    const segments = parseIntelHex(text);
+    const total = segments.reduce((n, s) => n + s.data.length, 0);
+    return {
+      format: 'hex', kind: 'auto', segments,
+      image: null, meta: { segments: segments.length, bytes: total, start: segments[0].address },
+    };
+  }
+
+  if (lower.endsWith('.dfu') || String.fromCharCode(...data.slice(0, 5)) === 'DfuSe') {
+    const dfu = parseDfuSe(data);
+    const segments = dfu.targets.flatMap((t) => t.elements.map((e) => ({ address: e.address, data: e.data })));
+    return {
+      format: 'dfu', kind: 'auto', segments, image: null,
+      meta: {
+        version: dfu.version, targets: dfu.targets.length,
+        targetNames: dfu.targets.map((t) => t.name || '未命名'),
+        bytes: segments.reduce((n, s) => n + s.data.length, 0),
+        start: segments.length ? segments[0].address : null,
+      },
+    };
+  }
+
+  if (lower.endsWith('.px4') || (data.length > 8 && String.fromCharCode(data[0], data[1], data[2], data[3]) === 'PX4\0')
+    || u32_0 === 0x50415834 || u32_0 === 0x00345850) {
+    const pkg = parsePx4Package(data);
+    return {
+      format: 'px4', kind: 'app', segments: [], image: pkg.image, meta: pkg.meta,
+    };
+  }
+
+  // 其余按裸 bin 处理
+  return {
+    format: 'bin', kind: 'auto', segments: [{ address: null, data }], image: null,
+    meta: { bytes: data.length, start: null },
+  };
+}
+
+/** 固件摘要（文件卡片显示用） */
+export function summarizeFirmware(parsed) {
+  const m = parsed.meta || {};
+  if (parsed.format === 'px4') {
+    return {
+      lines: [
+        `PX4 包 · board_id=${m.board_id ?? '?'} · 镜像 ${parsed.image.length} B`,
+        m.description ? String(m.description).slice(0, 120) : '',
+      ].filter(Boolean),
+    };
+  }
+  if (parsed.format === 'dfu') {
+    return { lines: [`DfuSe v${m.version} · ${m.targets} 个 Target · ${m.bytes} B`, m.targetNames?.join(' / ') || ''] };
+  }
+  if (parsed.format === 'hex') {
+    return { lines: [`Intel HEX · ${m.segments} 段 · ${m.bytes} B`, `首段地址 0x${(m.start >>> 0).toString(16).padStart(8, '0')}`] };
+  }
+  return { lines: [`裸 BIN · ${m.bytes} B`, '写入地址由下方起始地址决定'] };
+}
+
+export function crc32(bytes) {
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= bytes[i];
+    for (let j = 0; j < 8; j++) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
