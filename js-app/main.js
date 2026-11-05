@@ -217,6 +217,23 @@ function registerIpc() {
   ipcMain.handle('serial:choose', (_e, portId) => { settleSerial(portId); return true; });
   ipcMain.handle('usb:choose', (_e, deviceId) => { settleUsb(deviceId); return true; });
 
+  // 烧录流程中需要自动等待 bootloader 串口。requestPort 必须带用户手势，
+  // 这里由主进程以 userGesture=true 代调用；select-serial-port 会自动选中 PX4 端口。
+  ipcMain.handle('serial:request', async () => {
+    if (!mainWindow) return { ok: false, result: 'no-window' };
+    try {
+      const result = await mainWindow.webContents.executeJavaScript(
+        'navigator.serial.requestPort()'
+        + '.then((p) => (p ? "ok" : "empty"))'
+        + '.catch((e) => "err:" + ((e && e.name) || "Error") + ":" + ((e && e.message) || e))',
+        true,
+      );
+      return { ok: result === 'ok', result: String(result) };
+    } catch (err) {
+      return { ok: false, result: String((err && err.message) || err) };
+    }
+  });
+
   ipcMain.handle('file:pick', async (_e, options = {}) => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: options.title || '选择文件',

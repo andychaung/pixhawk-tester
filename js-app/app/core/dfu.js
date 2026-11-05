@@ -104,6 +104,7 @@ export class DfuSession {
     }
     if (!this.iface) throw new Error('未找到 DFU 接口（class 0xFE / subclass 0x01|0x02）');
     await this.device.claimInterface(this.iface.interfaceNumber);
+    await this.readFunctionalDescriptor();
     const st = await this.getStatus();
     this.log('info', `DFU 状态 ${stateName(st.state)} / ${statusName(st.status)}，pollTimeout=${st.pollTimeout} ms`);
     if (st.state === DFU_STATE.dfuERROR) {
@@ -111,6 +112,38 @@ export class DfuSession {
       await this.clearStatus();
     }
     return st;
+  }
+
+  /**
+   * 读配置描述符里的 DFU Functional Descriptor（type 0x21）。
+   * wTransferSize 是设备允许的单次下载上限；超过它会被 STALL。
+   */
+  async readFunctionalDescriptor() {
+    try {
+      const res = await this.device.controlTransferIn({
+        requestType: 'standard', recipient: 'device', request: 6, value: 0x0200, index: 0,
+      }, 255);
+      if (res.status !== 'ok') throw new Error(`status=${res.status}`);
+      const b = new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
+      for (let i = 0; i < b.length;) {
+        const len = b[i];
+        const type = b[i + 1];
+        if (type === 0x21 && len >= 9) {
+          this.detachTimeout = b[i + 3] | (b[i + 4] << 8);
+          this.transferSize = b[i + 5] | (b[i + 6] << 8);
+          this.dfuVersion = b[i + 7] | (b[i + 8] << 8);
+          break;
+        }
+        if (!len) break;
+        i += len;
+      }
+    } catch (err) {
+      this.log('warn', `读取 DFU 功能描述符失败：${err.message || err}，按 1024 B 传输`);
+    }
+    // 未声明时按 1024 B（STM32 FS DFU 常见值）；上限 4096，避免一次下发过大
+    this.transferSize = Math.max(64, Math.min(this.transferSize || 1024, 4096));
+    this.log('info', `DFU 传输块 ${this.transferSize} B`
+      + (this.dfuVersion ? `，DFU ${((this.dfuVersion >> 8) & 0xff)}.${this.dfuVersion & 0xff}` : ''));
   }
 
   async ctrlIn(request, value, length) {
@@ -142,8 +175,9 @@ export class DfuSession {
   async clearStatus() { await this.ctrlOut(DFU.CLRSTATUS, 0); }
   async abort() { await this.ctrlOut(DFU.ABORT, 0); }
 
-  async waitIdle() {
-    for (let i = 0; i < 200; i++) {
+  async waitIdle(timeoutMs = 120000) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
       const st = await this.getStatus();
       if (st.status !== 0 && st.status !== 1) {
         throw new Error(`DFU 错误 status=${statusName(st.status)} state=${stateName(st.state)}`);
@@ -152,9 +186,9 @@ export class DfuSession {
         && st.state !== DFU_STATE.dfuMANIFEST_SYNC && st.state !== DFU_STATE.dfuMANIFEST) {
         return st;
       }
-      await sleep(Math.max(20, st.pollTimeout || 20));
+      await sleep(Math.min(250, Math.max(20, st.pollTimeout || 20)));
     }
-    throw new Error('DFU 等待空闲超时');
+    throw new Error('DFU 等待空闲超时（擦除大容量 Flash 可能较慢，请重试）');
   }
 
   async dfuSetAddress(addr) {
@@ -182,9 +216,20 @@ export class DfuSession {
 
   async manifest() {
     await this.ctrlOut(DFU.DNLOAD, 0, new Uint8Array(0));
-    const st = await this.waitIdle();
-    this.log('info', `manifest 完成，state=${stateName(st.state)}`);
-    return st;
+    try {
+      const st = await this.waitIdle(15000);
+      this.log('info', `manifest 完成，state=${stateName(st.state)}`);
+      return st;
+    } catch (err) {
+      // 部分 STM32 DFU 在 manifest 后立即复位跳转运行，GETSTATUS 会直接失败；
+      // 此时数据已经写完，不能当成烧录失败。
+      const msg = String(err?.message || err);
+      if (/controlTransfer|transfer error|NetworkError|device|断开|reset/i.test(msg)) {
+        this.log('warn', `manifest 后设备已复位（${msg}），按跳转运行处理`);
+        return null;
+      }
+      throw err;
+    }
   }
 
   async detach() {
@@ -241,10 +286,11 @@ export async function flashDfu(device, segments, {
         await session.dfuErasePage(addr);
       }
     } else {
-      log('warn', '跳过擦除（勾选了"烧录前不擦除"）');
+      log('warn', '跳过擦除（未勾选「烧录前擦除 FLASH」）');
     }
 
-    const BLOCK = 2048;
+    const BLOCK = session.transferSize || 1024;
+    log('info', `DFU 写块 ${BLOCK} B`);
     let written = 0;
     let blockIndex = 2;
     for (const seg of normalized) {
@@ -260,22 +306,30 @@ export async function flashDfu(device, segments, {
       }
     }
     if (written !== total) throw new Error(`写入字节数不符：${written}/${total}`);
-    await session.manifest();
+    const manifestState = await session.manifest();
+
+    if (manifestState === null) {
+      // 设备在 manifest 后立刻复位跳转：UPLOAD/DETACH 都无处可发，直接按成功返回
+      log('ok', `已写入 ${written} B，设备已自动跳转运行`);
+      return { written, total, jumped: true };
+    }
 
     if (verify) {
       // DfuSe 的 UPLOAD 不是所有实现都支持；不支持时如实提示，不谎报已校验
       try {
-        const back = await uploadChunk(session, normalized[0].address, 64);
+        const back = await uploadChunk(session, normalized[0].address, Math.min(64, session.transferSize || 64));
         if (back) log('info', `回读首块 ${back.length} B 成功（完整校验需 bootloader 支持 UPLOAD）`);
         else log('warn', '该 DFU 实现不支持回读，跳过内容校验');
       } catch (err) {
         log('warn', `回读校验不可用：${err.message || err}（不影响已写入的数据）`);
+        // 回读失败可能让 DFU 停在 ERROR；清掉再跳转，避免 DETACH 失败
+        try { await session.clearStatus(); } catch (_) { /* noop */ }
       }
     }
 
     if (runAfter) await session.detach();
     else log('info', '保持 DFU 模式（未跳转运行）');
-    return { written, total };
+    return { written, total, jumped: false };
   } finally {
     await session.close();
   }

@@ -92,6 +92,46 @@ export function parsePx4Package(data) {
   return { meta, image };
 }
 
+function base64ToBytes(text) {
+  const bin = atob(String(text || ''));
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function inflateZlib(bytes) {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new FirmwareError('当前运行环境不支持 zlib 解压（需要 DecompressionStream）');
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/**
+ * PX4 现行 .px4 包（PX4FWv1）：整个文件是一个 JSON，image 字段为 base64(zlib(裸镜像))。
+ * 这是 PX4 1.15/1.16 及以后发布页给出的标准格式。
+ */
+async function parsePx4JsonPackage(data) {
+  let meta;
+  try {
+    meta = JSON.parse(new TextDecoder().decode(data));
+  } catch (err) {
+    throw new FirmwareError(`PX4 包 JSON 解析失败: ${err.message}`);
+  }
+  if (meta.magic !== 'PX4FWv1') throw new FirmwareError(`未知 PX4 包版本 magic=${meta.magic || '?'}`);
+  if (!meta.image) throw new FirmwareError('PX4 包缺少 image 字段');
+  let image;
+  try {
+    image = await inflateZlib(base64ToBytes(meta.image));
+  } catch (err) {
+    throw new FirmwareError(`PX4 镜像解压失败: ${err.message}`);
+  }
+  if (meta.image_size && image.length !== meta.image_size) {
+    throw new FirmwareError(`PX4 镜像长度不符（头部 ${meta.image_size}，实际 ${image.length}）`);
+  }
+  return { format: 'px4', kind: 'app', segments: [], image, meta };
+}
+
 export function stripPrefix(name) {
   return name.replace(/\.[^.]+$/, '');
 }
@@ -99,8 +139,9 @@ export function stripPrefix(name) {
 /**
  * 解析任意固件文件，返回：
  * { format, kind:'bootloader'|'app'|'auto', segments:[{address,data}], image, meta }
+ * 注意：PX4FWv1 包需要解压 zlib，因此该函数是异步的。
  */
-export function parseFirmware(file) {
+export async function parseFirmware(file) {
   const data = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data);
   const lower = (file.name || '').toLowerCase();
   const u32_0 = data.length >= 4 ? u32le(data, 0) : 0;
@@ -129,6 +170,13 @@ export function parseFirmware(file) {
     };
   }
 
+  // 现行 .px4（PX4FWv1）：JSON 头 + base64(zlib(镜像))
+  if (data.length > 16 && data[0] === 0x7b
+    && new TextDecoder().decode(data.slice(0, 512)).includes('PX4FWv1')) {
+    return parsePx4JsonPackage(data);
+  }
+
+  // 旧式 .px4：二进制 "PX4" 头 + 明文镜像
   if (lower.endsWith('.px4') || (data.length > 8 && String.fromCharCode(data[0], data[1], data[2], data[3]) === 'PX4\0')
     || u32_0 === 0x50415834 || u32_0 === 0x00345850) {
     const pkg = parsePx4Package(data);
@@ -148,9 +196,11 @@ export function parseFirmware(file) {
 export function summarizeFirmware(parsed) {
   const m = parsed.meta || {};
   if (parsed.format === 'px4') {
+    const ver = m.git_identity || (m.version !== undefined ? `v${m.version}` : '?');
     return {
       lines: [
-        `PX4 包 · board_id=${m.board_id ?? '?'} · 镜像 ${parsed.image.length} B`,
+        `PX4 包 ${ver} · board_id=${m.board_id ?? '?'} · 镜像 ${parsed.image.length} B`
+          + (m.image_maxsize ? ` / 上限 ${m.image_maxsize} B` : ''),
         m.description ? String(m.description).slice(0, 120) : '',
       ].filter(Boolean),
     };

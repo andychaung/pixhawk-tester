@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('native', {
   openDevTools: () => ipcRenderer.invoke('app:open-devtools'),
 
   chooseSerial: (portId) => ipcRenderer.invoke('serial:choose', portId),
+  requestSerialPort: () => ipcRenderer.invoke('serial:request'),
   chooseUsb: (deviceId) => ipcRenderer.invoke('usb:choose', deviceId),
   onSerialPickRequest: (cb) => {
     const fn = (_e, ports) => cb(ports);
