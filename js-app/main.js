@@ -18,7 +18,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { Readable } = require('node:stream');
-const { execFile } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 
 const APP_ROOT = __dirname;
 const WEB_ROOT = path.join(APP_ROOT, 'app');
@@ -341,7 +341,7 @@ function serialPortInfo(p) {
 function looksLikePixhawk(p) {
   const s = `${p.displayName || ''} ${p.portName || ''} ${p.serialNumber || ''}`.toLowerCase();
   return /(pixhawk|px4|fmuv|px4 fmu|3dr|ardupilot|v6x|zp-mh743)/.test(s)
-    || [0x26ac, 0x2da3, 0x1209, 0x3162, 0x317d, 0x3185].includes(p.vendorId);
+    || [0x26ac, 0x2da3, 0x1209, 0x1b8c, 0x3162, 0x317d, 0x3185].includes(p.vendorId);
 }
 
 function settleSerial(portId) {
@@ -467,9 +467,95 @@ function createWindow() {
 // IPC
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// STM32CubeProgrammer CLI
+// ---------------------------------------------------------------------------
+
+const CUBE_CLI_PATHS = [
+  process.env.STM32_PROGRAMMER_CLI,
+  'C:\\Program Files\\STMicroelectronics\\STM32Cube\\STM32CubeProgrammer\\bin\\STM32_Programmer_CLI.exe',
+  'C:\\Program Files (x86)\\STMicroelectronics\\STM32Cube\\STM32CubeProgrammer\\bin\\STM32_Programmer_CLI.exe',
+  'D:\\Program Files\\STMicroelectronics\\STM32Cube\\STM32CubeProgrammer\\bin\\STM32_Programmer_CLI.exe',
+  'D:\\Program Files (x86)\\STMicroelectronics\\STM32Cube\\STM32CubeProgrammer\\bin\\STM32_Programmer_CLI.exe',
+].filter(Boolean);
+
+function findCubeCli() {
+  for (const p of CUBE_CLI_PATHS) {
+    try { if (fs.existsSync(p)) return p; } catch (_) { /* noop */ }
+  }
+  return null;
+}
+
 function registerIpc() {
   ipcMain.handle('serial:choose', (_e, portId) => { settleSerial(portId); return true; });
   ipcMain.handle('usb:choose', (_e, deviceId) => { settleUsb(deviceId); return true; });
+
+  // 产线流程：bootloader 用 STM32CubeProgrammer 写入（ST 官方 DFU 实现），
+  // 写完后复位让 bootloader 自己枚举串口，应用段再走 QGC 同款的 PX4 串口上传。
+  ipcMain.handle('cube:info', () => {
+    const cli = findCubeCli();
+    return { ok: Boolean(cli), path: cli };
+  });
+
+  ipcMain.handle('cube:flash-bootloader', async (event, { data, address = 0x08000000 } = {}) => {
+    const cli = findCubeCli();
+    if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
+    if (!data || !data.length) return { ok: false, error: 'bootloader 数据为空' };
+    const tmp = path.join(app.getPath('temp'), `px4-boot-${process.pid}-${Date.now()}.bin`);
+    try {
+      fs.writeFileSync(tmp, Buffer.from(data));
+    } catch (err) {
+      return { ok: false, error: `写临时文件失败：${err.message || err}` };
+    }
+    // -e all 全片擦除：顺带清掉旧应用，bootloader 复位后才会停在 bootloader 等串口上传
+    const addr = `0x${(Number(address) >>> 0).toString(16).padStart(8, '0')}`;
+    // 不加 -rst：CLI 的 -rst 只在 ST-LINK/JTAG 下有效，走 USB DFU 会以
+    // "Reset command is only available with JTAG/SWD debug interface" 失败（退出码 1），
+    // 尽管镜像其实已经写完并校验通过。复位改由渲染进程用 DFU_DETACH 完成。
+    const args = ['-c', 'port=USB1', '-e', 'all', '-w', tmp, addr, '-v'];
+    const lines = [];
+    let pending = '';
+    const pushLine = (raw) => {
+      const line = raw.replace(/\x1b\[[0-9;]*m/g, '').trimEnd();
+      if (!line.trim()) return;
+      lines.push(line);
+      try { event.sender.send('cube:progress', line); } catch (_) { /* 渲染进程可能已关闭 */ }
+    };
+    // CLI 的进度条用 \r 原地刷新，且 chunk 边界可能落在半行中间：
+    // 按 \r/\n 一起切，半行留到下一块，避免渲染端只看到碎片。
+    const emit = (text) => {
+      const parts = String(pending + text).split(/[\r\n]+/);
+      pending = parts.pop() ?? '';
+      for (const raw of parts) pushLine(raw);
+    };
+    const flush = () => { if (pending) { const p = pending; pending = ''; pushLine(p); } };
+    const code = await new Promise((resolve) => {
+      let settled = false;
+      const done = (v) => { if (!settled) { settled = true; resolve(v); } };
+      let child;
+      try {
+        child = spawn(cli, args, { windowsHide: true });
+      } catch (err) {
+        emit(`启动 CLI 失败：${err.message || err}`);
+        done(-1);
+        return;
+      }
+      const killTimer = setTimeout(() => {
+        emit('CLI 超时（180 s），终止');
+        try { child.kill(); } catch (_) { /* noop */ }
+        done(-2);
+      }, 180000);
+      child.stdout.on('data', (b) => emit(b.toString('utf8')));
+      child.stderr.on('data', (b) => emit(b.toString('utf8')));
+      child.on('error', (err) => { clearTimeout(killTimer); flush(); emit(`CLI 错误：${err.message || err}`); done(-1); });
+      child.on('close', (c) => { clearTimeout(killTimer); flush(); done(c); });
+    });
+    try { fs.unlinkSync(tmp); } catch (_) { /* noop */ }
+    // 某些 CLI/ROM 组合会在写完并校验通过后仍返回非 0（例如复位类警告）。
+    // 只要输出里明确 "Download verified successfully"，镜像就是可用的。
+    const verified = /Download verified successfully/i.test(lines.join('\n'));
+    return { ok: code === 0 || verified, verified, code, output: lines.join('\n') };
+  });
 
   // 烧录流程中需要自动等待 bootloader 串口。requestPort 必须带用户手势，
   // 这里由主进程以 userGesture=true 代调用；select-serial-port 会自动选中 PX4 端口。

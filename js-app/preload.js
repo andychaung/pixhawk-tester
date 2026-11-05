@@ -21,6 +21,13 @@ contextBridge.exposeInMainWorld('native', {
   chooseSerial: (portId) => ipcRenderer.invoke('serial:choose', portId),
   requestSerialPort: () => ipcRenderer.invoke('serial:request'),
   chooseUsb: (deviceId) => ipcRenderer.invoke('usb:choose', deviceId),
+  cubeCliInfo: () => ipcRenderer.invoke('cube:info'),
+  flashBootloaderCli: (payload) => ipcRenderer.invoke('cube:flash-bootloader', payload),
+  onCubeCliProgress: (cb) => {
+    const fn = (_e, line) => cb(line);
+    ipcRenderer.on('cube:progress', fn);
+    return () => ipcRenderer.removeListener('cube:progress', fn);
+  },
   onSerialPickRequest: (cb) => {
     const fn = (_e, ports) => cb(ports);
     ipcRenderer.on('serial:pick-request', fn);

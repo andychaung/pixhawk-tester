@@ -93,6 +93,18 @@ function hex32(v) {
   return `0x${(v >>> 0).toString(16).padStart(8, '0')}`;
 }
 
+// STM32H7 的内部 Flash 以 32 字节 flash word 编程；末块不足 32 B 时补 0xFF，
+// 避免部分 ROM DFU 在最后一块返回 errVENDOR。补出的字节落在镜像末尾之后，
+// 仍处于已擦除的页内，不影响镜像本身。
+function padToFlashWord(bytes) {
+  const pad = (32 - (bytes.length % 32)) % 32;
+  if (!pad) return { data: bytes, logicalLength: bytes.length };
+  const data = new Uint8Array(bytes.length + pad);
+  data.fill(0xFF);
+  data.set(bytes, 0);
+  return { data, logicalLength: bytes.length };
+}
+
 export class DfuSession {
   constructor(device, log = () => {}) {
     this.device = device;
@@ -100,6 +112,8 @@ export class DfuSession {
     this.iface = null;
     this.config = null;
     this.aborted = false;
+    // 状态轮询统计：DFU 的耗时几乎全在「等 dnBUSY 结束」，留证据便于解释烧录时长
+    this.stats = { polls: 0, sleepMs: 0, maxPollTimeout: 0 };
   }
 
   async open() {
@@ -186,6 +200,12 @@ export class DfuSession {
   async clearStatus() { await this.ctrlOut(DFU.CLRSTATUS, 0); }
   async abort() { await this.ctrlOut(DFU.ABORT, 0); }
 
+  /**
+   * 等设备离开 dnBUSY，严格按 ROM 自报的 bwPollTimeout 节流。
+   * 实测：这台 H7 的 ROM 每 1 KB 自报忙 ~60 ms；把轮询提到 1 ms 每块仍是 ~65 ms，
+   * 只会把控制请求放大 60 倍，连续写约 40 s 后 ROM 直接复位（设备消失）——
+   * 所以这里不加预睡、不抢轮询，按设备说的等。
+   */
   async waitIdle(timeoutMs = 120000) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
@@ -197,7 +217,12 @@ export class DfuSession {
         && st.state !== DFU_STATE.dfuMANIFEST_SYNC && st.state !== DFU_STATE.dfuMANIFEST) {
         return st;
       }
-      await sleep(Math.min(250, Math.max(20, st.pollTimeout || 20)));
+      const to = st.pollTimeout || 0;
+      if (to > this.stats.maxPollTimeout) this.stats.maxPollTimeout = to;
+      const delay = Math.min(250, Math.max(20, to));
+      this.stats.polls += 1;
+      this.stats.sleepMs += delay;
+      await sleep(delay);
     }
     throw new Error('DFU 等待空闲超时（擦除大容量 Flash 可能较慢，请重试）');
   }
@@ -223,6 +248,29 @@ export class DfuSession {
   async dfuDownloadBlock(blockIndex, bytes) {
     await this.ctrlOut(DFU.DNLOAD, blockIndex, bytes);
     return this.waitIdle();
+  }
+
+  /**
+   * 写块失败后的恢复：先 CLRSTATUS 回到 dfuIDLE，再重新 SET_ADDRESS 并重写该块。
+   * ROM DFU 在 errVENDOR 之后可能直接停止响应（后续 GETSTATUS 都是 transfer error），
+   * 这时返回 false，由上层提示操作员拔插 USB 重新进入 DFU。
+   */
+  async recoverBlock(address, blockIndex, chunk, log = this.log) {
+    try {
+      await this.clearStatus();
+      const st = await this.getStatus();
+      if (st.state !== DFU_STATE.dfuIDLE) {
+        log('err', `DFU 清除错误后仍处于 ${stateName(st.state)} / ${statusName(st.status)}`);
+        return false;
+      }
+      log('warn', `已清除 DFU 错误，重写块 #${blockIndex} @ ${hex32(address)}`);
+      await this.dfuSetAddress(address);
+      await this.dfuDownloadBlock(blockIndex, chunk);
+      return true;
+    } catch (err) {
+      log('err', `DFU 错误恢复失败：${err.message || err}`);
+      return false;
+    }
   }
 
   async manifest() {
@@ -274,12 +322,18 @@ export async function flashDfu(device, segments, {
   const session = new DfuSession(device, log);
   await session.open();
   try {
-    const normalized = segments.map((s) => ({
+    const source = segments.map((s) => ({
       address: s.address ?? startAddress,
       data: s.data,
     })).sort((a, b) => a.address - b.address);
-    const total = normalized.reduce((n, s) => n + s.data.length, 0);
-    log('info', `待写 ${normalized.length} 段 / ${total} 字节`);
+    const total = source.reduce((n, s) => n + s.data.length, 0);
+    const normalized = source.map((s) => {
+      const p = padToFlashWord(s.data);
+      return { address: s.address, data: p.data, logicalLength: p.logicalLength };
+    });
+    const paddedTotal = normalized.reduce((n, s) => n + s.data.length, 0);
+    log('info', `待写 ${normalized.length} 段 / ${total} 字节`
+      + (paddedTotal > total ? `（DFU 末块按 32 B 补齐到 ${paddedTotal} B）` : ''));
 
     if (eraseMode === 'mass') {
       await session.dfuEraseMass();
@@ -291,38 +345,66 @@ export async function flashDfu(device, segments, {
         for (let a = begin; a < end; a += pageSize) pages.add(a);
       }
       log('info', `按页擦除 ${pages.size} 页（页大小 ${hex32(pageSize)}）`);
+      const tErase = Date.now();
       for (const addr of [...pages].sort((a, b) => a - b)) {
         if (aborted()) throw new Error('用户中止');
         log('debug', `擦除 ${hex32(addr)}`);
         await session.dfuErasePage(addr);
       }
+      log('info', `擦除耗时 ${((Date.now() - tErase) / 1000).toFixed(1)} s`);
     } else {
       log('warn', '跳过擦除（未勾选「烧录前擦除 FLASH」）');
     }
 
     const BLOCK = session.transferSize || 1024;
     log('info', `DFU 写块 ${BLOCK} B`);
-    let written = 0;
+    const tWrite = Date.now();
+    const stats0 = { ...session.stats };
+    let blocks = 0;
+    let logicalWritten = 0;
     let blockIndex = 2;
     for (const seg of normalized) {
-      log('info', `写入 ${hex32(seg.address)} + ${seg.data.length} B`);
+      log('info', `写入 ${hex32(seg.address)} + ${seg.logicalLength} B`
+        + (seg.data.length !== seg.logicalLength ? `（末块补齐到 ${seg.data.length} B）` : ''));
       await session.dfuSetAddress(seg.address);
       for (let off = 0; off < seg.data.length; off += BLOCK) {
         if (aborted()) throw new Error('用户中止');
         const chunk = seg.data.slice(off, Math.min(off + BLOCK, seg.data.length));
-        await session.dfuDownloadBlock(blockIndex, chunk);
-        written += chunk.length;
+        const address = seg.address + off;
+        try {
+          await session.dfuDownloadBlock(blockIndex, chunk);
+        } catch (err) {
+          // 把出错块的位置打出来：只有状态码无法判断是偶发 USB 错误还是某个扇区写坏。
+          log('err', `DFU 写块失败：块 #${blockIndex}，地址 ${hex32(address)}，长度 ${chunk.length} B`);
+          const recovered = await session.recoverBlock(address, blockIndex, chunk, log);
+          if (!recovered) {
+            throw new Error(`${err.message || err}（块 #${blockIndex} @ ${hex32(address)}）`);
+          }
+        }
+        blocks += 1;
+        logicalWritten = Math.min(logicalWritten + chunk.length, total);
         blockIndex = (blockIndex + 1) & 0xffff;
-        onProgress(written, total);
+        // 每 1 KB 刷一次进度会反复触发 DOM 重排；按 16 块（约 16 KB）节流。
+        if (blocks % 16 === 0 || logicalWritten === total || off + BLOCK >= seg.data.length) {
+          onProgress(logicalWritten, total);
+        }
       }
     }
-    if (written !== total) throw new Error(`写入字节数不符：${written}/${total}`);
+    if (logicalWritten !== total) throw new Error(`写入字节数不符：${logicalWritten}/${total}`);
+    {
+      const secs = (Date.now() - tWrite) / 1000;
+      const polls = session.stats.polls - stats0.polls;
+      const slept = session.stats.sleepMs - stats0.sleepMs;
+      log('info', `写入耗时 ${secs.toFixed(1)} s（${blocks} 块，平均 ${(secs * 1000 / Math.max(1, blocks)).toFixed(1)} ms/块；`
+        + `状态轮询 ${polls} 次（${(polls / Math.max(1, blocks)).toFixed(1)}/块），累计等待 ${(slept / 1000).toFixed(1)} s，`
+        + `设备 pollTimeout 最大 ${session.stats.maxPollTimeout} ms）`);
+    }
     const manifestState = await session.manifest();
 
     if (manifestState === null) {
       // 设备在 manifest 后立刻复位跳转：UPLOAD/DETACH 都无处可发，直接按成功返回
-      log('ok', `已写入 ${written} B，设备已自动跳转运行`);
-      return { written, total, jumped: true };
+      log('ok', `已写入 ${logicalWritten} B，设备已自动跳转运行`);
+      return { written: logicalWritten, total, jumped: true };
     }
 
     if (verify) {
@@ -340,7 +422,7 @@ export async function flashDfu(device, segments, {
 
     if (runAfter) await session.detach();
     else log('info', '保持 DFU 模式（未跳转运行）');
-    return { written, total, jumped: false };
+    return { written: logicalWritten, total, jumped: false };
   } finally {
     await session.close();
   }

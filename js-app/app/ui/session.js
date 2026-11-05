@@ -167,5 +167,6 @@ export function describePort(port) {
 export function looksPixhawkPort(port) {
   const info = port?.getInfo?.() || {};
   // 0x3162: FMUv6X / ZP-MH743 这一代板子的 USB VID（bootloader 与应用共用）
-  return [0x26ac, 0x2da3, 0x1209, 0x3162, 0x317d, 0x3185].includes(info.usbVendorId);
+  // 0x1b8c: PX4 官方 VID（ZP-MH743 的 PX4 应用固件用的是 1B8C:0036）
+  return [0x26ac, 0x2da3, 0x1209, 0x1b8c, 0x3162, 0x317d, 0x3185].includes(info.usbVendorId);
 }

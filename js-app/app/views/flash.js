@@ -4,6 +4,7 @@ import { ctx, describePort, looksPixhawkPort } from '../ui/session.js';
 import { parseFirmware, summarizeFirmware } from '../core/firmware.js';
 import {
   flashDfu, getGrantedDfuDevices, requestDfuDevice, describeUsb, hasWebUsb, isTrustedDfuVendor,
+  hasDfuInterface, DfuSession,
 } from '../core/dfu.js';
 import { flashPx4, Px4Bootloader } from '../core/px4boot.js';
 import { SerialLink } from '../core/link.js';
@@ -132,7 +133,9 @@ export function createFlashView(root) {
       ),
       h('div', { class: 'hint-line' },
         'bootloader 只能走 DFU 路径写入（支持官方 .px4 / .bin / .hex / .dfu）；串口 Bootloader 只能写 PX4 应用。'
-        + '同时选择 bootloader 和 PX4 时，两段都会在同一个 DFU 会话里写完再跳转运行，不依赖串口 bootloader 阶段。'),
+        + '同时选中 bootloader 和 PX4 时按产线流程执行：bootloader 用 STM32CubeProgrammer 写入并全片擦除，'
+        + '复位进入 bootloader 后，应用按 QGroundControl 同款串口协议上传（比整包走 ROM DFU 快得多）。'
+        + '未安装 STM32CubeProgrammer 时自动退回单次 DFU 写入两段。'),
     ),
   );
 
@@ -977,6 +980,183 @@ export function createFlashView(root) {
   }
 
   // ---------------------------------------------------------------------
+  // 产线流程：STM32CubeProgrammer 写 bootloader → bootloader 串口写应用
+  // ---------------------------------------------------------------------
+
+  let cubeCliCache = null;
+
+  async function cubeCliAvailable() {
+    if (typeof window.native?.flashBootloaderCli !== 'function') return false;
+    if (cubeCliCache === null) {
+      try { cubeCliCache = await window.native.cubeCliInfo(); } catch (_) { cubeCliCache = { ok: false }; }
+      if (cubeCliCache?.ok) log('info', `STM32CubeProgrammer：${cubeCliCache.path}`);
+      else log('info', '未找到 STM32CubeProgrammer；bootloader 仍走 ROM DFU 写入');
+    }
+    return Boolean(cubeCliCache?.ok);
+  }
+
+  /**
+   * bootloader 的绝对地址段 → 从 bootAddress 起连续的 BIN（空隙填 0xFF）。
+   * CLI 的 -w 是线性写，不能像 DfuSe 那样带地址；载入时已保证段落在
+   * 0x08000000–0x0801FFFF 内，所以这里最多 128 KB。
+   */
+  function bootBinary() {
+    if (!bootFile) return null;
+    const segs = bootFile.segments?.length ? bootFile.segments : [];
+    if (!segs.length) return null;
+    let end = bootAddress;
+    for (const s of segs) {
+      if (s.address < bootAddress) return null;
+      end = Math.max(end, s.address + s.data.length);
+    }
+    if (end > appAddress) return null;
+    const out = new Uint8Array(end - bootAddress).fill(0xff);
+    for (const s of segs) out.set(s.data, s.address - bootAddress);
+    return out;
+  }
+
+  /**
+   * CLI 在 USB DFU 下不能 -rst（那是 ST-LINK 才有的复位），写完镜像设备仍停在
+   * dfuIDLE。这里用 WebUSB 发 DFU_DETACH 让芯片复位并运行新 bootloader。
+   */
+  async function detachDfuToRun() {
+    const deadline = Date.now() + 12000;
+    let lastErr = '';
+    while (Date.now() < deadline) {
+      let devices = [];
+      try { devices = await getGrantedDfuDevices(); } catch (_) { devices = []; }
+      // 同一颗芯片在重枚举后可能留下失效的旧句柄：每轮把所有候选都试一遍。
+      const ordered = [
+        ...devices.filter((d) => d.vendorId === 0x0483 && d.productId === 0xdf11),
+        ...devices.filter((d) => !(d.vendorId === 0x0483 && d.productId === 0xdf11) && isTrustedDfuVendor(d)),
+        ...devices.filter((d) => !isTrustedDfuVendor(d)),
+      ];
+      for (const dev of ordered) {
+        const session = new DfuSession(dev, (level, msg) => log(level, msg));
+        try {
+          let st = await session.open();
+          // CLI 的 -v 是 UPLOAD 回读，结束时设备停在 dfuUPLOAD_IDLE；先 ABORT 回
+          // dfuIDLE，DETACH 才会被 ROM 接受。在非 IDLE 状态下硬发 DETACH 会让
+          // 这颗 ROM 卡死（USB 不响应，只能拔插），所以状态不对就宁可不动。
+          if (st.state !== 0 && st.state !== 2) {
+            try { await session.abort(); st = await session.getStatus(); } catch (_) { /* 见下 */ }
+          }
+          if (st.state !== 0 && st.state !== 2) {
+            lastErr = `设备状态 ${st.state}，不发 DETACH（避免卡死）`;
+            try { await session.close(); } catch (_) { /* noop */ }
+            continue;
+          }
+          await session.detach();
+          await session.close();
+          log('ok', '已发送 DFU_DETACH，bootloader 开始运行');
+          return true;
+        } catch (err) {
+          lastErr = String(err.message || err);
+          try { await session.close(); } catch (_) { /* noop */ }
+        }
+      }
+      await sleep(500);
+    }
+    log('warn', `DFU_DETACH 未成功${lastErr ? `：${lastErr}` : ''}；继续等待 bootloader 串口`);
+    return false;
+  }
+
+  /**
+   * QGC 式产线流程：
+   * 1) STM32CubeProgrammer 以 -e all 全片擦除并写入 bootloader；
+   * 2) 发出 DFU_DETACH，bootloader 重新枚举成串口，等待它应答 GET_SYNC；
+   * 3) 用 QGC 上传协议写应用（CHIP_ERASE → PROG_MULTI 252 B → GET_CRC）。
+   * 应用走 USB CDC 串口，比整包 1.9 MB 走 ROM DFU 快得多。
+   */
+  async function flashCubeThenSerial(started) {
+    const image = serialImage();
+    if (!image) throw new Error('PX4 文件不能走串口 bootloader（只支持 .px4 / .bin）');
+    const bin = bootBinary();
+    if (!bin) throw new Error('bootloader 文件地址异常，无法拼成连续 BIN；请改用 DFU 路径');
+
+    const expectedBoardId = px4File?.parsed?.format === 'px4'
+      ? (px4File.parsed.meta?.board_id ?? null) : null;
+    log('warn', '===== 产线流程：CubeProgrammer 写 bootloader（全片擦除）→ 串口上传应用 =====');
+    log('info', `bootloader ${fmtBytes(bin.length)} 写入 ${hex(bootAddress)}；`
+      + `应用 ${fmtBytes(image.length)} 随后走串口，board_id=${expectedBoardId ?? '不校验'}`);
+
+    // CLI 会让 DFU 设备消失再以 bootloader 串口出现：先记下现有端口，
+    // 等新端口（或重新应答 GET_SYNC 的旧端口）。
+    const beforeKeys = new Set((await listSerialPorts()).map(portKey));
+
+    let lastLine = '';
+    let phase = '擦除';
+    const off = window.native.onCubeCliProgress((line) => {
+      if (line === lastLine) return;   // 进度条原地刷新，重复行不再刷屏
+      lastLine = line;
+      log('info', `[Cube] ${line}`);
+      if (/download|writing/i.test(line)) phase = '写入';
+      else if (/eras/i.test(line)) phase = '擦除';
+      const m = /(\d{1,3})\s*%/.exec(line);
+      if (m) {
+        const pct = Math.min(99, Number(m[1]));
+        setProgress(pct, 100, `CubeProgrammer · ${phase} bootloader ${pct}%`);
+      }
+    });
+    setProgress(0, 100, 'CubeProgrammer · 全片擦除 + 写 bootloader（请勿断电）');
+    stageNode.textContent = 'CubeProgrammer · 写 bootloader';
+
+    let res;
+    try {
+      res = await window.native.flashBootloaderCli({ data: bin, address: bootAddress });
+    } finally {
+      try { off(); } catch (_) { /* noop */ }
+    }
+    if (aborted) throw new Error('已中止（bootloader 已写入，应用未写入）');
+    if (!res?.ok) {
+      log('warn', 'CLI 失败提示：确认板子处于 ROM DFU（设备管理器里应为 STM32 Bootloader / DFU in FS Mode，'
+        + 'VID 0483:PID DF11），必要时按住 BOOT 重新上电再试。');
+      throw new Error(`STM32CubeProgrammer 写 bootloader 失败（code=${res?.code ?? '?'}）：`
+        + (res?.error || '详见上方 [Cube] 日志'));
+    }
+    log('ok', `bootloader 写入完成（${fmtBytes(bin.length)}），镜像已通过 CLI 校验`);
+
+    stageNode.textContent = '复位运行 bootloader';
+    await detachDfuToRun();
+
+    setProgress(0, image.length, '等待 bootloader 串口（约 3–10 s）…');
+    stageNode.textContent = '等待 bootloader 串口';
+    const found = await waitBootloaderLink(beforeKeys, 30000);
+    if (!found) {
+      throw new Error('bootloader 已写入，但 30 s 内没等到它的串口应答。'
+        + '如果设备管理器里仍显示 STM32 Bootloader，说明板子还停在 DFU（BOOT 键被按住 / 跳线未拔）：'
+        + '松开后复位或重新上电，再点「开始烧录」重走一遍');
+    }
+    adoptBootloaderLink(found.link, found.port);
+    stageNode.textContent = '串口 · 擦除并写入 PX4 应用';
+
+    // bootloader 的写指针初值是 fw_size，PROG_MULTI 之前必须先 CHIP_ERASE（否则一律回 INVALID），
+    // QGC 的 px_uploader 也是每次都擦。这里擦的是应用区，不会碰刚写好的 bootloader。
+    log('info', '按 QGC 流程：先 CHIP_ERASE 清应用区，再 PROG_MULTI 写应用（252 B/包）');
+    setProgress(0, image.length, `串口 · 擦除应用区（约 15 s）…`);
+    const r = await flashPx4(found.link, image, {
+      expectedBoardId,
+      verify: opts.verify,
+      runAfter: opts.runAfter,
+      erase: true,
+      onProgress: (w) => setProgress(w, image.length,
+        `串口 · 写入 PX4 应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
+      log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
+      aborted: () => aborted,
+    });
+    setProgress(image.length, image.length, '烧录完成：Bootloader + PX4 应用');
+    setProgressState('done');
+    log('ok', `产线流程完成：board_id=${r.device.boardId}，应用 ${r.bytes} 字节，`
+      + `总耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    toast('Bootloader + PX4 应用烧录完成', 'ok', 4500);
+    ctx.status('烧录完成，等待飞控重启', 'ok');
+    if (opts.runAfter) {
+      await sleep(800);
+      await closeBootloaderSerial();
+    }
+  }
+
+  // ---------------------------------------------------------------------
   // 开始烧录
   // ---------------------------------------------------------------------
 
@@ -1008,21 +1188,28 @@ export function createFlashView(root) {
     }
 
     let segs = [];
+    let useCubeFlow = false;
     if (ch === 'dfu') {
-      segs = buildDfuSegments();
-      if (!segs.length) { toast('没有可写入的段', 'err'); return; }
-      const overlap = findOverlap(segs);
-      if (overlap) {
-        toast(`写入段地址重叠：${hex(overlap.prev.address)}+${overlap.prev.data.length} 与 ${hex(overlap.next.address)}；`
-          + '请只选 bootloader 或 PX4 其中一个', 'err', 5200);
-        return;
-      }
-      const badApp = px4File && !px4File.parsed.image
-        ? segs.find((s) => s.source === 'px4' && s.address < appAddress) : null;
-      if (badApp) {
-        toast(`PX4 卡片的 HEX 数据从 ${hex(badApp.address)} 开始，落在应用区 ${hex(appAddress)} 之前；`
-          + '请确认选的是链接到应用地址的固件（否则会覆盖 bootloader）', 'err', 6500);
-        return;
+      // 同时写 bootloader + 应用，且本机装了 STM32CubeProgrammer：
+      // 走产线流程（CLI 全片擦除写 bootloader → 复位 → 串口按 QGC 协议写应用）。
+      useCubeFlow = Boolean(bootFile && px4File && serialImage() && bootBinary()
+        && await cubeCliAvailable());
+      if (!useCubeFlow) {
+        segs = buildDfuSegments();
+        if (!segs.length) { toast('没有可写入的段', 'err'); return; }
+        const overlap = findOverlap(segs);
+        if (overlap) {
+          toast(`写入段地址重叠：${hex(overlap.prev.address)}+${overlap.prev.data.length} 与 ${hex(overlap.next.address)}；`
+            + '请只选 bootloader 或 PX4 其中一个', 'err', 5200);
+          return;
+        }
+        const badApp = px4File && !px4File.parsed.image
+          ? segs.find((s) => s.source === 'px4' && s.address < appAddress) : null;
+        if (badApp) {
+          toast(`PX4 卡片的 HEX 数据从 ${hex(badApp.address)} 开始，落在应用区 ${hex(appAddress)} 之前；`
+            + '请确认选的是链接到应用地址的固件（否则会覆盖 bootloader）', 'err', 6500);
+          return;
+        }
       }
     }
 
@@ -1042,15 +1229,19 @@ export function createFlashView(root) {
     setFlashing(true);
     setProgressState(null);
 
-    const dfuBytes = segs.reduce((n, s) => n + s.data.length, 0);
+    const dfuBytes = useCubeFlow
+      ? (bootBinary()?.length || 0) + (serialImage()?.length || 0)
+      : segs.reduce((n, s) => n + s.data.length, 0);
     const appBytes = ch === 'serial' ? (serialImage()?.length || 0) : 0;
     setProgress(0, ch === 'dfu' ? dfuBytes : appBytes, '准备写入…');
     log('warn', `===== 开始烧录（${ch === 'dfu' ? 'USB DFU' : '串口 Bootloader'}）=====`);
     const started = Date.now();
 
     try {
-      if (ch === 'dfu') {
-        // 所有段（bootloader + PX4 应用）都在同一个 ROM DFU 会话里写完再跳转。
+      if (ch === 'dfu' && useCubeFlow) {
+        await flashCubeThenSerial(started);
+      } else if (ch === 'dfu') {
+        // 没有 CubeProgrammer、或只选了其中一段：所有段都在同一个 ROM DFU 会话里写完再跳转。
         // 不再"先跳转、再用串口写应用"：只要旧应用还留在 Flash 里，bootloader
         // 就会直接启动它，串口阶段永远等不到 bootloader，板子还会停在半更新状态。
         const label = bootFile && px4File
@@ -1116,6 +1307,9 @@ export function createFlashView(root) {
       } else {
         stageNode.textContent = '烧录失败';
         log('err', `烧录失败：${err.message || err}`);
+        if (ch === 'dfu' && /DFU|errVENDOR|transfer error/i.test(String(err.message || err))) {
+          log('warn', 'DFU 设备可能已进入错误/无响应状态：拔掉 USB，重新按住 BOOT 上电进入 DFU 后再试。');
+        }
         toast(`烧录失败：${err.message || err}`, 'err', 6000);
         ctx.status(`烧录失败：${err.message || err}`, 'err');
       }
@@ -1162,6 +1356,10 @@ export function createFlashView(root) {
   log('info', '烧录页就绪。写 Flash 前请先核对文件、通道与地址；点击「开始烧录」会直接写入，不再弹确认。');
   log('info', 'DFU 路径需要 Windows 已绑定 WinUSB 驱动；串口路径需要飞控处于 bootloader。');
   log('info', '「官方固件」从 PX4 构建服务器（与 QGC 同源）拉取 px4_fmu-v6x 固件，下载后直接填入卡片。');
+  cubeCliAvailable().then((ok) => {
+    if (ok) log('ok', '检测到 STM32CubeProgrammer：同时选中 bootloader + PX4 时，'
+      + 'bootloader 用它全片擦除写入，复位后应用走 QGC 同款串口上传（比整包 DFU 快）。');
+  });
 
   return {
     element: root,
