@@ -340,8 +340,8 @@ function serialPortInfo(p) {
 
 function looksLikePixhawk(p) {
   const s = `${p.displayName || ''} ${p.portName || ''} ${p.serialNumber || ''}`.toLowerCase();
-  return /(pixhawk|px4|fmuv|px4 fmu|3dr|ardupilot|v6x)/.test(s)
-    || [0x26ac, 0x2da3, 0x1209, 0x317d, 0x3185].includes(p.vendorId);
+  return /(pixhawk|px4|fmuv|px4 fmu|3dr|ardupilot|v6x|zp-mh743)/.test(s)
+    || [0x26ac, 0x2da3, 0x1209, 0x3162, 0x317d, 0x3185].includes(p.vendorId);
 }
 
 function settleSerial(portId) {

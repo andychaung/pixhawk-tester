@@ -7,7 +7,7 @@ import {
 } from '../core/dfu.js';
 import { flashPx4, Px4Bootloader } from '../core/px4boot.js';
 import { SerialLink } from '../core/link.js';
-import { h, clear, fmtBytes, fmtStamp, hex, parseHexAddress } from '../ui/dom.js';
+import { h, clear, fmtBytes, hex, parseHexAddress } from '../ui/dom.js';
 import { toast, confirmDialog } from '../ui/overlay.js';
 
 const DFU_FILTERS = [
@@ -35,6 +35,13 @@ export function createFlashView(root) {
   let aborted = false;
   let active = false;
   let logLines = 0;
+  // 自动烧录：DFU 设备出现时武装，烧过或掉线即解除；冷却期防止写完后设备
+  // 又回 DFU（例如 BOOT 键没松）时立刻重写一遍形成死循环。
+  let autoFlashArmed = false;
+  let autoFlashCooldownUntil = 0;
+  let lastFirmwareChangeAt = 0;
+  // 操作员点过「取消选择」后，这次插入的设备就不再自动烧；拔掉重插才恢复。
+  let autoFlashDismissed = false;
 
   const opts = {
     erase: true,
@@ -58,7 +65,7 @@ export function createFlashView(root) {
   const hero = h('div', { class: 'flash-hero' },
     h('div', {},
       h('h2', {}, '生产烧录 ', h('em', { text: 'Bootloader / PX4' })),
-      h('p', { text: '参考生产烧录流程：USB DFU 或 PX4 串口 Bootloader。写操作会擦除固件区，必须人工确认后执行。' })),
+      h('p', { text: '参考生产烧录流程：USB DFU 或 PX4 串口 Bootloader。写操作会擦除固件区；自动模式下检测到 DFU 设备且固件已选好就会直接开始，不再弹确认，请先核对文件。' })),
     h('div', { class: 'spacer' }),
     modeSeg,
   );
@@ -117,7 +124,7 @@ export function createFlashView(root) {
           h('label', { text: '起始地址（裸 BIN）' }),
           bootAddrInput)),
       h('div', { class: 'option-list' },
-        h('label', { class: 'check', title: '勾选后先擦除再写入；取消则只写不擦，仅空白区可用' }, optErase, '烧录前擦除 FLASH', h('small', { text: '（bootloader 全片 / 应用按区）' })),
+        h('label', { class: 'check', title: '勾选后先擦除再写入；取消则只写不擦，仅空白区可用' }, optErase, '烧录前擦除 FLASH', h('small', { text: '（按 128 KB 扇区）' })),
         h('label', { class: 'check' }, optVerify, '校验写入内容'),
         h('label', { class: 'check' }, optRun, '烧录后运行'),
         h('label', { class: 'check', title: '串口路径用 GET_CRC 校验整片；DFU 回读并非所有实现都支持' }, optFull, '全片校验', h('small', { text: '（串口 CRC / DFU 尽力回读）' })),
@@ -125,7 +132,7 @@ export function createFlashView(root) {
       ),
       h('div', { class: 'hint-line' },
         'bootloader 只能走 DFU 路径写入（支持官方 .px4 / .bin / .hex / .dfu）；串口 Bootloader 只能写 PX4 应用。'
-        + '同时选择 bootloader 和 PX4 时，会先写 bootloader、自动跳转运行，再用 bootloader 串口写应用。'),
+        + '同时选择 bootloader 和 PX4 时，两段都会在同一个 DFU 会话里写完再跳转运行，不依赖串口 bootloader 阶段。'),
     ),
   );
 
@@ -203,8 +210,8 @@ export function createFlashView(root) {
       h('div', { class: 'hint-line' },
         '与 QGroundControl 同源：从 PX4 构建服务器 px4-travis.s3.amazonaws.com 下载 px4_fmu-v6x 固件。'
         + '首次下载受线路影响可能需要数分钟，之后同一通道复用本地缓存（几秒）。'
-        + '下载完成后自动填到下方「Bootloader / PX4 固件」卡片，再点「开始烧录」确认执行；'
-        + '「下载并烧录」会在检测到 DFU 设备或 Bootloader 串口时直接进入确认框。'),
+        + '下载完成后自动填到下方「Bootloader / PX4 固件」卡片，再点「开始烧录」直接执行（不再弹确认）；'
+        + '「下载并烧录」会在检测到 DFU 设备或 Bootloader 串口后直接开始写入。'),
     ),
   );
 
@@ -346,6 +353,7 @@ export function createFlashView(root) {
       log('info', `已载入 PX4 固件：${file.name}（${fmtBytes(file.size)}）`);
     }
     updatePlan();
+    lastFirmwareChangeAt = Date.now();
     return kind === 'boot' ? bootFile : px4File;
   }
 
@@ -383,6 +391,7 @@ export function createFlashView(root) {
       px4File = null; px4Path.value = ''; px4Summary.classList.remove('ok'); px4Summary.textContent = '未选择文件';
     }
     updatePlan();
+    lastFirmwareChangeAt = Date.now();
   }
 
   bootBrowseBtn.addEventListener('click', () => pickFirmware('boot'));
@@ -464,16 +473,34 @@ export function createFlashView(root) {
           log(dfuInfo.trusted ? 'ok' : 'warn',
             `发现 DFU 设备：${dfuInfo.name || '未命名'}（${dfuInfo.vidPid}）`
             + (dfuInfo.trusted ? '' : ' —— 厂商未知，自动模式不会选它'));
+          // 新设备（或重新插入）才武装自动烧录；冷却期内出现的不自动写。
+          autoFlashArmed = !autoFlashDismissed && dfuInfo.trusted && Date.now() >= autoFlashCooldownUntil;
         }
       } else {
         if (dfuDevice) log('warn', 'DFU 设备已不在位（可能已跳转运行）');
         dfuDevice = null;
         dfuInfo = null;
+        autoFlashArmed = false;
+        autoFlashDismissed = false;
       }
     } catch (err) {
       log('warn', `DFU 检测失败：${err.message || err}`);
     }
     renderDfu();
+    if (autoFlashArmed && dfuDevice) maybeAutoFlash();
+  }
+
+  function maybeAutoFlash() {
+    if (!autoFlashArmed) return;
+    if (mode !== 'auto' || flashing || fwState.busy) return;
+    if (!dfuDevice || !dfuInfo?.trusted) return;
+    if (!bootFile && !px4File) return; // 等固件选好；每 2.5 s 轮询会再检查
+    // 刚选完文件先等 4 s，给操作员留出再选另一个文件（boot + 应用）的时间。
+    if (Date.now() - lastFirmwareChangeAt < 4000) return;
+    autoFlashArmed = false;
+    log('warn', '自动模式：DFU 设备与固件都就绪，直接开始烧录（不弹确认）');
+    toast('自动烧录已开始', 'info', 2600);
+    startFlash({ auto: true });
   }
 
   detectCheck.addEventListener('change', () => {
@@ -484,7 +511,9 @@ export function createFlashView(root) {
   chooseDfuBtn.addEventListener('click', () => detectDfu({ prompt: true }));
   dropDfuBtn.addEventListener('click', () => {
     dfuDevice = null; dfuInfo = null;
-    log('info', '已取消 DFU 设备选择');
+    autoFlashArmed = false;
+    autoFlashDismissed = true;
+    log('info', '已取消 DFU 设备选择（本次插入不再自动烧录）');
     renderDfu();
   });
 
@@ -871,6 +900,7 @@ export function createFlashView(root) {
 
   function setMode(next) {
     mode = next;
+    if (next === 'manual') autoFlashArmed = false;
     modeButtons.auto.classList.toggle('active', next === 'auto');
     modeButtons.manual.classList.toggle('active', next === 'manual');
     channelRow.classList.toggle('hidden', next !== 'manual');
@@ -946,71 +976,14 @@ export function createFlashView(root) {
     return null;
   }
 
-  /** 应用固件能否走串口 bootloader 写入（只有 .px4 包和裸 .bin）。 */
-  function canSerialApp() {
-    return !!px4File && (px4File.parsed.format === 'px4' || px4File.parsed.format === 'bin');
-  }
-
-  /** DFU 写 bootloader → 自动跳转 → 串口写应用。 */
-  function isTwoStage(ch) {
-    return ch === 'dfu' && !!bootFile && canSerialApp();
-  }
-
   // ---------------------------------------------------------------------
   // 开始烧录
   // ---------------------------------------------------------------------
 
-  function confirmBody(ch, segs) {
-    const kv = h('div', { class: 'kv' });
-    const add = (k, v) => kv.append(h('span', { text: k }), h('b', { text: v }));
-    const twoStage = isTwoStage(ch);
-    add('通道', ch === 'dfu'
-      ? (twoStage ? 'USB DFU → 串口 Bootloader' : 'USB DFU')
-      : 'PX4 串口 Bootloader');
-    add('设备', ch === 'dfu'
-      ? `${dfuInfo?.name || 'DFU'}（${dfuInfo?.vidPid || ''}）`
-      : (blLink?.isOpen ? `${blPortLabel} @ 115200` : '未连接'));
-    add('Bootloader', bootFile ? `${bootFile.name}（${fmtBytes(bootFile.size)}）` : '不写');
-    add('PX4 固件', px4File ? `${px4File.name}（${fmtBytes(px4File.size)}）` : '不写');
-    if (ch === 'dfu') {
-      if (twoStage) {
-        const bootBytes = segs.filter((s) => s.source === 'bootloader').reduce((n, s) => n + s.data.length, 0);
-        add('顺序', '① DFU 写 bootloader → ② 自动跳转运行 → ③ BL 串口写 PX4 应用');
-        add('擦除', opts.erase
-          ? 'DFU 阶段全片擦除；应用阶段 CHIP_ERASE 应用区'
-          : 'DFU 阶段不擦除；应用阶段 CHIP_ERASE 应用区');
-        add('Bootloader', `${fmtBytes(bootBytes)} → ${hex(bootAddress)}`);
-        add('应用', `${fmtBytes(serialImage()?.length || 0)} → ${hex(appAddress)}`);
-        add('board_id', String(px4File?.parsed?.meta?.board_id ?? '不校验（裸 BIN）'));
-      } else {
-        add('擦除', !opts.erase ? '不擦除（仅空白区可用）'
-          : bootFile ? '全片擦除（随后重写 bootloader）' : '按扇区擦除 PX4 应用区');
-        add('写入', `${segs.length} 段 / ${fmtBytes(segs.reduce((n, s) => n + s.data.length, 0))}`);
-        add('地址', segs.map((s) => `${hex(s.address)}+${Math.round(s.data.length / 1024)}K`).join('  '));
-        if (bootFile && px4File) {
-          add('顺序', '先写 bootloader，再写 PX4 应用（同一次 DFU 会话）');
-        }
-      }
-    } else {
-      add('擦除', 'CHIP_ERASE（PX4 bootloader 擦除应用区）');
-      add('镜像', `${fmtBytes(serialImage()?.length || 0)}（应用区）`);
-      add('board_id', String(px4File?.parsed?.meta?.board_id ?? '不校验（裸 BIN）'));
-    }
-    add('时间', fmtStamp());
-    const warn = h('div', { class: 'flash-note', style: 'margin-top:10px' },
-      h('b', { text: '确认后立即执行：' }),
-      twoStage
-        ? 'bootloader 写完后会自动跳转运行；如果飞控是用 BOOT/DFU 按键进入 DFU 的，请在这一步松开按键，否则会重新进入 DFU。'
-        : '',
-      '烧录过程中不要断电或拔线。中止或失败可能留下半写固件，需重新完整烧录。');
-    return h('div', {}, kv, warn);
-  }
-
-  async function startFlash() {
+  async function startFlash({ auto = false } = {}) {
     if (flashing) return;
     if (fwState.busy) { toast('官方固件还在下载，请稍候再开始烧录', 'warn'); return; }
     const ch = currentChannel();
-    const twoStage = isTwoStage(ch);
 
     if (!bootFile && !px4File) { toast('请先选择 Bootloader 或 PX4 固件', 'warn'); return; }
     if (ch === 'dfu' && !dfuDevice) {
@@ -1025,25 +998,13 @@ export function createFlashView(root) {
       }
       if (!blLink?.isOpen) { toast('请先连接 Bootloader 串口', 'warn'); return; }
       if (bootFile) {
-        const yes = await confirmDialog({
-          title: '串口路径不会写 Bootloader',
-          body: 'PX4 串口 bootloader 只能写应用区，所选的 bootloader 文件会被忽略。若需要更新 bootloader，请使用 USB DFU 路径。继续烧录 PX4 固件？',
-          okText: '继续烧 PX4', danger: false,
-        });
-        if (!yes) return;
+        log('warn', '串口路径只能写应用区：已选 bootloader 文件会被忽略（需要更新 bootloader 请走 USB DFU）');
       }
     }
 
     if (ch === 'dfu' && dfuInfo && !dfuInfo.trusted) {
-      const ok = await confirmDialog({
-        title: 'DFU 设备厂商未知',
-        subtitle: '这不像 PX4 / STM32 bootloader。',
-        body: `当前设备 ${dfuInfo.name || '未命名'}（${dfuInfo.vidPid}）不在已知厂商列表`
-          + '（0x0483 / 0x26ac / 0x3185）内。把 PX4 固件写进去可能损坏无关设备。'
-          + '只有确认它就是待烧录的飞控 bootloader 时才继续。',
-        okText: '我确认，仍要烧录', danger: true, wide: true,
-      });
-      if (!ok) return;
+      log('warn', `DFU 设备 ${dfuInfo.name || '未命名'}（${dfuInfo.vidPid}）厂商未知；`
+        + '这是你手动选择的设备，按当前选择写入');
     }
 
     let segs = [];
@@ -1065,125 +1026,56 @@ export function createFlashView(root) {
       }
     }
 
-    const yes = await confirmDialog({
-      title: '确认开始烧录？',
-      subtitle: '写 Flash 属于不可逆操作，请核对文件与通道。',
-      body: confirmBody(ch, segs),
-      okText: '确认烧录', danger: true, wide: true,
-    });
-    if (!yes) return;
+    // 不再弹确认框：点击「开始烧录」或自动模式检测到 DFU 后立即写入。
+    // 写入前把实际动作打进日志，出问题时可以从日志回溯。
+    log('warn', `===== 开始烧录（${auto ? '自动' : '手动'}，${ch === 'dfu'
+      ? `USB DFU ${dfuInfo?.vidPid || ''}`
+      : '串口 Bootloader'}）=====`);
+    log('info', `设备：${ch === 'dfu'
+      ? `${dfuInfo?.name || 'DFU'}（${dfuInfo?.vidPid || ''}）`
+      : (blPortLabel || '串口')}`
+      + ` · Bootloader ${bootFile ? bootFile.name : '不写'}`
+      + ` · PX4 ${px4File ? px4File.name : '不写'}`);
 
     aborted = false;
+    autoFlashArmed = false;
     setFlashing(true);
     setProgressState(null);
 
-    const bootSegs = segs.filter((s) => s.source === 'bootloader');
-    const bootBytes = bootSegs.reduce((n, s) => n + s.data.length, 0);
     const dfuBytes = segs.reduce((n, s) => n + s.data.length, 0);
-    const appImage = px4File ? serialImage() : null;
-    const appBytes = appImage ? appImage.length : 0;
-    // 两段流程把 bootloader 与应用的总字节数当作整体 100%，进度条不会在阶段
-    // 切换时从 100% 跳回 0%，操作员能一眼看出还剩多少。
-    const overall = twoStage ? bootBytes + appBytes : dfuBytes;
-    setProgress(0, ch === 'dfu' ? overall : appBytes, '准备写入…');
+    const appBytes = ch === 'serial' ? (serialImage()?.length || 0) : 0;
+    setProgress(0, ch === 'dfu' ? dfuBytes : appBytes, '准备写入…');
     log('warn', `===== 开始烧录（${ch === 'dfu' ? 'USB DFU' : '串口 Bootloader'}）=====`);
     const started = Date.now();
 
     try {
       if (ch === 'dfu') {
-        if (twoStage) {
-          // 生产流程：DFU 写 bootloader → 跳转运行 → bootloader 串口写应用
-          const beforeKeys = new Set((await listSerialPorts()).map(portKey));
-
-          log('info', '阶段 1/2：USB DFU 写入 bootloader');
-          setProgress(0, overall, `阶段 1/2 · 写入 Bootloader（${fmtBytes(bootBytes)}）`);
-          await flashDfu(dfuDevice, bootSegs.map((s) => ({ address: s.address, data: s.data })), {
-            startAddress: bootAddress,
-            eraseMode: opts.erase ? 'mass' : 'none',
-            pageSize: 0x20000,
-            verify: opts.verify || opts.fullVerify,
-            runAfter: true, // 必须让 bootloader 运行，才能进入串口阶段
-            onProgress: (w) => setProgress(w, overall,
-              `阶段 1/2 · 写入 Bootloader（${fmtBytes(w)} / ${fmtBytes(bootBytes)}）`),
-            log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
-            aborted: () => aborted,
-          });
-          dfuDevice = null;
-          dfuInfo = null;
-          renderDfu();
-          log('ok', 'Bootloader 写入完成，已发出跳转运行命令');
-          log('info', '等待 bootloader 串口重新枚举（若是按 BOOT/DFU 键进入，请现在松开）…');
-          ctx.status('等待 bootloader 串口…', 'busy');
-          setProgress(bootBytes, overall,
-            `阶段 2/2 · 等待 Bootloader 串口（${fmtBytes(bootBytes)} / ${fmtBytes(overall)}）…`);
-
-          const found = await waitBootloaderLink(beforeKeys);
-          if (!found) {
-            // 有 DFU 设备重新出现，说明板子又进了 ROM DFU：多半是 BOOT0/BOOT 仍被按住
-            let backToDfu = false;
-            try {
-              const devs = await getGrantedDfuDevices();
-              backToDfu = devs.some((d) => d.vendorId === 0x0483 && d.productId === 0xdf11);
-            } catch (_) { /* noop */ }
-            if (backToDfu) {
-              log('warn', '飞控又回到 STM32 ROM DFU（0483:DF11）');
-              throw new Error('烧录后飞控没有运行新 bootloader，而是回到了 ROM DFU：'
-                + 'BOOT0 / BOOT 按键/跳线仍被按住。请松开后拔插 USB（或重新上电），再重新烧录。');
-            }
-            throw new Error('未发现 bootloader 串口。请确认已松开 BOOT/DFU 按键；'
-              + '若设备管理器出现「未知 USB 设备（代码 43）」，请拔插 USB 或重新上电后再试；'
-              + '也可以点「连接 Bootloader 串口」手动选择后，再点开始烧录 PX4');
-          }
-          adoptBootloaderLink(found.link, found.port);
-
-          log('info', '阶段 2/2：串口写入 PX4 应用');
-          const image = serialImage();
-          if (!image) throw new Error('当前 PX4 文件不能走串口 bootloader（只支持 .px4 / .bin）');
-          const expectedBoardId = px4File?.parsed?.format === 'px4'
-            ? (px4File.parsed.meta?.board_id ?? null) : null;
-          log('info', `写入镜像 ${fmtBytes(image.length)}，board_id=${expectedBoardId ?? '不校验'}`);
-          setProgress(bootBytes, overall,
-            `阶段 2/2 · 写入 PX4 应用（0 B / ${fmtBytes(image.length)}）`);
-          const res = await flashPx4(blLink, image, {
-            expectedBoardId,
-            verify: opts.verify,
-            runAfter: opts.runAfter,
-            onProgress: (w) => setProgress(bootBytes + w, overall,
-              `阶段 2/2 · 写入 PX4 应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
-            log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
-            aborted: () => aborted,
-          });
-          setProgress(overall, overall, '烧录完成：Bootloader + PX4 应用');
-          setProgressState('done');
-          log('ok', `应用烧录完成：board_id=${res.device.boardId}，${res.bytes} 字节，`
-            + `总耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
-          toast('Bootloader + PX4 烧录完成', 'ok', 5000);
-          ctx.status('Bootloader + PX4 烧录完成', 'ok');
-          if (opts.runAfter) {
-            await sleep(800);
-            await closeBootloaderSerial();
-          }
-        } else {
-          const label = bootFile ? 'USB DFU · 写入 Bootloader' : 'USB DFU · 写入 PX4 应用';
-          setProgress(0, dfuBytes, `${label}（${fmtBytes(dfuBytes)}）`);
-          await flashDfu(dfuDevice, segs.map((s) => ({ address: s.address, data: s.data })), {
-            startAddress: bootAddress,
-            eraseMode: opts.erase ? (bootFile ? 'mass' : 'pages') : 'none',
-            pageSize: 0x20000,
-            verify: opts.verify || opts.fullVerify,
-            runAfter: opts.runAfter,
-            onProgress: (w) => setProgress(w, dfuBytes,
-              `${label}（${fmtBytes(w)} / ${fmtBytes(dfuBytes)}）`),
-            log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
-            aborted: () => aborted,
-          });
-          setProgress(dfuBytes, dfuBytes, '烧录完成');
-          setProgressState('done');
-          log('ok', `DFU 烧录完成（${((Date.now() - started) / 1000).toFixed(1)} s）`);
-          toast('DFU 烧录完成', 'ok', 4500);
-          ctx.status('DFU 烧录完成', 'ok');
-          if (opts.runAfter) setTimeout(() => detectDfu(), 1800);
-        }
+        // 所有段（bootloader + PX4 应用）都在同一个 ROM DFU 会话里写完再跳转。
+        // 不再"先跳转、再用串口写应用"：只要旧应用还留在 Flash 里，bootloader
+        // 就会直接启动它，串口阶段永远等不到 bootloader，板子还会停在半更新状态。
+        const label = bootFile && px4File
+          ? 'USB DFU · 写入 Bootloader + PX4 应用'
+          : (bootFile ? 'USB DFU · 写入 Bootloader' : 'USB DFU · 写入 PX4 应用');
+        setProgress(0, dfuBytes, `${label}（${fmtBytes(dfuBytes)}）`);
+        await flashDfu(dfuDevice, segs.map((s) => ({ address: s.address, data: s.data })), {
+          startAddress: bootAddress,
+          // H7 的全片擦除在部分 ROM 版本上并不可靠，统一按 128 KB 扇区擦除，
+          // 覆盖所选文件实际占用的地址范围（只选应用时不会碰 bootloader 区）。
+          eraseMode: opts.erase ? 'pages' : 'none',
+          pageSize: 0x20000,
+          verify: opts.verify || opts.fullVerify,
+          runAfter: opts.runAfter,
+          onProgress: (w) => setProgress(w, dfuBytes,
+            `${label}（${fmtBytes(w)} / ${fmtBytes(dfuBytes)}）`),
+          log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
+          aborted: () => aborted,
+        });
+        setProgress(dfuBytes, dfuBytes, '烧录完成');
+        setProgressState('done');
+        log('ok', `DFU 烧录完成（${((Date.now() - started) / 1000).toFixed(1)} s）`);
+        toast('DFU 烧录完成', 'ok', 4500);
+        ctx.status('DFU 烧录完成', 'ok');
+        if (opts.runAfter) setTimeout(() => detectDfu(), 1800);
       } else {
         const image = serialImage();
         if (!image) throw new Error('当前 PX4 文件不能走串口 bootloader（只支持 .px4 / .bin）');
@@ -1229,10 +1121,14 @@ export function createFlashView(root) {
       }
     } finally {
       setFlashing(false);
+      // 烧完先冷却：若板子又回到 DFU（比如 BOOT 键没松），不要在下一轮轮询里
+      // 立刻再写一遍；重新插拔才会再次自动烧录。
+      autoFlashArmed = false;
+      autoFlashCooldownUntil = Date.now() + 8000;
     }
   }
 
-  startBtn.addEventListener('click', startFlash);
+  startBtn.addEventListener('click', () => startFlash());
   stopBtn.addEventListener('click', () => {
     if (!flashing) return;
     aborted = true;
@@ -1263,9 +1159,9 @@ export function createFlashView(root) {
   renderDfu();
   renderBlStatus();
   setMode('auto');
-  log('info', '烧录页就绪。写 Flash 前必须确认文件、通道与地址。');
+  log('info', '烧录页就绪。写 Flash 前请先核对文件、通道与地址；点击「开始烧录」会直接写入，不再弹确认。');
   log('info', 'DFU 路径需要 Windows 已绑定 WinUSB 驱动；串口路径需要飞控处于 bootloader。');
-  log('info', '「官方固件」从 PX4 构建服务器（与 QGC 同源）拉取 px4_fmu-v6x 固件，下载后填入卡片并要求确认再写 Flash。');
+  log('info', '「官方固件」从 PX4 构建服务器（与 QGC 同源）拉取 px4_fmu-v6x 固件，下载后直接填入卡片。');
 
   return {
     element: root,

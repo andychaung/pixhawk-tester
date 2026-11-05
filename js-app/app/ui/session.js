@@ -166,5 +166,6 @@ export function describePort(port) {
 
 export function looksPixhawkPort(port) {
   const info = port?.getInfo?.() || {};
-  return [0x26ac, 0x2da3, 0x1209, 0x317d, 0x3185].includes(info.usbVendorId);
+  // 0x3162: FMUv6X / ZP-MH743 这一代板子的 USB VID（bootloader 与应用共用）
+  return [0x26ac, 0x2da3, 0x1209, 0x3162, 0x317d, 0x3185].includes(info.usbVendorId);
 }
