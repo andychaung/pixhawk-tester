@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+build/
+dist/
+dist_*/
+out_gui/
+*.spec.bak
+
+# Node / Electron (JS 重写分支)
+node_modules/
+npm-debug.log*
+js-app/node_modules/
+js-app/dist/
+js-app/release/
+js-app/.vite/
+
+# 运行期证据与日志（保留在本地，不进版本库）
+_out_*.txt
+_boot_dmesg.txt
+_can_evidence.txt
+_mag1_fail_evidence*.txt
+_r13_state_evidence.txt
+_t_full_out*.txt
+archive/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
