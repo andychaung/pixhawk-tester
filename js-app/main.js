@@ -22,7 +22,7 @@ const { execFile, spawn } = require('node:child_process');
 
 const APP_ROOT = __dirname;
 const WEB_ROOT = path.join(APP_ROOT, 'app');
-const APP_TITLE = 'PIXhawk 6X 产线检测工具';
+const APP_TITLE = 'ZettaTree PIXhawk 6X 产线检测工具';
 
 let mainWindow = null;
 let server = null;

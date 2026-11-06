@@ -1,0 +1,41 @@
+appId: com.zettatree.production-tester
+productName: ZettaTreeTester
+copyright: ZettaTree 产线检测工具
+
+directories:
+  output: release/installer
+  buildResources: build
+
+# 直接用已安装的 Electron 运行时，避免构建时再去网上拉
+electronDist: node_modules/electron/dist
+
+files:
+  - main.js
+  - preload.js
+  - package.json
+  - app/**/*
+
+# 与便携版保持同一目录结构，不做 asar 打包
+asar: false
+npmRebuild: false
+
+win:
+  icon: icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: ZettaTreeTester-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: PIXhawk 产线检测
+  installerLanguages:
+    - zh_CN
+  language: '2052'
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false

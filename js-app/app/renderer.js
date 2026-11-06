@@ -286,7 +286,7 @@ async function boot() {
   try {
     appInfo = await window.native.appInfo();
     statusMeta.textContent = `判据 R14 · JS ${appInfo.version} · Electron ${appInfo.electron}`;
-    document.title = `PIXhawk 6X 产线检测工具 · ${appInfo.version}`;
+    document.title = `ZettaTree PIXhawk 6X 产线检测工具 · ${appInfo.version}`;
     ctx.log('info', `应用启动：JS ${appInfo.version} / Electron ${appInfo.electron} / Chromium ${appInfo.chrome}`);
   } catch (err) {
     ctx.log('warn', `读取应用信息失败：${err?.message || err}`);

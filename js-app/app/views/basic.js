@@ -667,7 +667,7 @@ export function createBasicView(root) {
     const warn = statusCount('WARN');
     lines.push(fail ? `总体：FAIL（${fail} 项失败）`
       : (warn ? `总体：WARN（${warn} 项警告，需补条件复测）` : '总体：PASS'));
-    lines.push('说明：本报告由 PIXhawk 6X 产线检测工具 JS 版生成；判据与 Python R14 一致。');
+    lines.push('说明：本报告由 ZettaTree PIXhawk 6X 产线检测工具 JS 版生成；判据与 Python R14 一致。');
     return lines.join('\n');
   }
 
