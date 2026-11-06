@@ -8,7 +8,7 @@ import {
 } from '../core/dfu.js';
 import { flashPx4, Px4Bootloader } from '../core/px4boot.js';
 import { AP_BOARD_MAP } from '../core/ap-boardmap.js';
-import { SerialLink } from '../core/link.js';
+import { SerialLink, PixhawkLink } from '../core/link.js';
 import { h, clear, fmtBytes, hex, parseHexAddress } from '../ui/dom.js';
 import { toast, confirmDialog } from '../ui/overlay.js';
 
@@ -38,6 +38,7 @@ export function createFlashView(root) {
   let idTimer = null;
   const idState = {
     probed: new Map(), baseline: new Set(), baselineReady: false, key: '', info: null, busy: false,
+    rebootTried: new Set(), hot: new Set(), cooldownUntil: 0, ignoreConnectUntil: 0,
   };
   let flashing = false;
   let aborted = false;
@@ -163,7 +164,7 @@ export function createFlashView(root) {
   const autoIdCheck = h('input', { type: 'checkbox', checked: true });
   const autoIdLabel = h('label', {
     class: 'check',
-    title: '插入 Bootloader 设备时自动读取板型（只读，不擦不写）',
+    title: '插入设备后自动识别板型并进入 Bootloader；选版本后自动下载烧录',
   }, autoIdCheck, '插入自动识别');
   const blStatus = h('div', { class: 'file-summary', text: 'Bootloader 串口未连接' });
 
@@ -185,7 +186,7 @@ export function createFlashView(root) {
       h('div', { class: 'row' }, rebootBlBtn, openBlBtn, closeBlBtn, autoIdLabel),
       blStatus,
       h('div', { class: 'hint-line' },
-        '串口只写应用区；插入 Bootloader 会自动识别板型。'),
+        '插入设备自动识别并进入 Bootloader；选好版本即自动下载、擦除、烧录。'),
     ),
   );
 
@@ -864,6 +865,47 @@ export function createFlashView(root) {
     }
   }
 
+  /**
+   * 设备已经在跑固件（不是 bootloader）：用 MAVLink 让它重启进 bootloader，
+   * 再等它重新枚举成串口。这一步就是 QGC 插入设备后自动做的。
+   * 每个端口只试一次，避免反复给同一块板发重启命令。
+   */
+  async function rebootIntoBootloader(port) {
+    const key = portKey(port);
+    if (idState.rebootTried.has(key)) return false;
+    idState.rebootTried.add(key);
+    const vid = Number(port.getInfo?.().usbVendorId) || 0;
+    let link = null;
+    try {
+      log('info', `检测到运行中的飞控 ${describePort(port)}，发送重启到 Bootloader`);
+      setFwStatus('正在让飞控重启进 Bootloader…');
+      link = new PixhawkLink(new SerialLink(() => {}), () => {});
+      await link.open(port, 115200, { heartbeatTimeout: 4000 });
+      // 板子收到命令就复位，ACK 常常来不及发出；等不到不算失败。
+      await link.reboot({ bootloader: true, timeout: 1200 }).catch(() => {});
+      try { link.detach(); } catch (_) { /* noop */ }
+      try { await link.link.close(); } catch (_) { /* noop */ }
+      link = null;
+      await sleep(800);
+      setFwStatus('等待 Bootloader 串口…');
+      const found = await waitBootloaderLink(new Set(), 15000, vid);
+      if (!found) {
+        log('warn', `${describePort(port)} 重启后没等到 Bootloader 串口`);
+        setFwStatus('没等到 Bootloader 串口，请拔插一次设备', 'warn');
+        return false;
+      }
+      idState.probed.set(portKey(found.port), { at: Date.now(), fails: 0, done: true });
+      adoptBootloaderLink(found.link, found.port);
+      await identifyAdoptedLink(found.port);
+      return true;
+    } catch (err) {
+      log('debug', `${describePort(port)} 没有 MAVLink 心跳，不是运行中的飞控（${err.message || err}）`);
+      try { link?.detach(); } catch (_) { /* noop */ }
+      try { await link?.link?.close(); } catch (_) { /* noop */ }
+      return false;
+    }
+  }
+
   async function identifyAdoptedLink(port) {
     if (!blLink?.isOpen) return;
     const bl = new Px4Bootloader(blLink, () => {});
@@ -895,16 +937,22 @@ export function createFlashView(root) {
     idState.key = portKey(port);
     idState.info = {
       boardId,
-      label: cands.length === 1 ? `${cands[0].base}（board_id ${boardId}）` : `board_id ${boardId}`,
+      vid,
+      family: isAp ? 'ap' : 'px4',
+      // PX4 的 board_id 不按 ArduPilot 的板型名去认（两家编号只有一部分重合）
+      label: isAp
+        ? (cands.length === 1 ? `${cands[0].base}（board_id ${boardId}）` : `board_id ${boardId}`)
+        : `PX4 · board_id ${boardId}`,
     };
     renderBlStatus();
-    log('ok', `识别到${isAp ? 'ArduPilot' : 'PX4'} bootloader：board_id ${boardId}`
-      + (cands.length === 1 ? `，板型 ${cands[0].base}` : ''));
+    log('ok', `识别到${isAp ? 'ArduPilot' : 'PX4'} board_id ${boardId}`
+      + (isAp && cands.length === 1 ? `，板型 ${cands[0].base}` : ''));
 
     if (!isAp) {
-      // PX4 只报身份：不接管串口，DFU/串口两条原有流程都不改。
-      // board_id 不按 ArduPilot 的命名去认（两家编号只有一部分重合）。
-      setFwStatus(`已识别 PX4 bootloader · board_id ${boardId}`, 'ok');
+      if (fwFamily !== 'px4') await setFwFamily('px4');
+      const auto = blLink?.isOpen ? '，选版本后自动下载烧录' : '';
+      setFwStatus(`已识别 PX4 · board_id ${boardId}${auto}`, 'ok');
+      toast(`已识别 PX4（board_id ${boardId}）`, 'ok', 3600);
       return;
     }
 
@@ -961,7 +1009,12 @@ export function createFlashView(root) {
     tick();
   }
 
-  async function detectSerialDevice() {
+  /**
+   * allowReboot：这次是“设备插入”触发的。bootloader 不答应就认为板子在跑固件，
+   * 用 MAVLink 让它重启进 bootloader（QGC 的做法）。轮询时不开这个开关，
+   * 免得反复打搅正常运行中的飞控。
+   */
+  async function detectSerialDevice({ allowReboot = false } = {}) {
     if (!autoIdentify || flashing || blLink?.isOpen || idState.busy || ctx.connected) return;
     if (!idState.baselineReady || !navigator.serial?.getPorts) return;
     let ports = [];
@@ -971,14 +1024,23 @@ export function createFlashView(root) {
     for (const k of [...idState.probed.keys()]) {
       if (!keys.has(k)) idState.probed.delete(k);
     }
+    // 拔掉后再插回来要允许再试一次（重启命令只对“这一次插入”发一次）
+    for (const k of [...idState.rebootTried]) {
+      if (!keys.has(k)) idState.rebootTried.delete(k);
+    }
+    for (const k of [...idState.hot]) {
+      if (!keys.has(k)) idState.hot.delete(k);
+    }
     // 拔掉了：身份和识别记录一起作废，插回来重新认
     if (idState.key && !keys.has(idState.key)) {
       idState.key = '';
       idState.info = null;
       if (!blLink?.isOpen) renderBlStatus();
     }
-    const fresh = ports.filter((p) => !idState.baseline.has(portKey(p))
-      && looksBootloaderPort(p) && needsProbe(p));
+    // hot：本次插入事件点名过的端口；面板刚打开那 2 s 里插入也算，不受基线影响
+    const fresh = ports.filter((p) => (idState.hot.has(portKey(p)) || !idState.baseline.has(portKey(p)))
+      && (looksBootloaderPort(p) || (allowReboot && looksPixhawkPort(p)))
+      && needsProbe(p));
     if (!fresh.length) return;
 
     idState.busy = true;
@@ -991,22 +1053,51 @@ export function createFlashView(root) {
           const fails = (prev.fails || 0) + 1;
           idState.probed.set(key, { at: Date.now(), fails });
           if (fails >= 3) log('debug', `${describePort(port)} 没有 bootloader 应答，已忽略`);
+          // 插进来的是“已经在跑固件”的飞控：重启进 bootloader 再识别
+          if (allowReboot && looksPixhawkPort(port) && Date.now() >= idState.cooldownUntil
+            && !idState.rebootTried.has(key)) {
+            if (await rebootIntoBootloader(port)) return;
+          }
           continue;
         }
         idState.probed.set(key, { at: Date.now(), fails: 0, done: true });
-        const vid = Number(port.getInfo?.().usbVendorId) || 0;
-        if (vid !== 0x1209) {
-          // PX4 bootloader 不接管串口，避免把 DFU 流程改成串口
-          try { await found.link.close(); } catch (_) { /* noop */ }
-        } else {
-          adoptBootloaderLink(found.link, port);
-        }
+        adoptBootloaderLink(found.link, port);
         await applyDeviceInfo(port, found.info);
         return;
       }
     } finally {
       idState.busy = false;
     }
+  }
+
+  /**
+   * 设备插入通知：Web Serial 的 connect 事件。只有真正的“插入”才允许
+   * 把运行中的飞控重启进 bootloader；定时轮询只认已经在 bootloader 的设备。
+   */
+  let serialEventsWired = false;
+  function wireSerialEvents() {
+    if (serialEventsWired || typeof navigator.serial?.addEventListener !== 'function') return;
+    serialEventsWired = true;
+    navigator.serial.addEventListener('connect', (ev) => {
+      if (!active || !autoIdentify) return;
+      // 面板刚打开时插入也算：点名这个端口，不受 2 s 基线影响
+      const port = ev?.port
+        || (typeof ev?.target?.getInfo === 'function' ? ev.target : null);
+      if (port) idState.hot.add(portKey(port));
+      // 等 USB 枚举完成再探测
+      setTimeout(() => {
+        if (!active) return;
+        if (Date.now() < idState.ignoreConnectUntil) {
+          log('debug', '设备重新枚举，跳过本次自动识别');
+          return;
+        }
+        detectSerialDevice({ allowReboot: true });
+      }, 600);
+    });
+    navigator.serial.addEventListener('disconnect', () => {
+      if (!active) return;
+      setTimeout(() => { if (active) detectSerialDevice(); }, 400);
+    });
   }
 
   async function waitBootloaderLink(beforeKeys, timeoutMs = 25000, preferVendor = 0) {
@@ -1409,7 +1500,11 @@ export function createFlashView(root) {
       const version = appEntry.parsed?.meta?.git_identity || '';
       log('ok', `官方应用固件已填入第 3 张卡片${version ? `（${version}）` : ''}`);
 
-      if (fwBootCheck.checked) {
+      // 串口 bootloader 只能写应用区；Bootloader 本身要走 DFU/CubeProgrammer
+      const serialMode = Boolean(blLink?.isOpen) && !dfuDevice;
+      if (fwBootCheck.checked && serialMode) {
+        log('info', 'Bootloader 串口已连接，本次只写应用（重写 Bootloader 请走 DFU）');
+      } else if (fwBootCheck.checked) {
         setFwStatus(`正在下载 ${name} Bootloader…`);
         const bootAsset = await downloadOne(channel, 'bootloader', `${name} Bootloader`);
         if (bootAsset) {
@@ -1458,16 +1553,37 @@ export function createFlashView(root) {
     }
   }
 
-  fwChannelSelect.addEventListener('change', () => { updateFwInfo(); syncFwButtons(); });
+  /**
+   * QGC 式一次到位：插入后已经识别到设备、Bootloader 串口也连着，
+   * 选完版本就直接下载 → 擦除 → 烧录 → 校验 → 重启，不用再点按钮。
+   */
+  function maybeAutoFlashPicked() {
+    if (!autoIdentify || !idState.info || flashing || fwState.busy) return;
+    if (!blLink?.isOpen || aborted) return;
+    if (fwFamily === 'ap' ? apState.loading : fwState.loading) return;
+    if (Date.now() < idState.cooldownUntil) return;
+    const fam = fwFamily === 'ap' ? 'ArduPilot' : 'PX4';
+    log('info', `已选择 ${fam} 固件，自动开始下载并烧录`);
+    toast('已选固件，自动开始烧录', 'info', 2800);
+    downloadAndUse({ flash: true }).catch(() => {});
+  }
+
+  fwChannelSelect.addEventListener('change', () => {
+    updateFwInfo();
+    syncFwButtons();
+    maybeAutoFlashPicked();
+  });
   apVehicleSelect.addEventListener('change', () => {
     apState.info = null;
     loadApBoards(true).then(() => loadApInfo(true));
   });
   apChannelSelect.addEventListener('change', () => {
     apState.info = null;
-    loadApBoards(true).then(() => loadApInfo(true));
+    loadApBoards(true).then(() => loadApInfo(true)).then(() => maybeAutoFlashPicked());
   });
-  apBoardInput.addEventListener('change', () => loadApInfo(true));
+  apBoardInput.addEventListener('change', () => {
+    loadApInfo(true).then(() => maybeAutoFlashPicked());
+  });
   famButtons.px4.addEventListener('click', () => setFwFamily('px4'));
   famButtons.ap.addEventListener('click', () => setFwFamily('ap'));
   fwRefreshBtn.addEventListener('click', () => {
@@ -2033,6 +2149,10 @@ export function createFlashView(root) {
       // 60 s：写完（含应用上传）后板子若因 BOOT 键未松、或应用起不来又回 DFU，
       // 给操作员留出观察窗口，不会马上再来一遍；重新插拔可立即解除。
       autoFlashCooldownUntil = Date.now() + 60000;
+      // 烧完板子会自己重启回应用：这段时间的“插入”事件是我们的设备在重新枚举，
+      // 不能再把它踢回 bootloader，否则就成循环了。
+      idState.cooldownUntil = Date.now() + 45000;
+      idState.ignoreConnectUntil = Date.now() + 20000;
     }
   }
 
@@ -2083,7 +2203,9 @@ export function createFlashView(root) {
       if (!idTimer) {
         idTimer = setInterval(() => { if (active && !flashing) detectSerialDevice(); }, 3000);
       }
+      idState.cooldownUntil = 0;
       startBaseline();
+      wireSerialEvents();
     },
     deactivate() {
       active = false;
