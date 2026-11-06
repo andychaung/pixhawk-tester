@@ -41,10 +41,31 @@ export function hasWebUsb() {
   return typeof navigator !== 'undefined' && 'usb' in navigator;
 }
 
-export async function getGrantedDfuDevices() {
-  if (!hasWebUsb()) return [];
-  const devices = await navigator.usb.getDevices();
-  return devices.filter(hasDfuInterface);
+// 系统里如果挂着一台「USB 类请求不应答」的降级 DFU，Chromium 的 getDevices()
+// 会卡在它上面一直不返回（不是返回空，是 promise 永远 pending），整个检测定时器
+// 就跟着卡死。这里加 4 s 上限并合并并发调用；拔插设备时重置，允许重新枚举。
+let pendingEnumeration = null;
+let enumSeq = 0;
+let usbListenerInstalled = false;
+function resetEnumeration() { enumSeq += 1; pendingEnumeration = null; }
+function ensureUsbListener() {
+  if (usbListenerInstalled || !hasWebUsb()) return;
+  usbListenerInstalled = true;
+  try {
+    navigator.usb.addEventListener('connect', resetEnumeration);
+    navigator.usb.addEventListener('disconnect', resetEnumeration);
+  } catch (_) { /* noop */ }
+}
+
+export function getGrantedDfuDevices() {
+  if (!hasWebUsb()) return Promise.resolve([]);
+  ensureUsbListener();
+  if (pendingEnumeration) return pendingEnumeration;
+  const seq = ++enumSeq;
+  pendingEnumeration = withTimeout(navigator.usb.getDevices(), 4000, 'WebUSB 枚举设备')
+    .then((devices) => devices.filter(hasDfuInterface))
+    .finally(() => { if (seq === enumSeq) pendingEnumeration = null; });
+  return pendingEnumeration;
 }
 
 export function hasDfuInterface(device) {
@@ -293,10 +314,14 @@ export class DfuSession {
 
   async detach() {
     try {
+      // wValue = 1000 ms，与 dfu-util 的 `:leave` 一致；ROM 收到后在状态阶段结束后
+      // 关 USB 并复位。只代表“DETACH 已被接受”，是否真的运行由后面的串口枚举确认。
       await this.ctrlOut(DFU.DETACH, 1000);
-      this.log('info', '已发送 DFU_DETACH（跳转运行）');
+      this.log('info', '已发送 DFU_DETACH（等待 ROM 复位）');
+      return true;
     } catch (err) {
       this.log('warn', `DFU_DETACH 失败（设备可能已复位）: ${err.message || err}`);
+      return false;
     }
   }
 

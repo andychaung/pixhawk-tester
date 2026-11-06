@@ -290,6 +290,183 @@ async function downloadFirmwareAsset(sender, { channel, kind }) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// ArduPilot 官方固件（firmware.ardupilot.org，与 Mission Planner 同源）
+// ---------------------------------------------------------------------------
+
+const AP_BASE = 'https://firmware.ardupilot.org';
+const AP_VEHICLES = {
+  Copter: { file: 'arducopter.apj', name: 'ArduCopter' },
+  Plane: { file: 'arduplane.apj', name: 'ArduPlane' },
+  Rover: { file: 'ardurover.apj', name: 'ArduRover' },
+  Sub: { file: 'ardusub.apj', name: 'ArduSub' },
+};
+const AP_CHANNELS = ['stable', 'beta', 'latest'];
+
+let apBoardsCache = new Map(); // `${vehicle}/${channel}` → { at, list }
+
+function apDef(vehicle, channel) {
+  const v = AP_VEHICLES[vehicle];
+  if (!v) throw new Error('未知机型');
+  if (!AP_CHANNELS.includes(channel)) throw new Error('未知通道');
+  return v;
+}
+
+function apFileName(vehicle, channel, kind) {
+  const v = apDef(vehicle, channel);
+  return kind === 'with_bl' ? v.file.replace(/\.apj$/, '_with_bl.hex') : v.file;
+}
+
+function apUrl(vehicle, channel, board, kind = 'apj') {
+  return `${AP_BASE}/${vehicle}/${channel}/${encodeURIComponent(board)}/${apFileName(vehicle, channel, kind)}`;
+}
+
+/** 拉取某个机型/通道下所有板型目录（目录索引页里的文件夹链接）。 */
+async function apListBoards(vehicle, channel) {
+  const key = `${vehicle}/${channel}`;
+  const hit = apBoardsCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.list;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const res = await net.fetch(`${AP_BASE}/${vehicle}/${channel}/`, {
+      signal: controller.signal, redirect: 'follow', cache: 'no-store',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const html = await res.text();
+    const re = new RegExp(`href="/${vehicle}/${channel}/([^"/]+)"`, 'g');
+    const seen = new Set();
+    let m;
+    while ((m = re.exec(html))) {
+      const name = m[1];
+      if (name && name !== '..' && !name.startsWith('.')) seen.add(name);
+    }
+    const list = [...seen].sort((a, b) => a.localeCompare(b));
+    apBoardsCache.set(key, { at: Date.now(), list });
+    return list;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function apInfo({ vehicle, channel, board }) {
+  apDef(vehicle, channel);
+  const url = apUrl(vehicle, channel, board);
+  const head = await fwHead(url).catch(() => null);
+  let version = '';
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const res = await net.fetch(`${AP_BASE}/${vehicle}/${channel}/${encodeURIComponent(board)}/firmware-version.txt`, {
+      signal: ctl.signal, redirect: 'follow', cache: 'no-store',
+    });
+    if (res.ok) version = (await res.text()).split(/\r?\n/)[0].trim();
+  } catch (_) { /* 版本信息可选 */ } finally {
+    clearTimeout(timer);
+  }
+  return {
+    ok: Boolean(head?.ok), size: head?.size || 0, updated: head?.lastModified || '', version, url,
+  };
+}
+
+/**
+ * 下载 .apj（串口上传）或 _with_bl.hex（DFU 整包）到 userData 缓存。
+ * 缓存策略与 PX4 一致：ETag 优先、大小兜底，连不上时沿用旧缓存。
+ */
+async function downloadApAsset(sender, { vehicle, channel, board, kind = 'apj' }) {
+  apDef(vehicle, channel);
+  if (!board) throw new Error('未指定板型');
+  const name = apFileName(vehicle, channel, kind);
+  const url = apUrl(vehicle, channel, board, kind);
+  const dir = path.join(app.getPath('userData'), 'firmware-cache', 'ardupilot', vehicle, channel, board);
+  const dest = path.join(dir, name);
+  const metaFile = `${dest}.meta.json`;
+  const send = (info) => {
+    if (sender && !sender.isDestroyed()) sender.send('ap:progress', { vehicle, channel, board, kind, ...info });
+  };
+
+  const remote = await fwHead(url).catch(() => null);
+  if (remote?.status === 404) return { ok: false, notFound: true, status: 404, url, name };
+
+  const hit = await fsp.stat(dest).catch(() => null);
+  let cachedMeta = null;
+  try { cachedMeta = JSON.parse(await fsp.readFile(metaFile, 'utf-8')); } catch (_) { /* noop */ }
+  const sameEtag = Boolean(remote?.etag && cachedMeta?.etag === remote.etag);
+  const sameSize = Boolean(remote?.size > 0 && hit?.size === remote.size);
+  const freshBy = (remote?.etag && cachedMeta?.etag) ? sameEtag : sameSize;
+  if (hit?.isFile() && hit.size > 1024 && freshBy) {
+    const sha256 = cachedMeta?.sha256 || await sha256File(dest);
+    send({ received: hit.size, total: hit.size, pct: 100, cached: true });
+    return { ok: true, cached: true, path: dest, name, size: hit.size, sha256, url, vehicle, channel, board, kind };
+  }
+  if (!remote && hit?.isFile() && hit.size > 1024) {
+    const sha256 = cachedMeta?.sha256 || await sha256File(dest);
+    send({ received: hit.size, total: hit.size, pct: 100, cached: true });
+    return { ok: true, cached: true, offline: true, path: dest, name, size: hit.size, sha256, url, vehicle, channel, board, kind };
+  }
+
+  await fsp.mkdir(dir, { recursive: true });
+  const part = `${dest}.part`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20 * 60 * 1000);
+  let out = null;
+  try {
+    const res = await net.fetch(`${url}?t=${Date.now()}`, {
+      signal: controller.signal, redirect: 'follow', cache: 'no-store',
+    });
+    if (res.status === 404) {
+      try { await res.body?.cancel(); } catch (_) { /* noop */ }
+      return { ok: false, notFound: true, status: 404, url, name };
+    }
+    if (!res.ok) throw new Error(`下载失败：HTTP ${res.status}`);
+    const total = Number(res.headers.get('content-length') || remote?.size || 0);
+    out = fs.createWriteStream(part);
+    const hash = crypto.createHash('sha256');
+    let received = 0;
+    let lastSent = 0;
+    const sendProgress = (forceSend = false) => {
+      const now = Date.now();
+      if (!forceSend && now - lastSent < 150) return;
+      lastSent = now;
+      send({ received, total, pct: total > 0 ? Math.min(100, Math.round((received / total) * 100)) : 0 });
+    };
+    if (res.body) {
+      for await (const chunk of Readable.fromWeb(res.body)) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        hash.update(buf);
+        received += buf.length;
+        if (!out.write(buf)) {
+          await new Promise((resolve, reject) => {
+            out.once('drain', resolve);
+            out.once('error', reject);
+          });
+        }
+        sendProgress();
+      }
+    }
+    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+    out = null;
+    if (received < 1024) throw new Error(`下载内容过小（${received} B），可能不是固件文件`);
+    await fsp.rename(part, dest);
+    const sha256 = hash.digest('hex');
+    await fsp.writeFile(metaFile, JSON.stringify({
+      etag: res.headers.get('etag') || remote?.etag || '',
+      lastModified: res.headers.get('last-modified') || remote?.lastModified || '',
+      size: received,
+      sha256,
+      downloadedAt: new Date().toISOString(),
+    }, null, 2), 'utf-8').catch(() => { /* noop */ });
+    sendProgress(true);
+    return { ok: true, cached: false, path: dest, name, size: received, sha256, url, vehicle, channel, board, kind };
+  } catch (err) {
+    if (out) { try { out.destroy(); } catch (_) { /* noop */ } }
+    await fsp.unlink(part).catch(() => { /* noop */ });
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function startStaticServer() {
   return new Promise((resolve, reject) => {
     server = http.createServer(async (req, res) => {
@@ -312,11 +489,35 @@ function startStaticServer() {
         res.writeHead(500); res.end(String(err));
       }
     });
-    server.on('error', reject);
-    server.listen(0, '127.0.0.1', () => {
-      serverPort = server.address().port;
-      resolve(serverPort);
-    });
+    // 固定端口，别用 listen(0)：WebUSB 的授权按「源」(scheme+host+port) 存，
+    // 每次启动换随机端口就等于换了源——上次授权过的 DFU 设备再也看不到，
+    // DETACH 也发不出去，表现就是「bootloader 烧完不启动」。固定端口后授权可以复用。
+    const ports = [47931, 47932, 47933];
+    let idx = 0;
+    const tryListen = () => {
+      if (idx >= ports.length) {
+        server.listen(0, '127.0.0.1', () => {
+          serverPort = server.address().port;
+          resolve(serverPort);
+        });
+        return;
+      }
+      const p = ports[idx++];
+      const onError = (err) => {
+        server.removeListener('listening', onListening);
+        if (err && err.code === 'EADDRINUSE') { tryListen(); return; }
+        reject(err);
+      };
+      const onListening = () => {
+        server.removeListener('error', onError);
+        serverPort = p;
+        resolve(serverPort);
+      };
+      server.once('error', onError);
+      server.once('listening', onListening);
+      server.listen(p, '127.0.0.1');
+    };
+    tryListen();
   });
 }
 
@@ -326,6 +527,9 @@ function startStaticServer() {
 
 let pendingSerial = null;   // { ports, callback, timer }
 let pendingUsb = null;
+// 产线烧录等待 bootloader 串口时置为 0x3162：现场常同时挂着别的飞控（比如 ArduPilot
+// 0x1209 也是 PX4 系 VID），不能弹选择框让人点，直接把这块板的串口选中。
+let serialPreferredVendor = null;
 
 function serialPortInfo(p) {
   return {
@@ -372,6 +576,15 @@ function installDeviceHandlers(ses) {
     const ports = portList.map(serialPortInfo);
     if (!ports.length) { callback(''); return; }
     const preferred = ports.find(looksLikePixhawk) || ports[0];
+    // 烧录流程在等 bootloader：按厂商号直选（先把这块板挑出来，别再弹选择框）
+    if (serialPreferredVendor) {
+      const byVendor = ports.filter((p) => Number(p.vendorId) === Number(serialPreferredVendor));
+      if (byVendor.length === 1) {
+        callback(byVendor[0].portId);
+        if (mainWindow) mainWindow.webContents.send('serial:auto-selected', byVendor[0]);
+        return;
+      }
+    }
     // 只有一个候选或能明确认出 PX4：直接选，不打断操作员
     if (ports.length === 1 || ports.filter(looksLikePixhawk).length === 1) {
       callback(preferred.portId);
@@ -489,6 +702,12 @@ function findCubeCli() {
 function registerIpc() {
   ipcMain.handle('serial:choose', (_e, portId) => { settleSerial(portId); return true; });
   ipcMain.handle('usb:choose', (_e, deviceId) => { settleUsb(deviceId); return true; });
+  // 产线流程专用：等待 bootloader 串口期间按厂商号自动选中（0x3162 = ZettaTree/PX4）。
+  // 传 0 / null 取消。现场有其他飞控的串口时，避免弹「选择串口设备」把自动流程卡住。
+  ipcMain.handle('serial:prefer-vendor', (_e, vid) => {
+    serialPreferredVendor = Number(vid) || null;
+    return true;
+  });
 
   // 产线流程：bootloader 用 STM32CubeProgrammer 写入（ST 官方 DFU 实现），
   // 写完后复位让 bootloader 自己枚举串口，应用段再走 QGC 同款的 PX4 串口上传。
@@ -497,7 +716,73 @@ function registerIpc() {
     return { ok: Boolean(cli), path: cli };
   });
 
-  ipcMain.handle('cube:flash-bootloader', async (event, { data, address = 0x08000000 } = {}) => {
+  // 只读预检：`-l usb` 不连接、不擦除，只让 CLI 读一遍每台 DFU 设备的身份。
+  // H7 的 ROM DFU 在「上一次擦除/写入被硬中断」后会进入能枚举、但类请求停摆的降级态：
+  // Product ID / Serial number 为空、Device ID unknown。此时一执行 -e all 必卡死，
+  // 而且卡死前往往已经把全片擦掉——板子上既没有 bootloader 也起不来。
+  // 所以动手前先探一次，降级态直接拒绝并让操作员断电重上电。
+  ipcMain.handle('cube:probe-dfu', async () => {
+    const cli = findCubeCli();
+    if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
+    return await new Promise((resolve) => {
+      let out = '';
+      let child;
+      try {
+        child = spawn(cli, ['-l', 'usb'], { windowsHide: true });
+      } catch (err) {
+        resolve({ ok: false, error: `启动 CLI 失败：${err.message || err}` });
+        return;
+      }
+      const timer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
+        try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) { /* noop */ }
+        resolve({ ok: false, error: '探测 DFU 超时（CLI 没有返回）', output: out });
+      }, 20000);
+      child.stdout.on('data', (b) => { out += b.toString('utf8'); });
+      child.stderr.on('data', (b) => { out += b.toString('utf8'); });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        resolve({ ok: false, error: `CLI 错误：${err.message || err}`, output: out });
+      });
+      child.on('close', () => {
+        clearTimeout(timer);
+        const devices = [];
+        // 每一台设备一段，段首是 "Device Index : USB1"
+        for (const block of out.split(/Device Index\s*:/).slice(1)) {
+          // 只能用 [ \t]*：\s* 会把行尾的 \r\n 一起吃掉，空字段就会串到下一行的值上
+          const field = (name) => {
+            const m = new RegExp(`${name}[ \\t]*:[ \\t]*([^\\r\\n]*)`).exec(block);
+            return m ? m[1].trim() : '';
+          };
+          const index = (block.split(/[\r\n]+/).find((s) => s.trim()) || '').trim();
+          const productId = field('Product ID');
+          const serial = field('Serial number');
+          const deviceId = field('Device ID');
+          devices.push({
+            index,
+            bus: field('USB Bus Number'),
+            address: field('USB Address Number'),
+            productId,
+            serial,
+            deviceId,
+            fwVersion: field('Firmware version'),
+            // 字符串描述符都读不出来 = USB 层已经停摆（降级态）
+            degraded: !productId || !serial,
+            // Device ID 要经过 DFU 类请求；读不到说明类请求被 stall
+            idUnknown: !deviceId || /unknown/i.test(deviceId),
+          });
+        }
+        resolve({ ok: true, devices, output: out });
+      });
+    });
+  });
+
+  // 注意：不要用 CubeProgrammer 的 `-detach`。CLI 帮助里它列在
+  // “Available commands for STM32 MPU”下，是 MPU 专用；对 MCU 的 ROM DFU 发送后
+  // 芯片不会复位，反而会把设备留在不响应类请求的状态（实测 13:30 那次就死在这里）。
+  // 让 bootloader 跑起来要用 GUI「烧录后运行」同款的 `-g <address>`（见下方 args）。
+
+  ipcMain.handle('cube:flash-bootloader', async (event, { data, address = 0x08000000, serial = '' } = {}) => {
     const cli = findCubeCli();
     if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
     if (!data || !data.length) return { ok: false, error: 'bootloader 数据为空' };
@@ -509,21 +794,68 @@ function registerIpc() {
     }
     // -e all 全片擦除：顺带清掉旧应用，bootloader 复位后才会停在 bootloader 等串口上传
     const addr = `0x${(Number(address) >>> 0).toString(16).padStart(8, '0')}`;
+    // sn= 必须带上：现场可能同时有两块 STM32 处于 ROM DFU（0483:DF11），
+    // 不指定序列号时 CLI 自己挑一块，就会出现「烧了 A、却给 B 发 DETACH / 写错板」。
+    const serialArg = String(serial || '').trim();
+    const connectArgs = ['-c', 'port=USB1'];
+    if (serialArg) connectArgs.push(`sn=${serialArg}`);
     // 不加 -rst：CLI 的 -rst 只在 ST-LINK/JTAG 下有效，走 USB DFU 会以
-    // "Reset command is only available with JTAG/SWD debug interface" 失败（退出码 1），
-    // 尽管镜像其实已经写完并校验通过。复位改由渲染进程用 DFU_DETACH 完成。
-    const args = ['-c', 'port=USB1', '-e', 'all', '-w', tmp, addr, '-v'];
+    // "Reset command is only available with JTAG/SWD debug interface" 失败（退出码 1）。
+    // 用 -g <地址> 代替：这就是 GUI 勾选「烧录后运行 / Run after programming」时发的命令，
+    // 写完校验后让 ROM 跳到 0x08000000 执行新 bootloader，bootloader 随即枚举串口。
+    // 实测 GUI 日志为「下载验证成功 → 运行程序…地址 0x08000000 → 自动程序启动 → 与设备断开」。
+    const args = [...connectArgs, '-e', 'all', '-w', tmp, addr, '-v', '-g', addr];
     const lines = [];
     let pending = '';
-    const pushLine = (raw) => {
-      const line = raw.replace(/\x1b\[[0-9;]*m/g, '').trimEnd();
-      if (!line.trim()) return;
-      lines.push(line);
-      try { event.sender.send('cube:progress', line); } catch (_) { /* 渲染进程可能已关闭 */ }
+    // CLI 的进度条不按行刷新（既不用 \n 也不总是用 \r），整段会粘成一行，
+    // 所以这里直接在数据流里抓百分比，另外单独发结构化事件给界面。
+    let phase = '连接';
+    let lastPctByPhase = new Map();
+    const phaseFromText = (t) => {
+      // 取文本里“最后出现”的阶段标记：一个 chunk 可能同时含擦除结束和下载开始
+      const marks = [
+        [/Opening and parsing/i, '准备'],
+        [/Mass erase|Erasing|Erase /i, '擦除'],
+        [/Download in Progress|Writing/i, '写入'],
+        [/Verifying|Read progress/i, '校验'],
+      ];
+      let ph = phase;
+      let pos = -1;
+      for (const [re, name] of marks) {
+        const m = re.exec(t);
+        if (m && m.index > pos) { pos = m.index; ph = name; }
+      }
+      return ph;
     };
-    // CLI 的进度条用 \r 原地刷新，且 chunk 边界可能落在半行中间：
-    // 按 \r/\n 一起切，半行留到下一块，避免渲染端只看到碎片。
+    const sendPct = (text) => {
+      const re = /(\d{1,3})\s*%/g;
+      let m;
+      while ((m = re.exec(text))) {
+        const v = Number(m[1]);
+        if (v > 100) continue;
+        const prev = lastPctByPhase.get(phase);
+        if (prev !== undefined && v <= prev) continue;
+        lastPctByPhase.set(phase, v);
+        try { event.sender.send('cube:progress', { pct: v, phase }); } catch (_) { /* 渲染进程可能已关闭 */ }
+      }
+    };
+    const pushLine = (raw) => {
+      const line = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/[\x00-\x08\x0b-\x1f]/g, '').trimEnd();
+      if (!line.trim()) return;
+      const ph = phaseFromText(line);
+      if (ph !== phase) { phase = ph; lastPctByPhase = new Map(); }
+      const pctHits = line.match(/\d{1,3}\s*%/g) || [];
+      if (pctHits.length) sendPct(line);
+      // 纯进度条（0% [====]）不写日志，只更新进度；带文字的保留
+      if (pctHits.length && !/[A-Za-z]{3,}/.test(line.replace(/\d{1,3}\s*%/g, ''))) return;
+      lines.push(line);
+      try { event.sender.send('cube:progress', { line }); } catch (_) { /* noop */ }
+    };
+    // chunk 边界可能落在半行中间：按 \r/\n 一起切，半行留到下一块。
     const emit = (text) => {
+      const ph = phaseFromText(text);
+      if (ph !== phase) { phase = ph; lastPctByPhase = new Map(); }
+      sendPct(text);
       const parts = String(pending + text).split(/[\r\n]+/);
       pending = parts.pop() ?? '';
       for (const raw of parts) pushLine(raw);
@@ -540,25 +872,68 @@ function registerIpc() {
         done(-1);
         return;
       }
+      const killTree = () => {
+        try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
+        // child.kill 在 Windows 上偶尔杀不掉卡在驱动里的 CLI，再用 taskkill 兜底
+        try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) { /* noop */ }
+      };
       const killTimer = setTimeout(() => {
-        emit('CLI 超时（180 s），终止');
-        try { child.kill(); } catch (_) { /* noop */ }
-        done(-2);
+        emit(`CLI 超时（180 s，卡在「${phase}」），终止。设备可能需要拔插一次再试`);
+        // 超时这条最关键：half-line 必须先 flush，否则它会留在 pending 里永远不显示
+        flush();
+        killTree();
+        // 卡在 USB 驱动里的 CLI 可能杀不掉（0 句柄、taskkill 拒绝访问），
+        // 此时 close 事件不会来：等 3 s 强制结束这次调用，避免界面一直转圈。
+        setTimeout(() => done(-2), 3000);
       }, 180000);
-      child.stdout.on('data', (b) => emit(b.toString('utf8')));
-      child.stderr.on('data', (b) => emit(b.toString('utf8')));
-      child.on('error', (err) => { clearTimeout(killTimer); flush(); emit(`CLI 错误：${err.message || err}`); done(-1); });
-      child.on('close', (c) => { clearTimeout(killTimer); flush(); done(c); });
+      // 静默看门狗：正常擦除/写入/校验都会持续吐字节，90 s 没动静基本就是卡住了。
+      // 只提示不中止——真卡死时进程也杀不掉，让操作员早点拔插，别干等 3 分钟。
+      let lastDataAt = Date.now();
+      let stallWarned = false;
+      const stallTimer = setInterval(() => {
+        const quiet = Date.now() - lastDataAt;
+        if (!stallWarned && quiet > 90000) {
+          stallWarned = true;
+          emit(`CLI 已 ${Math.round(quiet / 1000)} s 无任何输出，可能卡在「${phase}」（USB 驱动没返回）。`
+            + '继续等也大概率不会恢复；建议拔插一次 USB 后重试');
+          flush();
+        }
+      }, 5000);
+      const stopTimers = () => { clearInterval(stallTimer); clearTimeout(killTimer); };
+      child.stdout.on('data', (b) => { lastDataAt = Date.now(); emit(b.toString('utf8')); });
+      child.stderr.on('data', (b) => { lastDataAt = Date.now(); emit(b.toString('utf8')); });
+      child.on('error', (err) => { stopTimers(); flush(); emit(`CLI 错误：${err.message || err}`); done(-1); });
+      child.on('close', (c) => { stopTimers(); flush(); done(c); });
     });
     try { fs.unlinkSync(tmp); } catch (_) { /* noop */ }
-    // 某些 CLI/ROM 组合会在写完并校验通过后仍返回非 0（例如复位类警告）。
-    // 只要输出里明确 "Download verified successfully"，镜像就是可用的。
-    const verified = /Download verified successfully/i.test(lines.join('\n'));
-    return { ok: code === 0 || verified, verified, code, output: lines.join('\n') };
+    // 某些 CLI/ROM 组合会在写完并校验通过后仍返回非 0（例如运行程序后设备复位、
+    // 连接中断的警告）。只要输出里明确 "Download verified successfully"，镜像就是可用的；
+    // 出现「运行程序 / Run program … 0x08000000」说明 -g 已让芯片跳转执行新 bootloader。
+    const text = lines.join('\n');
+    const verified = /Download verified successfully/i.test(text);
+    const ran = /(RUNNING Program|Run program|Running program|运行程序|Automatic program start|自动程序启动|Start operation achieved)/i.test(text);
+    return { ok: code === 0 || verified, verified, ran, code, output: text };
   });
 
   // 烧录流程中需要自动等待 bootloader 串口。requestPort 必须带用户手势，
   // 这里由主进程以 userGesture=true 代调用；select-serial-port 会自动选中 PX4 端口。
+  // 进程重启后本地服务端口会变（origin 变化），WebUSB 授权会丢失。
+  // 写完 bootloader 需要 DETACH 时若拿不到设备，用这个带用户手势的请求补授权。
+  ipcMain.handle('usb:request', async () => {
+    if (!mainWindow) return { ok: false, result: 'no-window' };
+    try {
+      const result = await mainWindow.webContents.executeJavaScript(
+        'navigator.usb.requestDevice({ filters: [{ vendorId: 0x0483, productId: 0xdf11 }] })'
+        + '.then((d) => (d ? "ok" : "empty"))'
+        + '.catch((e) => "err:" + ((e && e.name) || "Error") + ":" + ((e && e.message) || e))',
+        true,
+      );
+      return { ok: result === 'ok', result: String(result) };
+    } catch (err) {
+      return { ok: false, result: String((err && err.message) || err) };
+    }
+  });
+
   ipcMain.handle('serial:request', async () => {
     if (!mainWindow) return { ok: false, result: 'no-window' };
     try {
@@ -643,6 +1018,30 @@ function registerIpc() {
   ipcMain.handle('fw:download', async (event, payload = {}) => {
     try {
       return await downloadFirmwareAsset(event.sender, payload);
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+
+  ipcMain.handle('ap:boards', async (_e, { vehicle, channel } = {}) => {
+    try {
+      return { ok: true, list: await apListBoards(vehicle, channel) };
+    } catch (err) {
+      return { ok: false, list: [], error: String(err.message || err) };
+    }
+  });
+
+  ipcMain.handle('ap:info', async (_e, payload = {}) => {
+    try {
+      return await apInfo(payload);
+    } catch (err) {
+      return { ok: false, error: String(err.message || err) };
+    }
+  });
+
+  ipcMain.handle('ap:download', async (event, payload = {}) => {
+    try {
+      return await downloadApAsset(event.sender, payload);
     } catch (err) {
       return { ok: false, error: String(err.message || err) };
     }

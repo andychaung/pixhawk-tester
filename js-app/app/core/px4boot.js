@@ -1,7 +1,9 @@
 'use strict';
 
 /**
- * PX4 串口 bootloader 协议（与 QGroundControl / Tools/px_uploader.py 逐字节一致）。
+ * PX4 / ArduPilot 串口 bootloader 协议
+ * （与 QGC Tools/px_uploader.py、ArduPilot Tools/scripts/uploader.py 逐字节一致）。
+ * 两家的 bootloader 同源，命令字、应答、CRC 算法都相同；差异只在 board_id 语义。
  *
  * 帧格式（不是“每个命令都带两字节长度”！）：
  *   GET_SYNC      : 21 20
@@ -46,6 +48,11 @@ const BAD_SILICON = 0x14;
 const EOC = 0x20;
 export const PROG_MULTI_MAX = 252; // 协议上限 255，且必须是 4 的倍数
 
+export const FAMILY_NAMES = { px4: 'PX4', ap: 'ArduPilot' };
+
+// ArduPilot uploader.py 的 compatible_IDs：bootloader board_id → 兼容的固件 board_id
+const AP_COMPATIBLE_BOARD_IDS = { 33: 9 };
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function crcTable() {
@@ -85,9 +92,10 @@ function u32le(b, off = 0) {
 }
 
 export class Px4Bootloader {
-  constructor(link, log = () => {}) {
+  constructor(link, log = () => {}, { family = 'px4' } = {}) {
     this.link = link;
     this.log = log;
+    this.family = family === 'ap' ? 'ap' : 'px4';
     this.rx = new Uint8Array(0);
     this.off = 0;
     this.unsub = null;
@@ -183,7 +191,8 @@ export class Px4Bootloader {
         await sleep(120);
       }
     }
-    throw new Error('无法与 PX4 bootloader 同步（确认已进入 bootloader、串口选对、bootloader 已烧录）');
+    throw new Error(`无法与 ${FAMILY_NAMES[this.family]} bootloader 同步`
+      + '（确认已进入 bootloader、串口选对、bootloader 已烧录）');
   }
 
   async getInfo(param) {
@@ -261,16 +270,22 @@ export class Px4Bootloader {
  */
 export async function flashPx4(link, image, {
   expectedBoardId = null, verify = true, runAfter = true, erase = true,
+  family = 'px4',
   onProgress = () => {}, log = () => {}, aborted = () => false,
 } = {}) {
-  const bl = new Px4Bootloader(link, log);
+  const fam = family === 'ap' ? 'ap' : 'px4';
+  const bl = new Px4Bootloader(link, log, { family: fam });
   bl.start();
   try {
     await bl.sync();
     const info = await bl.getDevice();
     if (expectedBoardId !== null && expectedBoardId !== undefined && info.boardId !== expectedBoardId) {
-      throw new Error(`板型不匹配：固件 board_id=${expectedBoardId}，bootloader board_id=${info.boardId}。`
-        + `已中止，未擦除任何内容。`);
+      const compatible = fam === 'ap' && AP_COMPATIBLE_BOARD_IDS[info.boardId] === expectedBoardId;
+      if (!compatible) {
+        throw new Error(`板型不匹配：固件 board_id=${expectedBoardId}，bootloader board_id=${info.boardId}。`
+          + `已中止，未擦除任何内容。`
+          + (fam === 'ap' ? 'ArduPilot 与 PX4 的 bootloader 不通用，请先写入对应 bootloader。' : ''));
+      }
     }
     if (image.length > info.flashSize) {
       throw new Error(`固件 ${image.length} B 超过应用区 ${info.flashSize} B，已中止`);

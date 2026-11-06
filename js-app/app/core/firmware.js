@@ -163,6 +163,34 @@ async function parsePx4JsonPackage(data) {
   return { format: 'px4', kind: 'app', segments: [], image, meta };
 }
 
+/**
+ * ArduPilot .apj（APJFWv1）：JSON 头 + base64(zlib(裸镜像))。
+ * 字段：board_id / image_size / image_maxsize / summary / git_identity。
+ * APJ 是应用固件，不含 bootloader；bootloader 需另行用 DFU 写整包 HEX。
+ */
+async function parseApjPackage(data) {
+  let meta;
+  try {
+    meta = JSON.parse(new TextDecoder().decode(data));
+  } catch (err) {
+    throw new FirmwareError(`APJ 包 JSON 解析失败: ${err.message}`);
+  }
+  if (!meta.image) throw new FirmwareError('APJ 包缺少 image 字段');
+  let image;
+  try {
+    image = await inflateZlib(base64ToBytes(meta.image));
+  } catch (err) {
+    throw new FirmwareError(`APJ 镜像解压失败: ${err.message}`);
+  }
+  if (meta.image_size && image.length !== meta.image_size) {
+    throw new FirmwareError(`APJ 镜像长度不符（头部 ${meta.image_size}，实际 ${image.length}）`);
+  }
+  if (meta.image_maxsize && image.length > meta.image_maxsize) {
+    throw new FirmwareError(`APJ 镜像 ${image.length} B 超过板型上限 ${meta.image_maxsize} B`);
+  }
+  return { format: 'apj', kind: 'app', segments: [], image, meta };
+}
+
 export function stripPrefix(name) {
   return name.replace(/\.[^.]+$/, '');
 }
@@ -207,6 +235,12 @@ export async function parseFirmware(file) {
     return parsePx4JsonPackage(data);
   }
 
+  // ArduPilot .apj（APJFWv1）：同样是 JSON + base64(zlib(镜像))
+  if (data.length > 16 && data[0] === 0x7b
+    && new TextDecoder().decode(data.slice(0, 512)).includes('APJFWv1')) {
+    return parseApjPackage(data);
+  }
+
   // 旧式 .px4：二进制 "PX4" 头 + 明文镜像
   if (lower.endsWith('.px4') || (data.length > 8 && String.fromCharCode(data[0], data[1], data[2], data[3]) === 'PX4\0')
     || u32_0 === 0x50415834 || u32_0 === 0x00345850) {
@@ -233,6 +267,16 @@ export function summarizeFirmware(parsed) {
         `PX4 包 ${ver} · board_id=${m.board_id ?? '?'} · 镜像 ${parsed.image.length} B`
           + (m.image_maxsize ? ` / 上限 ${m.image_maxsize} B` : ''),
         m.description ? String(m.description).slice(0, 120) : '',
+      ].filter(Boolean),
+    };
+  }
+  if (parsed.format === 'apj') {
+    const ver = m.git_identity || (m.version !== undefined ? String(m.version) : '?');
+    return {
+      lines: [
+        `ArduPilot ${m.summary || ''} · board_id=${m.board_id ?? '?'} · 镜像 ${parsed.image.length} B`
+          + (m.image_maxsize ? ` / 上限 ${m.image_maxsize} B` : ''),
+        [m.description ? String(m.description).slice(0, 80) : '', `构建 ${ver}`].filter(Boolean).join(' · '),
       ].filter(Boolean),
     };
   }

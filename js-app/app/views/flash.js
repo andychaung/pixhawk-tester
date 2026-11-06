@@ -12,7 +12,7 @@ import { h, clear, fmtBytes, hex, parseHexAddress } from '../ui/dom.js';
 import { toast, confirmDialog } from '../ui/overlay.js';
 
 const DFU_FILTERS = [
-  { name: '固件文件', extensions: ['bin', 'hex', 'ihex', 'dfu', 'px4'] },
+  { name: '固件文件', extensions: ['bin', 'hex', 'ihex', 'dfu', 'px4', 'apj'] },
   { name: '所有文件', extensions: ['*'] },
 ];
 
@@ -43,6 +43,15 @@ export function createFlashView(root) {
   let lastFirmwareChangeAt = 0;
   // 操作员点过「取消选择」后，这次插入的设备就不再自动烧；拔掉重插才恢复。
   let autoFlashDismissed = false;
+  // 多个 0483:DF11 同时在线时的签名：只提示一次，别每 2.5 s 刷屏
+  let multiDfuSig = '';
+  let multiDfuList = [];   // 同时在线的可信 DFU 设备（>1 时要求按 SN 指定）
+  let pinnedSn = '';       // 操作员指定的序列号：CLI 与 DETACH 都只认它
+  // CubeProgrammer 只读预检结果（-l usb）：WebUSB 看不出降级态，只有 CLI 能看出
+  let dfuProbe = { key: '', at: 0, busy: false, text: '', level: 'info' };
+  // DFU 检测失败的日志节流：每 2.5 s 轮询一次，不节流会把日志刷满
+  let lastDetectErr = { msg: '', at: 0 };
+  let dfuEnumTimeoutAt = 0;  // 最近一次 WebUSB 枚举超时的时间（卡片上要显式提示）
 
   const opts = {
     erase: true,
@@ -65,8 +74,8 @@ export function createFlashView(root) {
 
   const hero = h('div', { class: 'flash-hero' },
     h('div', {},
-      h('h2', {}, '生产烧录 ', h('em', { text: 'Bootloader / PX4' })),
-      h('p', { text: '参考生产烧录流程：USB DFU 或 PX4 串口 Bootloader。写操作会擦除固件区；自动模式下检测到 DFU 设备且固件已选好就会直接开始，不再弹确认，请先核对文件。' })),
+      h('h2', {}, '生产烧录 ', h('em', { text: 'Bootloader / PX4 / ArduPilot' })),
+      h('p', { text: 'USB DFU 或串口 Bootloader；自动模式检测到设备即开始，请先核对固件。' })),
     h('div', { class: 'spacer' }),
     modeSeg,
   );
@@ -90,9 +99,7 @@ export function createFlashView(root) {
       dfuDeviceBox,
       h('div', { class: 'row' }, detectBtn, chooseDfuBtn, h('div', { class: 'spacer' }), dropDfuBtn),
       h('div', { class: 'flash-note' },
-        h('b', { text: 'Windows 驱动提示：' }),
-        'WebUSB 访问 DFU 需要设备绑定 WinUSB 驱动（可用 Zadig 把 “STM32 BOOTLOADER” 设为 WinUSB）。'
-        + '看不到设备时，请改用右侧「PX4 串口 Bootloader」路径。'),
+        'DFU 需 WinUSB 驱动（Zadig）；看不到设备时改用串口 Bootloader。'),
     ),
   );
 
@@ -132,16 +139,13 @@ export function createFlashView(root) {
         h('label', { class: 'check', title: 'DfuSe 标准不支持写 USB 描述符，需要厂商专用工具' }, optUsbDesc, '写入 USB 描述符', h('small', { text: '（需专用工具，暂不可用）' })),
       ),
       h('div', { class: 'hint-line' },
-        'bootloader 只能走 DFU 路径写入（支持官方 .px4 / .bin / .hex / .dfu）；串口 Bootloader 只能写 PX4 应用。'
-        + '同时选中 bootloader 和 PX4 时按产线流程执行：bootloader 用 STM32CubeProgrammer 写入并全片擦除，'
-        + '复位进入 bootloader 后，应用按 QGroundControl 同款串口协议上传（比整包走 ROM DFU 快得多）。'
-        + '未安装 STM32CubeProgrammer 时自动退回单次 DFU 写入两段。'),
+        '都选时：先写 bootloader 并自动启动，再写应用。'),
     ),
   );
 
-  // ---- PX4 固件卡片 ----------------------------------------------------
+  // ---- 应用固件卡片 ----------------------------------------------------
 
-  const px4Path = h('input', { class: 'input', readonly: true, placeholder: 'px4_fmu-v6x_default.px4 / .bin' });
+  const px4Path = h('input', { class: 'input', readonly: true, placeholder: 'px4_*.px4 / *.apj / .bin' });
   const px4Summary = h('div', { class: 'file-summary', text: '未选择文件' });
   const px4AddrInput = h('input', { class: 'input mono', value: hex(0x08020000) });
   const px4ClearBtn = h('button', { class: 'link-btn muted', text: '清除' });
@@ -155,7 +159,7 @@ export function createFlashView(root) {
     h('div', { class: 'card-head' },
       h('div', { class: 'fc-title' },
         h('span', { class: 'num', text: '3' }),
-        h('h3', { text: 'PX4 固件' }),
+        h('h3', { text: '应用固件' }),
         h('div', { class: 'spacer' }),
         px4ClearBtn)),
     h('div', { class: 'card-body' },
@@ -169,14 +173,25 @@ export function createFlashView(root) {
       h('div', { class: 'row' }, rebootBlBtn, openBlBtn, closeBlBtn),
       blStatus,
       h('div', { class: 'hint-line' },
-        '串口路径与 QGC 相同：先把飞控切到 bootloader，再选择出现的串口。'
-        + '点击「重启进入 Bootloader」后飞控会重启，USB 串口可能重新枚举，等待 3 秒再点「连接 Bootloader 串口」。'),
+        '串口只写应用区。'),
     ),
   );
 
-  // ---- PX4 官方固件卡片 ------------------------------------------------
+  // ---- 官方固件卡片（PX4 / ArduPilot） ---------------------------------
 
   const fwState = { channels: [], loaded: false, loading: false, busy: false };
+  const apState = {
+    boards: [], boardsKey: '', info: null, loading: false,
+  };
+  let fwFamily = 'px4';
+
+  const officialBadge = h('span', { class: 'num wide', text: 'PX4' });
+  const famSeg = h('div', { class: 'mode-seg' });
+  const famButtons = {
+    px4: h('button', { class: 'active', text: 'PX4' }),
+    ap: h('button', { text: 'ArduPilot' }),
+  };
+  famSeg.append(famButtons.px4, famButtons.ap);
 
   const fwChannelSelect = h('select', { class: 'select', style: 'width:190px' },
     h('option', { value: 'stable', text: '稳定版（stable）' }),
@@ -191,30 +206,50 @@ export function createFlashView(root) {
   const fwBar = h('div', { class: 'progress-bar' });
   const fwPct = h('div', { class: 'pct', text: '' });
 
+  const apVehicleSelect = h('select', { class: 'select', style: 'width:150px' },
+    h('option', { value: 'Copter', text: '多旋翼（Copter）' }),
+    h('option', { value: 'Plane', text: '固定翼（Plane）' }),
+    h('option', { value: 'Rover', text: '车/船（Rover）' }),
+    h('option', { value: 'Sub', text: '水下（Sub）' }));
+  const apChannelSelect = h('select', { class: 'select', style: 'width:150px' },
+    h('option', { value: 'stable', text: '稳定版（stable）' }),
+    h('option', { value: 'beta', text: 'Beta 测试版（beta）' }),
+    h('option', { value: 'latest', text: '最新构建（latest）' }));
+  const apBoardInput = h('input', {
+    class: 'input', style: 'width:210px', list: 'ap-board-list',
+    placeholder: '板型，如 Pixhawk6X',
+  });
+  const apBoardList = h('datalist', { id: 'ap-board-list' });
+
+  const px4Row = h('div', { class: 'row fw-row' },
+    fwChannelSelect,
+    h('label', { class: 'check fw-boot-check', title: 'DFU 路径会先写 bootloader 再写应用；串口路径只写应用' },
+      fwBootCheck, '同时更新 Bootloader'));
+  const apRow = h('div', { class: 'row fw-row hidden' },
+    apVehicleSelect, apChannelSelect, apBoardInput, apBoardList);
+  const fwActionRow = h('div', { class: 'row fw-row' },
+    famSeg,
+    h('div', { class: 'spacer' }),
+    fwFillBtn, fwFlashBtn);
+
   const officialCard = h('div', { class: 'card official-card' },
     h('div', { class: 'card-head' },
       h('div', { class: 'fc-title' },
-        h('span', { class: 'num wide', text: 'PX4' }),
+        officialBadge,
         h('h3', { text: '官方固件（在线下载并烧录）' }),
         h('div', { class: 'spacer' }),
         fwRefreshBtn)),
     h('div', { class: 'official-body' },
-      h('div', { class: 'row fw-row' },
-        fwChannelSelect,
-        fwInfo,
-        h('label', { class: 'check fw-boot-check', title: 'DFU 路径会先写 bootloader 再写应用；串口路径只写应用' },
-          fwBootCheck, '同时更新 Bootloader'),
-        h('div', { class: 'spacer' }),
-        fwFillBtn, fwFlashBtn),
+      fwActionRow,
+      px4Row,
+      apRow,
+      h('div', { class: 'row' }, fwInfo),
       h('div', { class: 'fw-progress' },
         h('div', { class: 'progress-track' }, fwBar),
         fwPct),
       h('div', { class: 'row' }, fwStatus),
       h('div', { class: 'hint-line' },
-        '与 QGroundControl 同源：从 PX4 构建服务器 px4-travis.s3.amazonaws.com 下载 px4_fmu-v6x 固件。'
-        + '首次下载受线路影响可能需要数分钟，之后同一通道复用本地缓存（几秒）。'
-        + '下载完成后自动填到下方「Bootloader / PX4 固件」卡片，再点「开始烧录」直接执行（不再弹确认）；'
-        + '「下载并烧录」会在检测到 DFU 设备或 Bootloader 串口后直接开始写入。'),
+        'PX4 与 QGC 同源；ArduPilot 用 firmware.ardupilot.org。'),
     ),
   );
 
@@ -336,7 +371,7 @@ export function createFlashView(root) {
       }
       if (bytes > 0x20000) {
         throw new Error(`这个文件有 ${fmtBytes(bytes)}，超过 bootloader 区 128 KB；`
-          + '看起来是 PX4 应用固件，请放到第 3 张卡片');
+          + '看起来是应用固件，请放到第 3 张卡片');
       }
       const first = segs[0].address;
       const lastSeg = segs[segs.length - 1];
@@ -353,7 +388,8 @@ export function createFlashView(root) {
       px4File = { ...file, parsed };
       px4Path.value = file.path || file.name;
       renderFileSummary(px4Summary, px4File, 'px4');
-      log('info', `已载入 PX4 固件：${file.name}（${fmtBytes(file.size)}）`);
+      const fam = parsed.format === 'apj' ? 'ArduPilot' : 'PX4';
+      log('info', `已载入 ${fam} 固件：${file.name}（${fmtBytes(file.size)}）`);
     }
     updatePlan();
     lastFirmwareChangeAt = Date.now();
@@ -362,7 +398,8 @@ export function createFlashView(root) {
 
   async function pickFirmware(kind) {
     try {
-      const path = await window.native.pickFile({ title: kind === 'boot' ? '选择 Bootloader 固件' : '选择 PX4 固件', filters: DFU_FILTERS });
+      const title = kind === 'boot' ? '选择 Bootloader 固件' : '选择应用固件（PX4 .px4 / ArduPilot .apj）';
+      const path = await window.native.pickFile({ title, filters: DFU_FILTERS });
       if (!path) return;
       const file = await window.native.readFile(path);
       await installFirmwareEntry(kind, file);
@@ -380,9 +417,13 @@ export function createFlashView(root) {
     const sub = h('div', { text: lines.join(' · ') });
     const hash = h('div', { text: `SHA256 ${entry.sha256.slice(0, 20)}… · ${entry.path}` });
     node.append(head, sub, hash);
-    if (kind === 'px4' && entry.parsed.format === 'px4') {
+    const fmt = entry.parsed.format;
+    if (kind === 'px4' && (fmt === 'px4' || fmt === 'apj')) {
       const bid = entry.parsed.meta?.board_id;
-      if (bid !== undefined) node.append(h('div', { text: `board_id=${bid}（串口烧录前会与 bootloader 核对）` }));
+      if (bid !== undefined) {
+        const fam = fmt === 'apj' ? 'ArduPilot' : 'PX4';
+        node.append(h('div', { text: `board_id=${bid}（串口烧录前会与 ${fam} bootloader 核对）` }));
+      }
     }
   }
 
@@ -419,6 +460,57 @@ export function createFlashView(root) {
   // DFU 设备
   // ---------------------------------------------------------------------
 
+  function dfuIdText() {
+    const key = String(dfuInfo?.serial || '') + '#' + String(dfuInfo?.vidPid || '');
+    if (!dfuProbe.text || dfuProbe.key !== key) return 'CLI 身份：检测中…';
+    return `CLI 身份：${dfuProbe.text}`;
+  }
+
+  // 只读地问一次 CubeProgrammer：它眼中的设备是什么。
+  // 降级态的 H7 ROM DFU（上一次擦除被中断）能枚举、WebUSB 也看得到 SN，
+  // 但 Product ID / SN 字符串读不出、Device ID unknown —— 这种设备一擦除就卡死。
+  async function maybeProbeDfuIdentity() {
+    if (!window.native.probeDfuDevices || !dfuDevice || !dfuInfo) return;
+    const key = String(dfuInfo.serial || '') + '#' + String(dfuInfo.vidPid || '');
+    if (dfuProbe.busy) return;
+    // 探测失败（尤其是 CLI 卡死）后拉长间隔，别把 CLI 一遍遍堆成僵尸进程
+    const ttl = dfuProbe.ok === false ? 60000 : 12000;
+    if (dfuProbe.key === key && Date.now() - dfuProbe.at < ttl) return;
+    dfuProbe = { ...dfuProbe, key, at: Date.now(), busy: true };
+    let text = '';
+    let level = 'info';
+    try {
+      const r = await window.native.probeDfuDevices();
+      const list = r?.ok ? (r.devices || []) : [];
+      const sn = String(dfuInfo.serial || '').trim();
+      let mine = sn ? list.find((d) => String(d.serial || '').trim() === sn) : null;
+      // 降级态恰恰是 CLI 读不出 SN：只有一台时仍然认它，后面会按 degraded 报出来
+      if (!mine && list.length === 1) mine = list[0];
+      if (!r?.ok) {
+        text = `读不出（${r?.error || 'CLI 未返回'}）`;
+        level = 'warn';
+      } else if (!mine) {
+        text = list.length
+          ? `CLI 看到 ${list.length} 台 DFU，和界面选中的不一致`
+          : 'CLI 没看到这台设备（可能被其他程序占用）';
+        level = 'warn';
+      } else if (mine.degraded) {
+        text = '降级（Product ID / SN 为空）——必须先断电重上电，否则擦除必卡死';
+        level = 'danger';
+      } else if (mine.idUnknown && dfuInfo.vidPid === '0483:df11') {
+        text = `Device ID 读不出（fw ${mine.fwVersion || '?'}）——降级态，先断电重上电`;
+        level = 'danger';
+      } else {
+        text = `${mine.productId} · Device ID ${mine.deviceId}`;
+      }
+    } catch (err) {
+      text = `探测失败（${err.message || err}）`;
+      level = 'warn';
+    }
+    dfuProbe = { key, at: Date.now(), busy: false, text, level, ok: level === 'info' };
+    if (dfuDevice) renderDfu();
+  }
+
   function renderDfu() {
     clear(dfuDeviceBox);
     dfuDeviceBox.classList.toggle('connected', !!dfuDevice);
@@ -431,6 +523,14 @@ export function createFlashView(root) {
         h('div', { class: 'db-line', text: `SN ${dfuInfo.serial || '（无）'}` }),
         h('div', { class: 'db-line', text: '接口 class 0xFE · DFU 已授权' }),
       );
+      // CubeProgrammer 自己看到的身份（只读 -l usb）：Product ID / SN / Device ID。
+      // 降级态的 ROM DFU 在 WebUSB 里看起来一切正常（SN 还在设备节点属性里），
+      // 只有 CLI 能看出它已经不应答类请求，所以这里必须显示 CLI 的视角。
+      const idLine = h('div', { class: 'db-line', text: dfuIdText() });
+      if (dfuProbe.level === 'warn') idLine.style.color = 'var(--amber)';
+      if (dfuProbe.level === 'danger') idLine.style.color = 'var(--red)';
+      dfuDeviceBox.append(idLine);
+      maybeProbeDfuIdentity();
       if (!dfuInfo.trusted) {
         dfuDeviceBox.append(h('div', { class: 'flash-note danger', style: 'margin-top:8px' },
           '这不是已知的 PX4/STM32 厂商（0x0483 / 0x26ac / 0x3185）。'
@@ -438,9 +538,31 @@ export function createFlashView(root) {
       }
     } else if (!hasWebUsb()) {
       dfuDeviceBox.append(h('div', { class: 'device-empty', text: '当前环境不支持 WebUSB' }));
+    } else if (multiDfuList.length > 1) {
+      // 多块 STM32 同时在 DFU：必须点名，否则 CLI 选一块、DETACH 发另一块。
+      dfuDeviceBox.append(
+        h('div', { class: 'device-empty', style: 'color:var(--amber)', text: `检测到 ${multiDfuList.length} 个 DFU 设备，请指定要烧录的一块` }),
+        ...multiDfuList.map((d) => {
+          const info = describeUsb(d);
+          const sn = String(d.serialNumber || '').trim();
+          const b = h('button', { class: 'btn sm', style: 'margin:4px 6px 0 0',
+            text: `${info.vidPid} · sn=${sn || '（无 SN）'}` });
+          b.addEventListener('click', () => {
+            pinnedSn = sn;
+            log('info', `已指定 DFU 设备：${info.vidPid} sn=${sn || '（无 SN）'}`);
+            detectDfu();
+          });
+          return b;
+        }),
+        h('div', { class: 'flash-note', style: 'margin-top:8px' },
+          '多块同时在线时，写入只认这里指定的序列号。'),
+      );
     } else {
       dfuDeviceBox.append(
-        h('div', { class: 'device-empty', text: '未发现已授权的 DFU 设备' }),
+        Date.now() - dfuEnumTimeoutAt < 10000
+          ? h('div', { class: 'device-empty', style: 'color:var(--red)',
+            text: 'DFU 设备无响应，请断电后重新上电' })
+          : h('div', { class: 'device-empty', text: '未发现已授权的 DFU 设备' }),
         otherDfu.length
           ? h('div', { class: 'hint-line', style: 'text-align:center;color:var(--amber)',
             text: `另有 ${otherDfu.length} 个非 PX4/STM32 的 DFU 设备（${otherDfu.map((d) => describeUsb(d).vidPid).join('、')}），自动模式已忽略` })
@@ -455,6 +577,8 @@ export function createFlashView(root) {
     if (!hasWebUsb()) { renderDfu(); return; }
     try {
       let devices = await getGrantedDfuDevices();
+      lastDetectErr = { msg: '', at: 0 };
+      dfuEnumTimeoutAt = 0;
       if (!devices.length && prompt) {
         try {
           const dev = await requestDfuDevice();
@@ -467,17 +591,41 @@ export function createFlashView(root) {
       devices.sort((a, b) => Number(isTrustedDfuVendor(b)) - Number(isTrustedDfuVendor(a)));
       const trusted = devices.filter(isTrustedDfuVendor);
       otherDfu = devices.filter((d) => !isTrustedDfuVendor(d));
-      const chosen = trusted[0] || (prompt ? devices[0] : null);
+      // 现场可能同时挂着多块 STM32（都枚举成 0483:DF11）。这时绝不能"挑第一个"：
+      // CubeProgrammer 写的是它自己挑的那块，DETACH 又可能发给另一块，
+      // 表现就是「bootloader 烧完不启动」。必须由操作员按序列号指定。
+      multiDfuList = trusted.length > 1 ? trusted : [];
+      let pinned = null;
+      if (trusted.length > 1) {
+        const sig = trusted.map((d) => describeUsb(d).vidPid + '#' + (d.serialNumber || '无SN')).join('、');
+        if (pinnedSn) pinned = trusted.find((d) => String(d.serialNumber || '').trim() === pinnedSn) || null;
+        if (!pinned) {
+          if (multiDfuSig !== sig) {
+            multiDfuSig = sig;
+            log('warn', `检测到 ${trusted.length} 个 DFU 设备（${sig}），请指定序列号`);
+          }
+          dfuDevice = null;
+          dfuInfo = null;
+          autoFlashArmed = false;
+          renderDfu();
+          return;
+        }
+      }
+      multiDfuSig = '';
+      const chosen = pinned || trusted[0] || (prompt ? devices[0] : null);
       if (chosen) {
         const changed = dfuDevice !== chosen;
         dfuDevice = chosen;
         dfuInfo = describeUsb(dfuDevice);
         if (changed) {
           log(dfuInfo.trusted ? 'ok' : 'warn',
-            `发现 DFU 设备：${dfuInfo.name || '未命名'}（${dfuInfo.vidPid}）`
-            + (dfuInfo.trusted ? '' : ' —— 厂商未知，自动模式不会选它'));
+            `发现 DFU 设备：${dfuInfo.vidPid}${dfuInfo.trusted ? '' : '（厂商未知）'}`);
           // 新设备（或重新插入）才武装自动烧录；冷却期内出现的不自动写。
           autoFlashArmed = !autoFlashDismissed && dfuInfo.trusted && Date.now() >= autoFlashCooldownUntil;
+          if (dfuInfo.trusted && Date.now() < autoFlashCooldownUntil) {
+            // 刚写完就又以 ROM DFU 身份出现：芯片复位时 BOOT0 仍为高，会直接回到 DFU。
+            log('warn', '又看到 DFU：BOOT 键可能仍按着，松开后拔插 USB');
+          }
         }
       } else {
         if (dfuDevice) log('warn', 'DFU 设备已不在位（可能已跳转运行）');
@@ -485,9 +633,22 @@ export function createFlashView(root) {
         dfuInfo = null;
         autoFlashArmed = false;
         autoFlashDismissed = false;
+        pinnedSn = '';
+        multiDfuList = [];
       }
     } catch (err) {
-      log('warn', `DFU 检测失败：${err.message || err}`);
+      const msg = String(err?.message || err);
+      dfuDevice = null;
+      dfuInfo = null;
+      autoFlashArmed = false;
+      if (/枚举设备超时/.test(msg)) dfuEnumTimeoutAt = Date.now();
+      if (msg !== lastDetectErr.msg || Date.now() - lastDetectErr.at > 30000) {
+        lastDetectErr = { msg, at: Date.now() };
+        log('warn', `DFU 检测失败：${msg}`);
+        if (/枚举设备超时/.test(msg)) {
+          log('err', 'DFU 设备无响应，请断电后重新上电');
+        }
+      }
     }
     renderDfu();
     if (autoFlashArmed && dfuDevice) maybeAutoFlash();
@@ -498,10 +659,11 @@ export function createFlashView(root) {
     if (mode !== 'auto' || flashing || fwState.busy) return;
     if (!dfuDevice || !dfuInfo?.trusted) return;
     if (!bootFile && !px4File) return; // 等固件选好；每 2.5 s 轮询会再检查
+    if (appFormat() === 'apj') return;  // .apj 只能串口上传，不在 DFU 侧自动开烧
     // 刚选完文件先等 4 s，给操作员留出再选另一个文件（boot + 应用）的时间。
     if (Date.now() - lastFirmwareChangeAt < 4000) return;
     autoFlashArmed = false;
-    log('warn', '自动模式：DFU 设备与固件都就绪，直接开始烧录（不弹确认）');
+    log('info', '自动烧录开始');
     toast('自动烧录已开始', 'info', 2600);
     startFlash({ auto: true });
   }
@@ -514,6 +676,7 @@ export function createFlashView(root) {
   chooseDfuBtn.addEventListener('click', () => detectDfu({ prompt: true }));
   dropDfuBtn.addEventListener('click', () => {
     dfuDevice = null; dfuInfo = null;
+    pinnedSn = '';
     autoFlashArmed = false;
     autoFlashDismissed = true;
     log('info', '已取消 DFU 设备选择（本次插入不再自动烧录）');
@@ -622,9 +785,12 @@ export function createFlashView(root) {
     }
   }
 
-  async function waitBootloaderLink(beforeKeys, timeoutMs = 25000) {
+  async function waitBootloaderLink(beforeKeys, timeoutMs = 25000, preferVendor = 0) {
     const t0 = Date.now();
-    let asked = false;
+    // bootloader 的串口是刚枚举出来的，第一次请求授权时可能还没出现；
+    // 每隔几秒重试一次，否则拿不到授权就只能干等到超时。
+    let nextGrantAt = t0 + 1800;
+    let grants = 0;
     while (Date.now() - t0 < timeoutMs) {
       if (aborted) return null;
       const ports = (await listSerialPorts()).filter((p) => !p.getInfo?.().bluetoothServiceClassId);
@@ -632,13 +798,20 @@ export function createFlashView(root) {
       const px4Fresh = fresh.filter(looksPixhawkPort);
       const px4Known = ports.filter(looksPixhawkPort);
       const candidates = [...new Set([...px4Fresh, ...px4Known, ...fresh])];
+      // 同时挂着多块飞控时，先试目标厂商（ArduPilot 0x1209 / PX4 0x3162），
+      // 避免把另一块板的 bootloader 当成这次要写的那块。
+      if (preferVendor) {
+        candidates.sort((a, b) => Number(b.getInfo?.().usbVendorId === preferVendor)
+          - Number(a.getInfo?.().usbVendorId === preferVendor));
+      }
       for (const port of candidates) {
         if (aborted) return null;
         const link = await probeBootloaderLink(port);
         if (link) return { port, link };
       }
-      if (!asked && Date.now() - t0 > 1800) {
-        asked = true;
+      if (grants < 8 && Date.now() >= nextGrantAt) {
+        grants += 1;
+        nextGrantAt = Date.now() + 4000;
         await grantSerialAccess();
         continue;
       }
@@ -665,8 +838,7 @@ export function createFlashView(root) {
     if (!ctx.connected || !ctx.conn) { toast('请先连接飞控，再下发重启到 bootloader', 'warn'); return; }
     const yes = await confirmDialog({
       title: '重启飞控进入 Bootloader？',
-      body: '将向飞控发送 MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN（param1=3）。飞控会重启，USB 串口可能重新枚举；'
-        + '等待约 3 秒后点击「连接 Bootloader 串口」。此操作不写 Flash。',
+      body: '飞控将重启，不写 Flash。约 3 秒后点「连接 Bootloader 串口」。',
       okText: '重启到 Bootloader', danger: true,
     });
     if (!yes) return;
@@ -674,7 +846,7 @@ export function createFlashView(root) {
       log('warn', '发送重启到 bootloader 命令…');
       await ctx.conn.reboot({ bootloader: true });
       log('ok', '命令已发送。等待飞控重启…');
-      toast('已发送重启命令，等待 3 秒后连接 Bootloader 串口', 'ok', 5200);
+      toast('已发送，3 秒后连接 Bootloader 串口', 'ok', 5200);
     } catch (err) {
       log('err', `重启命令失败：${err.message || err}`);
       toast(`重启命令失败：${err.message || err}`, 'err');
@@ -682,7 +854,7 @@ export function createFlashView(root) {
     }
     setTimeout(async () => {
       try { await ctx.disconnect({ quiet: true }); } catch (_) { /* noop */ }
-      log('info', '已释放 MAVLink 连接；请点击「连接 Bootloader 串口」');
+      log('info', '请点击「连接 Bootloader 串口」');
     }, 1200);
   });
 
@@ -715,6 +887,7 @@ export function createFlashView(root) {
   }
 
   function updateFwInfo() {
+    if (fwFamily === 'ap') { renderApInfo(); return; }
     const c = currentChannelInfo();
     if (!c) {
       fwInfo.textContent = fwState.loading ? '正在查询构建信息…' : '尚未查询构建信息';
@@ -729,14 +902,122 @@ export function createFlashView(root) {
     fwInfo.textContent = `最新构建 ${when} · 应用 ${fmtBytes(c.app.size)} · ${boot}`;
   }
 
+  // ---- ArduPilot 在线固件 ---------------------------------------------
+
+  function apBoardName() {
+    return String(apBoardInput.value || '').trim();
+  }
+
+  function apKey() {
+    return `${apVehicleSelect.value}/${apChannelSelect.value}/${apBoardName()}`;
+  }
+
+  function apChannelLabel() {
+    const opt = apChannelSelect.options[apChannelSelect.selectedIndex];
+    return opt ? opt.textContent.replace(/（.*?）/g, '').trim() : apChannelSelect.value;
+  }
+
+  function renderApInfo() {
+    const board = apBoardName();
+    if (!board) { fwInfo.textContent = '填写或选择板型后可查询构建'; return; }
+    if (apState.loading) { fwInfo.textContent = '正在查询 ArduPilot 固件目录…'; return; }
+    const info = apState.info;
+    if (!info || info.key !== apKey()) { fwInfo.textContent = '尚未查询该板型的构建'; return; }
+    if (!info.ok) { fwInfo.textContent = '未查到该板型（检查名称、通道或点「刷新信息」）'; return; }
+    const when = info.updated ? new Date(info.updated).toLocaleString() : '时间未知';
+    fwInfo.textContent = `${info.version || '版本未知'} · 应用 ${fmtBytes(info.size || 0)} · ${when}`;
+  }
+
+  async function loadApBoards(force = false) {
+    if (typeof window.native?.listApBoards !== 'function') {
+      setFwStatus('在线固件功能需要桌面版（Electron）环境', 'err');
+      return;
+    }
+    const vehicle = apVehicleSelect.value;
+    const channel = apChannelSelect.value;
+    const key = `${vehicle}/${channel}`;
+    if (!force && apState.boardsKey === key) return;
+    try {
+      const res = await window.native.listApBoards({ vehicle, channel });
+      if (!res?.ok) throw new Error(res?.error || '板型列表获取失败');
+      const list = Array.isArray(res.list) ? res.list : [];
+      apState.boards = list;
+      apState.boardsKey = key;
+      clear(apBoardList);
+      for (const name of list) apBoardList.append(h('option', { value: name }));
+      if (!apBoardName() && list.length) {
+        const prefer = list.find((n) => n === 'Pixhawk6X') || list.find((n) => /pixhawk6x/i.test(n));
+        if (prefer) apBoardInput.value = prefer;
+      }
+      log('info', `ArduPilot ${vehicle}/${channel}：${list.length} 个板型`);
+      if (list.length) setFwStatus(`已连接 ArduPilot 固件服务器（${vehicle}/${apChannelLabel()}）`, 'ok');
+    } catch (err) {
+      log('warn', `ArduPilot 板型列表获取失败：${err.message || err}`);
+      setFwStatus('无法获取 ArduPilot 板型列表，可手动填写板型名', 'warn');
+    }
+  }
+
+  async function loadApInfo(force = false) {
+    if (typeof window.native?.apInfo !== 'function') {
+      setFwStatus('在线固件功能需要桌面版（Electron）环境', 'err');
+      return;
+    }
+    const board = apBoardName();
+    if (!board) { renderApInfo(); return; }
+    const key = apKey();
+    if (!force && apState.info?.key === key) { renderApInfo(); return; }
+    apState.loading = true;
+    renderApInfo();
+    syncFwButtons();
+    try {
+      const res = await window.native.apInfo({
+        vehicle: apVehicleSelect.value, channel: apChannelSelect.value, board,
+      });
+      apState.info = { ...(res || {}), key };
+      renderApInfo();
+      if (res?.ok) setFwStatus(`已查到 ${board} 的构建（${apChannelLabel()}）`, 'ok');
+      else setFwStatus(res?.error || `没有查到 ${board} 的构建`, 'warn');
+    } catch (err) {
+      apState.info = { ok: false, key };
+      renderApInfo();
+      setFwStatus(`查询 ArduPilot 构建失败：${err.message || err}`, 'err');
+    } finally {
+      apState.loading = false;
+      renderApInfo();
+      syncFwButtons();
+    }
+  }
+
+  function setFwFamily(fam) {
+    fwFamily = fam;
+    famButtons.px4.classList.toggle('active', fam === 'px4');
+    famButtons.ap.classList.toggle('active', fam === 'ap');
+    officialBadge.textContent = fam === 'ap' ? 'AP' : 'PX4';
+    px4Row.classList.toggle('hidden', fam !== 'px4');
+    apRow.classList.toggle('hidden', fam !== 'ap');
+    setFwProgress(0, '');
+    if (fam === 'ap') {
+      setFwStatus('选择机型、通道与板型后下载 .apj');
+      loadApBoards().then(() => { if (apBoardName()) loadApInfo(); });
+    } else {
+      if (!fwState.loaded && !fwState.loading) loadReleases();
+      else updateFwInfo();
+    }
+    syncFwButtons();
+  }
+
   function syncFwButtons() {
     const idle = !flashing && !fwState.busy;
-    fwChannelSelect.disabled = !idle;
-    fwBootCheck.disabled = !idle;
-    fwRefreshBtn.disabled = !idle || fwState.loading;
+    const apIdle = idle && !apState.loading;
+    fwChannelSelect.disabled = !idle || fwFamily !== 'px4';
+    fwBootCheck.disabled = !idle || fwFamily !== 'px4';
+    apVehicleSelect.disabled = !apIdle || fwFamily !== 'ap';
+    apChannelSelect.disabled = !apIdle || fwFamily !== 'ap';
+    apBoardInput.disabled = !apIdle || fwFamily !== 'ap';
+    fwRefreshBtn.disabled = !idle || fwState.loading || apState.loading;
     fwFillBtn.disabled = !idle;
     fwFlashBtn.disabled = !idle;
-    fwRefreshBtn.textContent = fwState.loading ? '查询中…' : '刷新信息';
+    fwRefreshBtn.textContent = (fwState.loading || apState.loading) ? '查询中…' : '刷新信息';
   }
 
   async function loadReleases(force = false) {
@@ -753,13 +1034,15 @@ export function createFlashView(root) {
       fwState.channels = Array.isArray(res?.channels) ? res.channels : [];
       fwState.loaded = fwState.channels.some((c) => c.app?.ok || c.bootloader?.ok);
       updateFwInfo();
-      if (!res?.ok) {
-        setFwStatus(res?.error || 'PX4 构建服务器不可达', 'err');
-      } else {
-        setFwStatus('已连接 PX4 构建服务器：下载地址与 QGroundControl 相同', 'ok');
+      if (fwFamily === 'px4') {
+        if (!res?.ok) {
+          setFwStatus(res?.error || 'PX4 构建服务器不可达', 'err');
+        } else {
+          setFwStatus('已连接 PX4 构建服务器：下载地址与 QGroundControl 相同', 'ok');
+        }
       }
     } catch (err) {
-      setFwStatus(`查询构建服务器失败：${err.message || err}`, 'err');
+      if (fwFamily === 'px4') setFwStatus(`查询构建服务器失败：${err.message || err}`, 'err');
     } finally {
       fwState.loading = false;
       updateFwInfo();
@@ -802,7 +1085,7 @@ export function createFlashView(root) {
           adoptBootloaderLink(found.link, found.port);
           return 'serial';
         }
-        log('warn', '没有等到 Bootloader 串口，再尝试检测 DFU 设备');
+        log('warn', '没等到 Bootloader 串口，改查 DFU');
       } catch (err) {
         log('warn', `重启到 bootloader 失败：${err.message || err}`);
       }
@@ -811,7 +1094,73 @@ export function createFlashView(root) {
     return dfuDevice ? 'dfu' : null;
   }
 
+  async function downloadAndUseAp({ flash }) {
+    if (flashing || fwState.busy) return;
+    if (typeof window.native?.downloadApFirmware !== 'function') {
+      toast('在线固件功能需要桌面版（Electron）环境', 'err');
+      return;
+    }
+    const vehicle = apVehicleSelect.value;
+    const channel = apChannelSelect.value;
+    const board = apBoardName();
+    if (!board) { toast('请填写或选择板型（如 Pixhawk6X）', 'warn'); return; }
+
+    fwState.busy = true;
+    startBtn.disabled = true;
+    syncFwButtons();
+    setFwProgress(0, '');
+    const t0 = Date.now();
+    try {
+      setFwStatus(`正在下载 ${vehicle}/${apChannelLabel()} / ${board} …`);
+      const res = await window.native.downloadApFirmware({ vehicle, channel, board, kind: 'apj' });
+      if (!res?.ok) {
+        if (res?.notFound) throw new Error(`${vehicle}/${channel} 没有 ${board} 的 .apj，请核对板型名称`);
+        throw new Error(res?.error || '下载失败');
+      }
+      if (res.cached) {
+        log('info', `使用本地缓存：${res.name}（${fmtBytes(res.size)}）${res.offline ? '（服务器不可达）' : ''}`);
+      } else {
+        log('ok', `ArduPilot 固件下载完成：${res.name}（${fmtBytes(res.size)}）`);
+      }
+      const file = await window.native.readFile(res.path);
+      const entry = await installFirmwareEntry('px4', file);
+      const version = entry.parsed?.meta?.git_identity || '';
+      setFwProgress(100, '100%');
+      const secs = ((Date.now() - t0) / 1000).toFixed(1);
+      setFwStatus(`已就绪：${board} ${version || '.apj'} · 用时 ${secs} s`, 'ok');
+      if (!flash) {
+        toast('ArduPilot 固件已填入第 3 张卡片', 'ok', 3600);
+        return;
+      }
+      if (!blLink?.isOpen) {
+        setFwStatus('正在查找 Bootloader 串口…');
+        try { await window.native?.preferSerialVendor?.(0x1209); } catch (_) { /* noop */ }
+        const found = await waitBootloaderLink(new Set(), 8000, 0x1209);
+        try { await window.native?.preferSerialVendor?.(0); } catch (_) { /* noop */ }
+        if (found) adoptBootloaderLink(found.link, found.port);
+      }
+      if (!blLink?.isOpen) {
+        setFwStatus('固件已就绪：请连接 Bootloader 串口后再烧录', 'warn');
+        toast('请先连接 ArduPilot Bootloader 串口（.apj 不走 DFU）', 'warn', 5600);
+        log('warn', '.apj 需要串口 Bootloader，未开始烧录');
+        return;
+      }
+      fwState.busy = false;
+      syncFwButtons();
+      await startFlash();
+    } catch (err) {
+      setFwStatus(`下载 / 准备烧录失败：${err.message || err}`, 'err');
+      log('err', `ArduPilot 固件流程失败：${err.message || err}`);
+      toast(`失败：${err.message || err}`, 'err', 6000);
+    } finally {
+      fwState.busy = false;
+      startBtn.disabled = flashing;
+      syncFwButtons();
+    }
+  }
+
   async function downloadAndUse({ flash }) {
+    if (fwFamily === 'ap') { await downloadAndUseAp({ flash }); return; }
     if (flashing || fwState.busy) return;
     if (fwState.loading) { toast('构建信息还在查询，请稍候', 'warn'); return; }
     const channel = fwChannelSelect.value;
@@ -843,7 +1192,7 @@ export function createFlashView(root) {
           toast('该通道没有 Bootloader 文件，本次只更新 PX4 应用', 'warn', 5200);
         }
       } else {
-        log('info', '未勾选「同时更新 Bootloader」，只更新 PX4 应用');
+        log('info', '只更新 PX4 应用');
       }
 
       const secs = ((Date.now() - t0) / 1000).toFixed(1);
@@ -860,8 +1209,8 @@ export function createFlashView(root) {
       const target = await ensureFlashTarget();
       if (!target) {
         setFwStatus('固件已就绪：未检测到 DFU 设备或 Bootloader 串口', 'warn');
-        toast('固件已填入，但未检测到 DFU 设备或 Bootloader 串口；连接后点「开始烧录」', 'warn', 6500);
-        log('warn', '官方固件已就绪；请选择 DFU 设备或连接 Bootloader 串口后再开始烧录');
+        toast('未检测到设备，连接后点「开始烧录」', 'warn', 5200);
+        log('warn', '固件已就绪，等待设备');
         dfuCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
@@ -871,8 +1220,8 @@ export function createFlashView(root) {
       await startFlash();
     } catch (err) {
       setFwStatus(`下载 / 准备烧录失败：${err.message || err}`, 'err');
-      log('err', `官方固件流程失败：${err.message || err}`);
-      toast(`官方固件流程失败：${err.message || err}`, 'err', 6000);
+      log('err', `固件流程失败：${err.message || err}`);
+      toast(`失败：${err.message || err}`, 'err', 6000);
     } finally {
       fwState.busy = false;
       startBtn.disabled = flashing;
@@ -881,18 +1230,43 @@ export function createFlashView(root) {
   }
 
   fwChannelSelect.addEventListener('change', () => { updateFwInfo(); syncFwButtons(); });
-  fwRefreshBtn.addEventListener('click', () => loadReleases(true));
+  apVehicleSelect.addEventListener('change', () => {
+    apState.info = null;
+    loadApBoards(true).then(() => loadApInfo(true));
+  });
+  apChannelSelect.addEventListener('change', () => {
+    apState.info = null;
+    loadApBoards(true).then(() => loadApInfo(true));
+  });
+  apBoardInput.addEventListener('change', () => loadApInfo(true));
+  famButtons.px4.addEventListener('click', () => setFwFamily('px4'));
+  famButtons.ap.addEventListener('click', () => setFwFamily('ap'));
+  fwRefreshBtn.addEventListener('click', () => {
+    if (fwFamily === 'ap') loadApBoards(true).then(() => loadApInfo(true));
+    else loadReleases(true);
+  });
   fwFillBtn.addEventListener('click', () => downloadAndUse({ flash: false }));
   fwFlashBtn.addEventListener('click', () => downloadAndUse({ flash: true }));
 
   if (typeof window.native?.onFirmwareProgress === 'function') {
     window.native.onFirmwareProgress((info) => {
-      if (!fwState.busy || !info) return;
+      if (!fwState.busy || fwFamily !== 'px4' || !info) return;
       const label = info.kind === 'bootloader' ? 'Bootloader' : '应用固件';
       const size = info.total > 0
         ? `${fmtBytes(info.received)} / ${fmtBytes(info.total)}`
         : fmtBytes(info.received);
       setFwStatus(`正在下载${label} ${size}…`);
+      setFwProgress(info.pct || 0, info.pct ? `${info.pct}%` : '');
+    });
+  }
+
+  if (typeof window.native?.onApFirmwareProgress === 'function') {
+    window.native.onApFirmwareProgress((info) => {
+      if (!fwState.busy || fwFamily !== 'ap' || !info) return;
+      const size = info.total > 0
+        ? `${fmtBytes(info.received)} / ${fmtBytes(info.total)}`
+        : fmtBytes(info.received);
+      setFwStatus(`正在下载 ArduPilot 固件 ${size}…`);
       setFwProgress(info.pct || 0, info.pct ? `${info.pct}%` : '');
     });
   }
@@ -913,7 +1287,17 @@ export function createFlashView(root) {
   modeButtons.manual.addEventListener('click', () => setMode('manual'));
   channelSelect.addEventListener('change', () => { manualChannel = channelSelect.value; updatePlan(); });
 
+  function appFormat() {
+    return px4File?.parsed?.format || '';
+  }
+
+  function appFamily() {
+    if (appFormat() === 'apj') return { id: 'ap', name: 'ArduPilot' };
+    return { id: 'px4', name: 'PX4' };
+  }
+
   function currentChannel() {
+    if (appFormat() === 'apj') return 'serial';   // .apj 只能走串口 Bootloader
     if (mode === 'manual') return manualChannel;
     if (dfuDevice) return 'dfu';
     if (blLink?.isOpen) return 'serial';
@@ -922,14 +1306,15 @@ export function createFlashView(root) {
 
   function updatePlan() {
     const ch = currentChannel();
-    const autoIdle = mode === 'auto' && !dfuDevice && !blLink?.isOpen;
+    const autoIdle = mode === 'auto' && !dfuDevice && !blLink?.isOpen && appFormat() !== 'apj';
     const chName = autoIdle ? '自动（优先 DFU，否则串口 Bootloader）'
       : `${ch === 'dfu' ? 'USB DFU' : '串口 Bootloader'}${mode === 'auto' ? '（自动）' : '（手动）'}`;
     const parts = [`通道：${chName}`];
     if (ch === 'dfu') parts.push(dfuDevice ? `设备 ${dfuInfo?.name || 'DFU'}` : '未选择 DFU 设备');
     else parts.push(blLink?.isOpen ? `串口 ${blPortLabel}` : 'Bootloader 串口未连接');
     parts.push(bootFile ? `Bootloader ${bootFile.name}` : 'Bootloader 未选');
-    parts.push(px4File ? `PX4 ${px4File.name}` : 'PX4 未选');
+    const fam = appFamily();
+    parts.push(px4File ? `${fam.name} ${px4File.name}` : '应用固件未选');
     planLine.textContent = parts.join(' · ');
   }
 
@@ -974,8 +1359,9 @@ export function createFlashView(root) {
 
   function serialImage() {
     if (!px4File) return null;
-    if (px4File.parsed.format === 'px4') return px4File.parsed.image;
-    if (px4File.parsed.format === 'bin') return px4File.parsed.segments[0]?.data || null;
+    const fmt = px4File.parsed.format;
+    if (fmt === 'px4' || fmt === 'apj') return px4File.parsed.image;
+    if (fmt === 'bin') return px4File.parsed.segments[0]?.data || null;
     return null;
   }
 
@@ -1017,38 +1403,59 @@ export function createFlashView(root) {
 
   /**
    * CLI 在 USB DFU 下不能 -rst（那是 ST-LINK 才有的复位），写完镜像设备仍停在
-   * dfuIDLE。这里用 WebUSB 发 DFU_DETACH 让芯片复位并运行新 bootloader。
+   * dfuIDLE / dfuUPLOAD_IDLE。用 WebUSB 发 DFU_DETACH 让 ROM 复位并运行新 bootloader。
+   *
+   * 不要用 CubeProgrammer 的 `-detach`：CLI 帮助里它列在「Available commands for
+   * STM32 MPU」下，是 MPU 专用。发给这颗 H7 的 ROM DFU 后芯片不会复位，反而会让
+   * 后续类请求全部变成 transfer error（11-06 13:30 那次就死在这里）。
    */
-  async function detachDfuToRun() {
+  async function detachDfuToRun(preferSerial = '') {
+    const wantSn = String(preferSerial || '').trim();
     const deadline = Date.now() + 12000;
     let lastErr = '';
+    let asked = false;
     while (Date.now() < deadline) {
       let devices = [];
       try { devices = await getGrantedDfuDevices(); } catch (_) { devices = []; }
-      // 同一颗芯片在重枚举后可能留下失效的旧句柄：每轮把所有候选都试一遍。
-      const ordered = [
-        ...devices.filter((d) => d.vendorId === 0x0483 && d.productId === 0xdf11),
-        ...devices.filter((d) => !(d.vendorId === 0x0483 && d.productId === 0xdf11) && isTrustedDfuVendor(d)),
-        ...devices.filter((d) => !isTrustedDfuVendor(d)),
-      ];
-      for (const dev of ordered) {
+      // 只给 ST ROM DFU（0483:DF11）发 DETACH：摄像头等设备的 DFU 接口不能误伤，
+      // PX4 bootloader 的 26ac/3185 也不在这条产线流程里。
+      const romDfu = devices.filter((d) => d.vendorId === 0x0483 && d.productId === 0xdf11);
+      // 应用重启换源后 WebUSB 授权会丢；拿不到设备时补一次带用户手势的请求，
+      // 否则 DETACH 永远发不出去。
+      if (!romDfu.length && !asked && typeof window.native?.requestUsbDevice === 'function') {
+        asked = true;
+        try {
+          const r = await window.native.requestUsbDevice();
+          log(r?.ok ? 'info' : 'warn', `请求 DFU 访问权限：${r?.result || (r?.ok ? 'ok' : '失败')}`);
+        } catch (err) { lastErr = String(err.message || err); }
+      }
+      for (const dev of romDfu) {
+        const devSn = String(dev.serialNumber || '').trim();
+        if (wantSn && devSn && devSn !== wantSn) {
+          lastErr = `跳过 sn=${devSn}（不是刚写入的那块）`;
+          continue;
+        }
         const session = new DfuSession(dev, (level, msg) => log(level, msg));
         try {
-          let st = await session.open();
-          // CLI 的 -v 是 UPLOAD 回读，结束时设备停在 dfuUPLOAD_IDLE；先 ABORT 回
-          // dfuIDLE，DETACH 才会被 ROM 接受。在非 IDLE 状态下硬发 DETACH 会让
-          // 这颗 ROM 卡死（USB 不响应，只能拔插），所以状态不对就宁可不动。
-          if (st.state !== 0 && st.state !== 2) {
-            try { await session.abort(); st = await session.getStatus(); } catch (_) { /* 见下 */ }
-          }
-          if (st.state !== 0 && st.state !== 2) {
-            lastErr = `设备状态 ${st.state}，不发 DETACH（避免卡死）`;
+          const st = await session.open();
+          // 09:50 唯一跑通的那次就是「open → 直接 DETACH → 马上 close」：
+          // CLI -v 结束时设备停在 dfuUPLOAD_IDLE，DETACH 就是从这个状态发出去的。
+          // 13:43 那次多了两步（ABORT 回 dfuIDLE 后再 DETACH、DETACH 后 1.5 s 还
+          // 保持句柄并复查设备），结果 ROM 不复位、之后所有类请求 transfer error。
+          // 所以这里既不要 ABORT 也不要 DETACH 后再碰设备。
+          if (st.state === 10) {
+            lastErr = '设备处于 dfuERROR，不发 DETACH';
             try { await session.close(); } catch (_) { /* noop */ }
             continue;
           }
-          await session.detach();
-          await session.close();
-          log('ok', '已发送 DFU_DETACH，bootloader 开始运行');
+          const sent = await session.detach();
+          // 发完立刻释放句柄，而且之后几分钟内不要再碰这个 USB 设备：
+          // 11-06 09:50 唯一一次跑通就是「DETACH → 马上 close」；13:43 那次在
+          // DETACH 后还保持句柄 1.5 s 并又查了一次设备，ROM 直接卡死（GETSTATUS
+          // 全是 transfer error，只能断电）。这里严格照 09:50 的顺序来。
+          try { await session.close(); } catch (_) { /* noop */ }
+          if (!sent) { lastErr = 'DFU_DETACH 控制传输失败'; continue; }
+          log('info', 'DETACH 已发送，等待 bootloader 串口');
           return true;
         } catch (err) {
           lastErr = String(err.message || err);
@@ -1057,7 +1464,7 @@ export function createFlashView(root) {
       }
       await sleep(500);
     }
-    log('warn', `DFU_DETACH 未成功${lastErr ? `：${lastErr}` : ''}；继续等待 bootloader 串口`);
+    log('warn', `DETACH 未成功${lastErr ? `：${lastErr}` : ''}，继续等串口`);
     return false;
   }
 
@@ -1076,9 +1483,7 @@ export function createFlashView(root) {
 
     const expectedBoardId = px4File?.parsed?.format === 'px4'
       ? (px4File.parsed.meta?.board_id ?? null) : null;
-    log('warn', '===== 产线流程：CubeProgrammer 写 bootloader（全片擦除）→ 串口上传应用 =====');
-    log('info', `bootloader ${fmtBytes(bin.length)} 写入 ${hex(bootAddress)}；`
-      + `应用 ${fmtBytes(image.length)} 随后走串口，board_id=${expectedBoardId ?? '不校验'}`);
+    log('warn', `开始：bootloader ${fmtBytes(bin.length)} / 应用 ${fmtBytes(image.length)}`);
 
     // CLI 会让 DFU 设备消失再以 bootloader 串口出现：先记下现有端口，
     // 等新端口（或重新应答 GET_SYNC 的旧端口）。
@@ -1086,12 +1491,31 @@ export function createFlashView(root) {
 
     let lastLine = '';
     let phase = '擦除';
-    const off = window.native.onCubeCliProgress((line) => {
-      if (line === lastLine) return;   // 进度条原地刷新，重复行不再刷屏
+    const off = window.native.onCubeCliProgress((ev) => {
+      // 主进程会发两类事件：{pct, phase}（百分比，CLI 的进度条不按行刷新）
+      // 和 {line}（普通日志行）。
+      if (ev && typeof ev === 'object') {
+        if (ev.pct !== undefined && ev.pct !== null) {
+          phase = ev.phase || phase;
+          const pct = Math.max(0, Math.min(99, Number(ev.pct)));
+          setProgress(pct, 100, `CubeProgrammer · ${phase} bootloader ${Number(ev.pct)}%`);
+          stageNode.textContent = `CubeProgrammer · ${phase} bootloader`;
+          return;
+        }
+        if (typeof ev.line !== 'string') return;
+        ev = ev.line;
+      }
+      const line = String(ev ?? '');
+      if (!line || line === lastLine) return;   // 重复行不再刷屏
       lastLine = line;
-      log('info', `[Cube] ${line}`);
+      // 只保留结果/错误行；设备信息表和进度条对操作员没意义（百分比已单独显示）
+      if (!/Available NVM size/i.test(line)
+        && /(error|fail|not found|verified|complete|timeout|RUNNING Program|Start operation achieved)/i.test(line)) {
+        log('info', `[Cube] ${line}`);
+      }
       if (/download|writing/i.test(line)) phase = '写入';
       else if (/eras/i.test(line)) phase = '擦除';
+      else if (/verify|read progress/i.test(line)) phase = '校验';
       const m = /(\d{1,3})\s*%/.exec(line);
       if (m) {
         const pct = Math.min(99, Number(m[1]));
@@ -1099,41 +1523,110 @@ export function createFlashView(root) {
       }
     });
     setProgress(0, 100, 'CubeProgrammer · 全片擦除 + 写 bootloader（请勿断电）');
-    stageNode.textContent = 'CubeProgrammer · 写 bootloader';
+    stageNode.textContent = 'CubeProgrammer · 擦除 bootloader';
 
+    // 不能先用 WebUSB 打开设备再交给 CLI：句柄释放要时间，CLI 会报
+    // “Target device not found”。设备刚重枚举时也给它多一次机会。
+    // sn= 锁定我们界面上选中的那一块：现场可能同时挂着两块 0483:DF11，
+    // 不指定时 CLI 会自己挑，容易出现「写的 A、DETACH 发的 B」。
+    const targetSn = String(dfuInfo?.serial || '').trim();
+
+    // 只读预检：被硬中断过的 H7 ROM DFU 会停在「能枚举、类请求停摆」的降级态，
+    // 这时候擦除必卡且会把芯片擦空，只能断电重上电，所以先拦下来。
+    let probeDevices = [];
+    try {
+      const probe = await window.native.probeDfuDevices();
+      if (probe?.ok && Array.isArray(probe.devices)) probeDevices = probe.devices;
+    } catch (_) { /* 预检失败就按原流程走 */ }
+    if (probeDevices.length > 1) {
+      log('warn', `检测到 ${probeDevices.length} 个 DFU 设备，只写 sn=${targetSn || '自动'}`);
+    }
+    if (probeDevices.length) {
+      const target = targetSn
+        ? probeDevices.find((d) => String(d.serial || '').trim() === targetSn)
+        : (probeDevices.length === 1 ? probeDevices[0] : null);
+      const isRomDfu = Boolean(dfuDevice && dfuDevice.vendorId === 0x0483 && dfuDevice.productId === 0xdf11);
+      if (target && (target.degraded || (isRomDfu && target.idUnknown))) {
+        const msg = '设备处于降级状态（上次写入被中断），请断电后按住 BOOT 重新上电';
+        log('err', msg);
+        try { off(); } catch (_) { /* noop */ }
+        throw new Error(msg);
+      }
+    }
+    const flashOnce = (sn) => window.native.flashBootloaderCli({
+      data: bin, address: bootAddress, serial: sn,
+    });
     let res;
     try {
-      res = await window.native.flashBootloaderCli({ data: bin, address: bootAddress });
+      res = await flashOnce(targetSn);
+      if (!res?.ok && /Target device not found/i.test(String(res?.output || ''))) {
+        log('warn', '没找到设备，重试一次');
+        await sleep(1500);
+        res = await flashOnce(targetSn);
+      }
+      if (!res?.ok && targetSn && /(sn|serial|parameter|argument|invalid|unknown)/i.test(String(res?.output || ''))) {
+        log('warn', 'CLI 不接受 sn=，改为不指定序列号重试');
+        res = await flashOnce('');
+      }
     } finally {
       try { off(); } catch (_) { /* noop */ }
     }
     if (aborted) throw new Error('已中止（bootloader 已写入，应用未写入）');
     if (!res?.ok) {
-      log('warn', 'CLI 失败提示：确认板子处于 ROM DFU（设备管理器里应为 STM32 Bootloader / DFU in FS Mode，'
-        + 'VID 0483:PID DF11），必要时按住 BOOT 重新上电再试。');
-      throw new Error(`STM32CubeProgrammer 写 bootloader 失败（code=${res?.code ?? '?'}）：`
-        + (res?.error || '详见上方 [Cube] 日志'));
+      if (/Target device not found/i.test(String(res?.output || ''))) {
+        log('err', '找不到 DFU 设备，请按住 BOOT 重新上电');
+      } else if (Number(res?.code) === -2) {
+        log('err', 'CubeProgrammer 卡死，请拔插 USB 后重试');
+      }
+      throw new Error(`写 bootloader 失败（code=${res?.code ?? '?'}）`);
     }
-    log('ok', `bootloader 写入完成（${fmtBytes(bin.length)}），镜像已通过 CLI 校验`);
+    log('ok', `bootloader 已写入（${fmtBytes(bin.length)}）`);
+    setProgress(100, 100, 'bootloader 写入完成');
 
-    stageNode.textContent = '复位运行 bootloader';
-    await detachDfuToRun();
+    stageNode.textContent = '启动 bootloader';
+    // CLI 的 -g 就是 GUI 的「烧录后运行」；只有它没报告运行时才用 DETACH 兜底。
+    let detached = false;
+    if (res?.ran) {
+      log('ok', 'bootloader 启动中…');
+    } else {
+      await sleep(1500);
+      let stillDfu = false;
+      try {
+        stillDfu = (await getGrantedDfuDevices()).some((d) => d.vendorId === 0x0483 && d.productId === 0xdf11);
+      } catch (_) { /* noop */ }
+      if (stillDfu) {
+        log('warn', 'DFU 仍在线，发送 DETACH 复位');
+        detached = await detachDfuToRun(targetSn);
+        // DETACH 发出去就绝不能再补发：这颗 H7 的 ROM 只要再来一次类请求就会卡死。
+        if (!detached) {
+          log('warn', 'DETACH 未发出，重试一次');
+          await sleep(1000);
+          detached = await detachDfuToRun(targetSn);
+        }
+      }
+    }
 
-    setProgress(0, image.length, '等待 bootloader 串口（约 3–10 s）…');
+    setProgress(0, image.length, '等待 bootloader 串口…');
     stageNode.textContent = '等待 bootloader 串口';
-    const found = await waitBootloaderLink(beforeKeys, 30000);
+    // 现场可能同时挂着别的飞控串口（ArduPilot 0x1209 也算 PX4 系）：等 bootloader 时
+    // 按这块板的厂商号 0x3162 直选，避免弹选择框把自动流程卡住。
+    try { await window.native?.preferSerialVendor?.(0x3162); } catch (_) { /* noop */ }
+    const found = await waitBootloaderLink(beforeKeys, 45000);
+    try { await window.native?.preferSerialVendor?.(0); } catch (_) { /* noop */ }
     if (!found) {
-      throw new Error('bootloader 已写入，但 30 s 内没等到它的串口应答。'
-        + '如果设备管理器里仍显示 STM32 Bootloader，说明板子还停在 DFU（BOOT 键被按住 / 跳线未拔）：'
-        + '松开后复位或重新上电，再点「开始烧录」重走一遍');
+      let stillDfu = false;
+      try {
+        stillDfu = (await getGrantedDfuDevices()).some((d) => d.vendorId === 0x0483 && d.productId === 0xdf11);
+      } catch (_) { /* noop */ }
+      throw new Error('45 s 内没等到 bootloader 串口：'
+        + (stillDfu ? '板子仍在 DFU，请松开 BOOT 后拔插 USB' : '请拔插一次 USB 后重试'));
     }
     adoptBootloaderLink(found.link, found.port);
     stageNode.textContent = '串口 · 擦除并写入 PX4 应用';
 
     // bootloader 的写指针初值是 fw_size，PROG_MULTI 之前必须先 CHIP_ERASE（否则一律回 INVALID），
     // QGC 的 px_uploader 也是每次都擦。这里擦的是应用区，不会碰刚写好的 bootloader。
-    log('info', '按 QGC 流程：先 CHIP_ERASE 清应用区，再 PROG_MULTI 写应用（252 B/包）');
-    setProgress(0, image.length, `串口 · 擦除应用区（约 15 s）…`);
+    setProgress(0, image.length, '擦除应用区…');
     const r = await flashPx4(found.link, image, {
       expectedBoardId,
       verify: opts.verify,
@@ -1146,8 +1639,7 @@ export function createFlashView(root) {
     });
     setProgress(image.length, image.length, '烧录完成：Bootloader + PX4 应用');
     setProgressState('done');
-    log('ok', `产线流程完成：board_id=${r.device.boardId}，应用 ${r.bytes} 字节，`
-      + `总耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
+    log('ok', `烧录完成：应用 ${r.bytes} B，耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
     toast('Bootloader + PX4 应用烧录完成', 'ok', 4500);
     ctx.status('烧录完成，等待飞控重启', 'ok');
     if (opts.runAfter) {
@@ -1164,27 +1656,27 @@ export function createFlashView(root) {
     if (flashing) return;
     if (fwState.busy) { toast('官方固件还在下载，请稍候再开始烧录', 'warn'); return; }
     const ch = currentChannel();
+    const fam = appFamily();
 
-    if (!bootFile && !px4File) { toast('请先选择 Bootloader 或 PX4 固件', 'warn'); return; }
+    if (!bootFile && !px4File) { toast('请先选择 Bootloader 或应用固件', 'warn'); return; }
     if (ch === 'dfu' && !dfuDevice) {
-      toast('未选择 USB DFU 设备；请点「选择 DFU 设备」，或切到串口 Bootloader', 'warn', 4500);
+      toast('请先选择 DFU 设备', 'warn');
       return;
     }
     if (ch === 'serial') {
-      if (!px4File) { toast('串口 Bootloader 只能写 PX4 应用，请选择 PX4 固件', 'warn'); return; }
+      if (!px4File) { toast('串口 Bootloader 只能写应用固件，请先选择', 'warn'); return; }
       if (!serialImage()) {
-        toast('串口 Bootloader 只接受 .px4 包或裸 .bin；HEX/DFU 请走 DFU 路径', 'err', 5200);
+        toast('串口只接受 .px4 / .apj / .bin 文件', 'err');
         return;
       }
       if (!blLink?.isOpen) { toast('请先连接 Bootloader 串口', 'warn'); return; }
       if (bootFile) {
-        log('warn', '串口路径只能写应用区：已选 bootloader 文件会被忽略（需要更新 bootloader 请走 USB DFU）');
+        log('warn', '串口路径只写应用，忽略 bootloader 文件');
       }
     }
 
     if (ch === 'dfu' && dfuInfo && !dfuInfo.trusted) {
-      log('warn', `DFU 设备 ${dfuInfo.name || '未命名'}（${dfuInfo.vidPid}）厂商未知；`
-        + '这是你手动选择的设备，按当前选择写入');
+      log('warn', '厂商未知，按当前选择写入');
     }
 
     let segs = [];
@@ -1192,7 +1684,7 @@ export function createFlashView(root) {
     if (ch === 'dfu') {
       // 同时写 bootloader + 应用，且本机装了 STM32CubeProgrammer：
       // 走产线流程（CLI 全片擦除写 bootloader → 复位 → 串口按 QGC 协议写应用）。
-      useCubeFlow = Boolean(bootFile && px4File && serialImage() && bootBinary()
+      useCubeFlow = Boolean(bootFile && px4File && appFormat() !== 'apj' && serialImage() && bootBinary()
         && await cubeCliAvailable());
       if (!useCubeFlow) {
         segs = buildDfuSegments();
@@ -1200,13 +1692,13 @@ export function createFlashView(root) {
         const overlap = findOverlap(segs);
         if (overlap) {
           toast(`写入段地址重叠：${hex(overlap.prev.address)}+${overlap.prev.data.length} 与 ${hex(overlap.next.address)}；`
-            + '请只选 bootloader 或 PX4 其中一个', 'err', 5200);
+            + '请只选 bootloader 或应用其中一个', 'err', 5200);
           return;
         }
         const badApp = px4File && !px4File.parsed.image
           ? segs.find((s) => s.source === 'px4' && s.address < appAddress) : null;
         if (badApp) {
-          toast(`PX4 卡片的 HEX 数据从 ${hex(badApp.address)} 开始，落在应用区 ${hex(appAddress)} 之前；`
+          toast(`应用卡片的 HEX 数据从 ${hex(badApp.address)} 开始，落在应用区 ${hex(appAddress)} 之前；`
             + '请确认选的是链接到应用地址的固件（否则会覆盖 bootloader）', 'err', 6500);
           return;
         }
@@ -1214,15 +1706,8 @@ export function createFlashView(root) {
     }
 
     // 不再弹确认框：点击「开始烧录」或自动模式检测到 DFU 后立即写入。
-    // 写入前把实际动作打进日志，出问题时可以从日志回溯。
-    log('warn', `===== 开始烧录（${auto ? '自动' : '手动'}，${ch === 'dfu'
-      ? `USB DFU ${dfuInfo?.vidPid || ''}`
-      : '串口 Bootloader'}）=====`);
-    log('info', `设备：${ch === 'dfu'
-      ? `${dfuInfo?.name || 'DFU'}（${dfuInfo?.vidPid || ''}）`
-      : (blPortLabel || '串口')}`
-      + ` · Bootloader ${bootFile ? bootFile.name : '不写'}`
-      + ` · PX4 ${px4File ? px4File.name : '不写'}`);
+    log('warn', `===== 开始烧录（${auto ? '自动' : '手动'} · ${ch === 'dfu' ? 'USB DFU' : '串口 Bootloader'}）=====`);
+    log('info', `Bootloader ${bootFile ? bootFile.name : '—'} / ${fam.name} ${px4File ? px4File.name : '—'}`);
 
     aborted = false;
     autoFlashArmed = false;
@@ -1234,7 +1719,6 @@ export function createFlashView(root) {
       : segs.reduce((n, s) => n + s.data.length, 0);
     const appBytes = ch === 'serial' ? (serialImage()?.length || 0) : 0;
     setProgress(0, ch === 'dfu' ? dfuBytes : appBytes, '准备写入…');
-    log('warn', `===== 开始烧录（${ch === 'dfu' ? 'USB DFU' : '串口 Bootloader'}）=====`);
     const started = Date.now();
 
     try {
@@ -1245,8 +1729,8 @@ export function createFlashView(root) {
         // 不再"先跳转、再用串口写应用"：只要旧应用还留在 Flash 里，bootloader
         // 就会直接启动它，串口阶段永远等不到 bootloader，板子还会停在半更新状态。
         const label = bootFile && px4File
-          ? 'USB DFU · 写入 Bootloader + PX4 应用'
-          : (bootFile ? 'USB DFU · 写入 Bootloader' : 'USB DFU · 写入 PX4 应用');
+          ? 'USB DFU · 写入 Bootloader + 应用'
+          : (bootFile ? 'USB DFU · 写入 Bootloader' : 'USB DFU · 写入应用');
         setProgress(0, dfuBytes, `${label}（${fmtBytes(dfuBytes)}）`);
         await flashDfu(dfuDevice, segs.map((s) => ({ address: s.address, data: s.data })), {
           startAddress: bootAddress,
@@ -1269,46 +1753,45 @@ export function createFlashView(root) {
         if (opts.runAfter) setTimeout(() => detectDfu(), 1800);
       } else {
         const image = serialImage();
-        if (!image) throw new Error('当前 PX4 文件不能走串口 bootloader（只支持 .px4 / .bin）');
-        const expectedBoardId = px4File?.parsed?.format === 'px4'
+        if (!image) throw new Error('当前文件不能走串口 bootloader（只支持 .px4 / .apj / .bin）');
+        const fmt = px4File?.parsed?.format;
+        const expectedBoardId = (fmt === 'px4' || fmt === 'apj')
           ? (px4File.parsed.meta?.board_id ?? null) : null;
-        log('info', `写入镜像 ${fmtBytes(image.length)}，board_id=${expectedBoardId ?? '不校验'}`);
-        setProgress(0, image.length, `串口 · 写入 PX4 应用（0 B / ${fmtBytes(image.length)}）`);
+        setProgress(0, image.length, `串口 · 写入${fam.name}应用（${fmtBytes(image.length)}）`);
         const res = await flashPx4(blLink, image, {
           expectedBoardId,
+          family: fam.id,
           verify: opts.verify,
           runAfter: opts.runAfter,
           onProgress: (w) => setProgress(w, image.length,
-            `串口 · 写入 PX4 应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
+            `串口 · 写入${fam.name}应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
           log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
           aborted: () => aborted,
         });
-        setProgress(image.length, image.length, '烧录完成：PX4 应用');
+        setProgress(image.length, image.length, `烧录完成：${fam.name}应用`);
         setProgressState('done');
-        log('ok', `串口烧录完成：board_id=${res.device.boardId}，${res.bytes} 字节，`
-          + `${((Date.now() - started) / 1000).toFixed(1)} s`);
-        toast('PX4 固件烧录完成', 'ok', 4500);
-        ctx.status('PX4 烧录完成，等待飞控重启', 'ok');
+        log('ok', `完成：应用 ${res.bytes} B，耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
+        toast(`${fam.name} 固件烧录完成`, 'ok', 4500);
+        ctx.status(`${fam.name} 烧录完成`, 'ok');
         if (opts.runAfter) {
           await sleep(800);
           await closeBootloaderSerial();
         }
       }
       log('ok', '===== 烧录流程结束 =====');
-      log('info', '提示：重新连接飞控后，用「基础测试 / 启动日志」确认新固件正常启动。');
     } catch (err) {
       // 失败/中止时保留中断处的百分比：进度条停在哪里，操作员就知道写到了哪里。
       setProgressState('failed');
       if (aborted) {
         stageNode.textContent = '已中止（Flash 可能半写）';
-        log('warn', '烧录已被操作员中止。Flash 可能处于半写状态，请重新完整烧录。');
-        toast('已中止烧录；请重新完整烧录', 'warn', 5200);
+        log('warn', '已中止，请重新完整烧录');
+        toast('已中止烧录，请重新完整烧录', 'warn', 5200);
         ctx.status('烧录中止（可能半写）', 'err');
       } else {
         stageNode.textContent = '烧录失败';
         log('err', `烧录失败：${err.message || err}`);
         if (ch === 'dfu' && /DFU|errVENDOR|transfer error/i.test(String(err.message || err))) {
-          log('warn', 'DFU 设备可能已进入错误/无响应状态：拔掉 USB，重新按住 BOOT 上电进入 DFU 后再试。');
+          log('warn', 'DFU 无响应，请按住 BOOT 重新上电后再试');
         }
         toast(`烧录失败：${err.message || err}`, 'err', 6000);
         ctx.status(`烧录失败：${err.message || err}`, 'err');
@@ -1318,7 +1801,9 @@ export function createFlashView(root) {
       // 烧完先冷却：若板子又回到 DFU（比如 BOOT 键没松），不要在下一轮轮询里
       // 立刻再写一遍；重新插拔才会再次自动烧录。
       autoFlashArmed = false;
-      autoFlashCooldownUntil = Date.now() + 8000;
+      // 60 s：写完（含应用上传）后板子若因 BOOT 键未松、或应用起不来又回 DFU，
+      // 给操作员留出观察窗口，不会马上再来一遍；重新插拔可立即解除。
+      autoFlashCooldownUntil = Date.now() + 60000;
     }
   }
 
@@ -1350,15 +1835,13 @@ export function createFlashView(root) {
   ));
 
   updateFwInfo();
+  syncFwButtons();
   renderDfu();
   renderBlStatus();
   setMode('auto');
-  log('info', '烧录页就绪。写 Flash 前请先核对文件、通道与地址；点击「开始烧录」会直接写入，不再弹确认。');
-  log('info', 'DFU 路径需要 Windows 已绑定 WinUSB 驱动；串口路径需要飞控处于 bootloader。');
-  log('info', '「官方固件」从 PX4 构建服务器（与 QGC 同源）拉取 px4_fmu-v6x 固件，下载后直接填入卡片。');
+  log('info', '就绪。点「开始烧录」直接写入。');
   cubeCliAvailable().then((ok) => {
-    if (ok) log('ok', '检测到 STM32CubeProgrammer：同时选中 bootloader + PX4 时，'
-      + 'bootloader 用它全片擦除写入，复位后应用走 QGC 同款串口上传（比整包 DFU 快）。');
+    if (ok) log('ok', 'CubeProgrammer 可用');
   });
 
   return {

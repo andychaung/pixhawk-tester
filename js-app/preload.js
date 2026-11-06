@@ -18,10 +18,22 @@ contextBridge.exposeInMainWorld('native', {
     return () => ipcRenderer.removeListener('fw:progress', fn);
   },
 
+  listApBoards: (payload) => ipcRenderer.invoke('ap:boards', payload),
+  apInfo: (payload) => ipcRenderer.invoke('ap:info', payload),
+  downloadApFirmware: (payload) => ipcRenderer.invoke('ap:download', payload),
+  onApFirmwareProgress: (cb) => {
+    const fn = (_e, info) => cb(info);
+    ipcRenderer.on('ap:progress', fn);
+    return () => ipcRenderer.removeListener('ap:progress', fn);
+  },
+
   chooseSerial: (portId) => ipcRenderer.invoke('serial:choose', portId),
   requestSerialPort: () => ipcRenderer.invoke('serial:request'),
+  preferSerialVendor: (vid) => ipcRenderer.invoke('serial:prefer-vendor', vid),
+  requestUsbDevice: () => ipcRenderer.invoke('usb:request'),
   chooseUsb: (deviceId) => ipcRenderer.invoke('usb:choose', deviceId),
   cubeCliInfo: () => ipcRenderer.invoke('cube:info'),
+  probeDfuDevices: () => ipcRenderer.invoke('cube:probe-dfu'),
   flashBootloaderCli: (payload) => ipcRenderer.invoke('cube:flash-bootloader', payload),
   onCubeCliProgress: (cb) => {
     const fn = (_e, line) => cb(line);
