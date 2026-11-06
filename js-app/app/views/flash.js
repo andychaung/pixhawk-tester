@@ -7,6 +7,7 @@ import {
   hasDfuInterface, DfuSession,
 } from '../core/dfu.js';
 import { flashPx4, Px4Bootloader } from '../core/px4boot.js';
+import { AP_BOARD_MAP } from '../core/ap-boardmap.js';
 import { SerialLink } from '../core/link.js';
 import { h, clear, fmtBytes, hex, parseHexAddress } from '../ui/dom.js';
 import { toast, confirmDialog } from '../ui/overlay.js';
@@ -32,6 +33,12 @@ export function createFlashView(root) {
   let appAddress = 0x08020000;
   let blLink = null;                 // SerialLink（bootloader 裸流）
   let blPortLabel = '';
+  // 插入 Bootloader 后的只读识别：GET_SYNC + GET_DEVICE，不擦不写。
+  let autoIdentify = true;
+  let idTimer = null;
+  const idState = {
+    probed: new Map(), baseline: new Set(), baselineReady: false, key: '', info: null, busy: false,
+  };
   let flashing = false;
   let aborted = false;
   let active = false;
@@ -153,6 +160,11 @@ export function createFlashView(root) {
   const rebootBlBtn = h('button', { class: 'btn sm', text: '重启进入 Bootloader' });
   const openBlBtn = h('button', { class: 'btn sm', text: '连接 Bootloader 串口' });
   const closeBlBtn = h('button', { class: 'btn sm ghost', text: '断开' });
+  const autoIdCheck = h('input', { type: 'checkbox', checked: true });
+  const autoIdLabel = h('label', {
+    class: 'check',
+    title: '插入 Bootloader 设备时自动读取板型（只读，不擦不写）',
+  }, autoIdCheck, '插入自动识别');
   const blStatus = h('div', { class: 'file-summary', text: 'Bootloader 串口未连接' });
 
   const px4Card = h('div', { class: 'card flash-card' },
@@ -170,10 +182,10 @@ export function createFlashView(root) {
           h('label', { text: '应用起始地址（裸 BIN，FMUv6X 默认 0x08020000）' }),
           px4AddrInput)),
       h('div', { class: 'divider' }),
-      h('div', { class: 'row' }, rebootBlBtn, openBlBtn, closeBlBtn),
+      h('div', { class: 'row' }, rebootBlBtn, openBlBtn, closeBlBtn, autoIdLabel),
       blStatus,
       h('div', { class: 'hint-line' },
-        '串口只写应用区。'),
+        '串口只写应用区；插入 Bootloader 会自动识别板型。'),
     ),
   );
 
@@ -184,6 +196,8 @@ export function createFlashView(root) {
     boards: [], boardsKey: '', info: null, loading: false,
   };
   let fwFamily = 'px4';
+  // 识别到“一个 board_id 对应多个板型”时，别再用默认 Pixhawk6X 覆盖成空
+  let apDefaultFill = true;
 
   const officialBadge = h('span', { class: 'num wide', text: 'PX4' });
   const famSeg = h('div', { class: 'mode-seg' });
@@ -698,7 +712,8 @@ export function createFlashView(root) {
     clear(blStatus);
     blStatus.classList.toggle('ok', !!blLink?.isOpen);
     if (blLink?.isOpen) {
-      blStatus.textContent = `已连接 ${blPortLabel || '串口'} @ 115200（裸流模式）`;
+      const tag = idState.info?.label ? ` · ${idState.info.label}` : '';
+      blStatus.textContent = `已连接 ${blPortLabel || '串口'} @ 115200${tag}`;
     } else {
       blStatus.textContent = 'Bootloader 串口未连接';
     }
@@ -722,6 +737,10 @@ export function createFlashView(root) {
       log('ok', `Bootloader 串口已打开：${blPortLabel} @ 115200`);
       renderBlStatus();
       toast('Bootloader 串口已连接，可开始烧录', 'ok');
+      // 手动连接也算授权：读一次身份，自动切到对应厂商和板型
+      identifyAdoptedLink(port).catch((err) => {
+        log('debug', `设备识别失败：${err.message || err}`);
+      });
     } catch (err) {
       log('err', `打开 Bootloader 串口失败：${err.message || err}`);
       toast(`打开失败：${err.message || err}`, 'err', 5200);
@@ -782,6 +801,211 @@ export function createFlashView(root) {
     } catch (_) {
       try { await link?.close(); } catch (_) { /* noop */ }
       return null;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // 插入设备 → 识别硬件 → 选版本（对标 QGC）
+  // ---------------------------------------------------------------------
+
+  const AP_BUILD_SUFFIX = /-(bdshot|SimOnHardWare)$/i;
+
+  /** board_id → 该机型下的板型目录；-bdshot 等变体去重，常用名排前面。 */
+  function apBoardCandidates(boardId, vehicle) {
+    const map = (AP_BOARD_MAP && AP_BOARD_MAP[vehicle]) || {};
+    const picked = new Map();
+    for (const dir of Object.keys(map)) {
+      if (map[dir] !== Number(boardId)) continue;
+      const base = dir.replace(AP_BUILD_SUFFIX, '');
+      if (!picked.has(base) || dir === base) picked.set(base, dir);
+    }
+    const generic = (n) => (/^(fmuv|px4|apm)/i.test(n) ? 1 : 0);
+    return [...picked.entries()]
+      .map(([base, dir]) => ({ base, dir }))
+      .sort((a, b) => generic(a.base) - generic(b.base)
+        || a.base.length - b.base.length
+        || a.base.localeCompare(b.base));
+  }
+
+  function apVehicleFor(boardId) {
+    return ['Copter', 'Plane', 'Rover', 'Sub']
+      .find((v) => apBoardCandidates(boardId, v).length) || '';
+  }
+
+  /** 候选板型置顶，其余保持官方目录顺序。 */
+  function prioritizeBoardList(cands) {
+    const names = cands.map((c) => c.dir);
+    const all = Array.isArray(apState.boards) ? apState.boards : [];
+    clear(apBoardList);
+    for (const n of [...names, ...all.filter((x) => !names.includes(x))]) {
+      apBoardList.append(h('option', { value: n }));
+    }
+  }
+
+  /** 打开端口并读身份；成功时返回仍开着的 link，失败时自己关掉。 */
+  async function probeBootloader(port) {
+    let link = null;
+    try {
+      link = new SerialLink(() => {});
+      await link.open(port, 115200);
+      const bl = new Px4Bootloader(link, () => {});
+      bl.start();
+      let info;
+      try {
+        await bl.sync(2);
+        info = await bl.getDevice();
+      } finally {
+        bl.stop();
+      }
+      return { link, info };
+    } catch (_) {
+      try { await link?.close(); } catch (_) { /* noop */ }
+      return null;
+    }
+  }
+
+  async function identifyAdoptedLink(port) {
+    if (!blLink?.isOpen) return;
+    const bl = new Px4Bootloader(blLink, () => {});
+    bl.start();
+    let info;
+    try {
+      await bl.sync(2);
+      info = await bl.getDevice();
+    } finally { bl.stop(); }
+    await applyDeviceInfo(port, info);
+  }
+
+  async function applyDeviceInfo(port, info) {
+    const vid = Number(port.getInfo?.().usbVendorId) || 0;
+    const isAp = vid === 0x1209;
+    const boardId = Number(info.boardId);
+    let vehicle = apVehicleSelect.value;
+    let cands = apBoardCandidates(boardId, vehicle);
+    let vehicleChanged = false;
+    if (!cands.length && isAp) {
+      const alt = apVehicleFor(boardId);
+      if (alt) {
+        vehicle = alt;
+        vehicleChanged = apVehicleSelect.value !== alt;
+        apVehicleSelect.value = alt;
+        cands = apBoardCandidates(boardId, alt);
+      }
+    }
+    idState.key = portKey(port);
+    idState.info = {
+      boardId,
+      label: cands.length === 1 ? `${cands[0].base}（board_id ${boardId}）` : `board_id ${boardId}`,
+    };
+    renderBlStatus();
+    log('ok', `识别到${isAp ? 'ArduPilot' : 'PX4'} bootloader：board_id ${boardId}`
+      + (cands.length === 1 ? `，板型 ${cands[0].base}` : ''));
+
+    if (!isAp) {
+      // PX4 只报身份：不接管串口，DFU/串口两条原有流程都不改。
+      // board_id 不按 ArduPilot 的命名去认（两家编号只有一部分重合）。
+      setFwStatus(`已识别 PX4 bootloader · board_id ${boardId}`, 'ok');
+      return;
+    }
+
+    apBoardInput.value = cands.length === 1 ? cands[0].dir : '';
+    if (vehicleChanged) apState.boardsKey = '';   // 机型变了要重新取列表
+    const prevFill = apDefaultFill;
+    apDefaultFill = cands.length === 1;
+    try {
+      await setFwFamily('ap');
+    } finally {
+      apDefaultFill = prevFill;
+    }
+    prioritizeBoardList(cands);
+    if (cands.length === 1) {
+      setFwStatus(`已识别 ${cands[0].base}（board_id ${boardId}），选版本后下载烧录`, 'ok');
+      toast(`已识别 ${cands[0].base}`, 'ok', 3600);
+    } else if (cands.length > 1) {
+      const names = cands.slice(0, 4).map((c) => c.base).join(' / ');
+      setFwStatus(`board_id ${boardId} 对应 ${cands.length} 个板型：${names}${cands.length > 4 ? ' 等' : ''}，请选择`, 'warn');
+      toast('这个 board_id 被多个板型共用，请在板型下拉里选具体型号', 'warn', 6500);
+    } else {
+      setFwStatus(`已识别 bootloader（board_id ${boardId}），ArduPilot 没有对应板型`, 'warn');
+    }
+  }
+
+  /** 端口是否值得再探测：没试过，或失败次数不多且已过重试间隔。 */
+  function needsProbe(port) {
+    const rec = idState.probed.get(portKey(port));
+    if (!rec) return true;
+    if (rec.done) return false;
+    return (rec.fails || 0) < 3 && Date.now() - rec.at > 5000;
+  }
+
+  /** 只探测明确是 bootloader 的 USB ID，避免打开正在跑固件的飞控串口。 */
+  function looksBootloaderPort(port) {
+    const i = port?.getInfo?.() || {};
+    const vid = i.usbVendorId;
+    const pid = i.usbProductId;
+    if (vid === undefined || pid === undefined) return false;
+    const id = `${vid.toString(16)}:${pid.toString(16)}`;
+    return id === '1209:5741' || id === '3162:4b';
+  }
+
+  /** 面板打开后 2 s 内先录一遍现有串口当基线，之后新插入的才识别。 */
+  function startBaseline() {
+    idState.baseline = new Set();
+    idState.baselineReady = false;
+    const t0 = Date.now();
+    const tick = async () => {
+      for (const p of await listSerialPorts()) idState.baseline.add(portKey(p));
+      if (Date.now() - t0 < 2200 && active) setTimeout(tick, 400);
+      else idState.baselineReady = true;
+    };
+    tick();
+  }
+
+  async function detectSerialDevice() {
+    if (!autoIdentify || flashing || blLink?.isOpen || idState.busy || ctx.connected) return;
+    if (!idState.baselineReady || !navigator.serial?.getPorts) return;
+    let ports = [];
+    try { ports = await navigator.serial.getPorts(); } catch (_) { return; }
+    ports = ports.filter((p) => !p.getInfo?.().bluetoothServiceClassId);
+    const keys = new Set(ports.map(portKey));
+    for (const k of [...idState.probed.keys()]) {
+      if (!keys.has(k)) idState.probed.delete(k);
+    }
+    // 拔掉了：身份和识别记录一起作废，插回来重新认
+    if (idState.key && !keys.has(idState.key)) {
+      idState.key = '';
+      idState.info = null;
+      if (!blLink?.isOpen) renderBlStatus();
+    }
+    const fresh = ports.filter((p) => !idState.baseline.has(portKey(p))
+      && looksBootloaderPort(p) && needsProbe(p));
+    if (!fresh.length) return;
+
+    idState.busy = true;
+    try {
+      for (const port of fresh) {
+        const key = portKey(port);
+        const found = await probeBootloader(port);
+        if (!found) {
+          const prev = idState.probed.get(key) || { fails: 0 };
+          const fails = (prev.fails || 0) + 1;
+          idState.probed.set(key, { at: Date.now(), fails });
+          if (fails >= 3) log('debug', `${describePort(port)} 没有 bootloader 应答，已忽略`);
+          continue;
+        }
+        idState.probed.set(key, { at: Date.now(), fails: 0, done: true });
+        const vid = Number(port.getInfo?.().usbVendorId) || 0;
+        if (vid !== 0x1209) {
+          // PX4 bootloader 不接管串口，避免把 DFU 流程改成串口
+          try { await found.link.close(); } catch (_) { /* noop */ }
+        } else {
+          adoptBootloaderLink(found.link, port);
+        }
+        await applyDeviceInfo(port, found.info);
+        return;
+      }
+    } finally {
+      idState.busy = false;
     }
   }
 
@@ -860,6 +1084,10 @@ export function createFlashView(root) {
 
   openBlBtn.addEventListener('click', connectBootloaderSerial);
   closeBlBtn.addEventListener('click', closeBootloaderSerial);
+  autoIdCheck.addEventListener('change', () => {
+    autoIdentify = autoIdCheck.checked;
+    log('info', autoIdentify ? '插入自动识别已开启' : '插入自动识别已关闭');
+  });
 
   // ---------------------------------------------------------------------
   // PX4 官方固件（在线）
@@ -945,7 +1173,7 @@ export function createFlashView(root) {
       apState.boardsKey = key;
       clear(apBoardList);
       for (const name of list) apBoardList.append(h('option', { value: name }));
-      if (!apBoardName() && list.length) {
+      if (!apBoardName() && list.length && apDefaultFill) {
         const prefer = list.find((n) => n === 'Pixhawk6X') || list.find((n) => /pixhawk6x/i.test(n));
         if (prefer) apBoardInput.value = prefer;
       }
@@ -988,7 +1216,7 @@ export function createFlashView(root) {
     }
   }
 
-  function setFwFamily(fam) {
+  async function setFwFamily(fam) {
     fwFamily = fam;
     famButtons.px4.classList.toggle('active', fam === 'px4');
     famButtons.ap.classList.toggle('active', fam === 'ap');
@@ -998,7 +1226,8 @@ export function createFlashView(root) {
     setFwProgress(0, '');
     if (fam === 'ap') {
       setFwStatus('选择机型、通道与板型后下载 .apj');
-      loadApBoards().then(() => { if (apBoardName()) loadApInfo(); });
+      await loadApBoards();
+      if (apBoardName()) await loadApInfo();
     } else {
       if (!fwState.loaded && !fwState.loading) loadReleases();
       else updateFwInfo();
@@ -1851,10 +2080,15 @@ export function createFlashView(root) {
       scheduleDetect();
       updatePlan();
       if (!fwState.loaded && !fwState.loading) loadReleases();
+      if (!idTimer) {
+        idTimer = setInterval(() => { if (active && !flashing) detectSerialDevice(); }, 3000);
+      }
+      startBaseline();
     },
     deactivate() {
       active = false;
       if (detectTimer) { clearInterval(detectTimer); detectTimer = null; }
+      if (idTimer) { clearInterval(idTimer); idTimer = null; }
     },
   };
 }

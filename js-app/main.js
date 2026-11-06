@@ -339,7 +339,10 @@ async function apListBoards(vehicle, channel) {
     let m;
     while ((m = re.exec(html))) {
       const name = m[1];
-      if (name && name !== '..' && !name.startsWith('.')) seen.add(name);
+      // 目录列表里混着 __METADATA__ / SITL_* 这类非板型项，别塞进下拉
+      if (!name || name === '..' || name.startsWith('.') || name.startsWith('_')) continue;
+      if (/^SITL/i.test(name)) continue;
+      seen.add(name);
     }
     const list = [...seen].sort((a, b) => a.localeCompare(b));
     apBoardsCache.set(key, { at: Date.now(), list });
