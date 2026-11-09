@@ -24,7 +24,7 @@ import { droneSceneHTML, TILE_LABEL } from './drone3d.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const TEST_BY_ID = new Map(DYNAMIC_TESTS.map((t) => [t.id, t]));
-const FACE_ORDER = [5, 4, 0, 1, 2, 3]; // 先正常平放（-Z），再依次翻面
+const FACE_ORDER = [4, 5, 0, 1, 2, 3]; // 先正常平放（+Z 朝下），再依次翻面
 const STABLE_NEEDED = 4;
 
 const axisCn = { x: 'X', y: 'Y', z: 'Z' };

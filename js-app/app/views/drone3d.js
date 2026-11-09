@@ -4,14 +4,15 @@
  * 六面放置用的 3D 四旋翼示意图（纯 CSS 3D，无外部资源）。
  *
  * 坐标系约定：局部 X = 机身右侧，Y = 机尾方向，Z = 顶面朝上；
- * 机头在 -Y 方向。PX4 的 +X = 机头，+Y = 右侧。
+ * 机头在 -Y 方向。PX4 用 FRD：+X = 机头，+Y = 右侧，+Z = 底面朝下。
+ * 因此 PX4 的 +Z 面朝下 = 正常平放（不旋转），-Z 面朝下 = 倒扣。
  * 每个面朝下对应的旋转：
  *   +X（机头朝下） rotateX(90deg)
  *   -X（机头朝上） rotateX(-90deg)
  *   +Y（右侧朝下） rotateY(90deg)
  *   -Y（左侧朝下） rotateY(-90deg)
- *   +Z（顶面朝下） rotateX(180deg)
- *   -Z（底面朝下） 不旋转
+ *   +Z（底面朝下，正常平放） 不旋转
+ *   -Z（顶面朝下，倒扣） rotateX(180deg)
  */
 
 export const FACE_ROTATION = {
@@ -19,13 +20,13 @@ export const FACE_ROTATION = {
   1: 'rotateX(-90deg)',
   2: 'rotateY(90deg)',
   3: 'rotateY(-90deg)',
-  4: 'rotateX(180deg)',
-  5: '',
+  4: '',
+  5: 'rotateX(180deg)',
 };
 
 export const TILE_LABEL = {
-  5: '水平',
-  4: '倒扣',
+  4: '水平',
+  5: '倒扣',
   0: '机头朝下',
   1: '机头朝上',
   2: '右侧朝下',

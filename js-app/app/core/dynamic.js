@@ -95,13 +95,18 @@ export const DYNAMIC_TESTS = [
   },
 ];
 
+/**
+ * PX4 sensor_accel 是 FRD 机体系（+X 机头、+Y 右侧、+Z 朝下）的比力。
+ * 静止平放时实测 z ≈ -9.81，因此「某轴正方向朝下」读数为负，
+ * 六面的 expectSign 与朝向一一对应，不能按 FLU（Z 朝上）去写。
+ */
 export const SIX_FACES = [
-  { id: 0, label: '+X 面朝下', expectAxis: 'x', expectSign: 1, hint: '机头方向朝下（按丝印 +X）' },
-  { id: 1, label: '-X 面朝下', expectAxis: 'x', expectSign: -1, hint: '机尾方向朝下' },
-  { id: 2, label: '+Y 面朝下', expectAxis: 'y', expectSign: 1, hint: '右侧朝下' },
-  { id: 3, label: '-Y 面朝下', expectAxis: 'y', expectSign: -1, hint: '左侧朝下' },
-  { id: 4, label: '+Z 面朝下', expectAxis: 'z', expectSign: 1, hint: '顶面朝下（倒扣）' },
-  { id: 5, label: '-Z 面朝下', expectAxis: 'z', expectSign: -1, hint: '底面朝下（正常平放）' },
+  { id: 0, label: '+X 面朝下', expectAxis: 'x', expectSign: -1, hint: '机头方向朝下（按丝印 +X）' },
+  { id: 1, label: '-X 面朝下', expectAxis: 'x', expectSign: 1, hint: '机尾方向朝下（机头朝上）' },
+  { id: 2, label: '+Y 面朝下', expectAxis: 'y', expectSign: -1, hint: '右侧朝下' },
+  { id: 3, label: '-Y 面朝下', expectAxis: 'y', expectSign: 1, hint: '左侧朝下' },
+  { id: 4, label: '+Z 面朝下', expectAxis: 'z', expectSign: -1, hint: '底面朝下（正常平放）' },
+  { id: 5, label: '-Z 面朝下', expectAxis: 'z', expectSign: 1, hint: '顶面朝下（倒扣）' },
 ];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
