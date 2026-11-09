@@ -333,6 +333,7 @@ export function createFlashView(root) {
 
   function setFlashing(on) {
     flashing = on;
+    window.__flashBusy = on;
     startBtn.disabled = on;
     stopBtn.disabled = !on;
     bootBrowseBtn.disabled = on;

@@ -1,6 +1,7 @@
 'use strict';
 
 import { ctx, describePort, looksPixhawkPort } from '../ui/session.js';
+import { blockAutoConnect } from '../ui/autoconnect.js';
 import { GROUPS, ALL_ITEMS, defaultSelection, runSelected } from '../core/registry.js';
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
 import { toast, confirmDialog } from '../ui/overlay.js';
@@ -430,7 +431,7 @@ export function createBasicView(root) {
         body: running ? '测试正在运行，断开将立即停止本轮测试，未完成项保持未测。' : '断开后可重新选择端口连接。',
         okText: '断开', danger: true,
       });
-      if (yes) await ctx.disconnect();
+      if (yes) { blockAutoConnect(); await ctx.disconnect(); }
       return;
     }
     let port = ports[Number(portSelect.value)] || ctx.port;
@@ -523,6 +524,7 @@ export function createBasicView(root) {
 
   function setRunningUI(on) {
     running = on;
+    ctx.running = on;
     runBtn.disabled = on;
     stopBtn.disabled = !on;
     clearBtn.disabled = on;

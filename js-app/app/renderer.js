@@ -1,6 +1,7 @@
 'use strict';
 
 import { ctx, describePort, looksPixhawkPort } from './ui/session.js';
+import { startAutoConnect, setAutoConnectView, blockAutoConnect } from './ui/autoconnect.js';
 import { h, clear } from './ui/dom.js';
 import { pickerDialog, confirmDialog, toast, showModal } from './ui/overlay.js';
 import { createBasicView } from './views/basic.js';
@@ -29,6 +30,7 @@ function mountViews() {
 function setView(name) {
   if (!views[name]) return;
   activeView = name;
+  setAutoConnectView(name);
   for (const tab of navTabs.querySelectorAll('.tab')) {
     tab.classList.toggle('active', tab.dataset.view === name);
   }
@@ -98,7 +100,10 @@ async function openConnectModal() {
       body: '断开后正在运行的测试会立即停止，未完成的项目保持「未测」。',
       okText: '断开', danger: true,
     });
-    if (yes) await ctx.disconnect();
+    if (yes) {
+      blockAutoConnect();
+      await ctx.disconnect();
+    }
     return;
   }
 
@@ -292,25 +297,8 @@ async function boot() {
     ctx.log('warn', `读取应用信息失败：${err?.message || err}`);
   }
 
-  // 与 Python 版一致：已授权且只有一个 PX4 串口时自动连接。
-  setTimeout(async () => {
-    if (ctx.connected || ctx.connecting) return;
-    try {
-      const ports = await ctx.grantedPorts();
-      const px = ports.filter(looksPixhawkPort);
-      if (px.length === 1) {
-        ctx.portLabel = describePort(px[0]);
-        ctx.log('info', '检测到唯一已授权的 PX4 串口，尝试自动连接…');
-        await ctx.connect(px[0], 57600);
-      } else if (ports.length) {
-        ctx.portLabel = describePort(ports[0]);
-        updateHeader();
-        setStatus(`发现 ${ports.length} 个已授权串口，点击右上角「连接」选择`, 'idle');
-      }
-    } catch (err) {
-      ctx.log('warn', `自动连接未成功：${err?.message || err}（可手动连接）`);
-    }
-  }, 700);
+  // 检测页自动扫描并连接已授权串口；插拔、掉线后自动重连。
+  startAutoConnect();
 
   setInterval(() => {
     if (ctx.connected) updateHeader();
