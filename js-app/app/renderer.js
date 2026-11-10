@@ -9,6 +9,8 @@ import { createAdvancedView } from './views/advanced.js';
 import { createFlashView } from './views/flash.js';
 
 const navTabs = document.getElementById('navTabs');
+const themeToggle = document.getElementById('themeToggle');
+const themeToggleText = document.getElementById('themeToggleText');
 const connBtn = document.getElementById('connBtn');
 const connDot = document.getElementById('connDot');
 const connTitle = document.getElementById('connTitle');
@@ -72,6 +74,26 @@ function setStatus(message, kind = 'idle') {
   statusMsg.textContent = message || '就绪';
   statusDot.className = 'status-dot'
     + (kind === 'ok' ? ' ok' : kind === 'busy' ? ' busy' : kind === 'err' ? ' err' : '');
+}
+
+// ---------------------------------------------------------------------------
+// 日间 / 夜间模式
+// ---------------------------------------------------------------------------
+
+function applyTheme(theme) {
+  const next = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  document.documentElement.style.colorScheme = next;
+  try { localStorage.setItem('pixhawk.theme', next); } catch (_) {}
+  const dark = next === 'dark';
+  themeToggle.querySelector('.tt-ico').textContent = dark ? '☾' : '☀';
+  themeToggleText.textContent = dark ? '夜间' : '日间';
+  themeToggle.title = dark ? '切换到日间模式' : '切换到夜间模式';
+  themeToggle.setAttribute('aria-label', themeToggle.title);
+}
+
+function toggleTheme() {
+  applyTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
 }
 
 // ---------------------------------------------------------------------------
@@ -275,6 +297,9 @@ async function boot() {
   });
 
   connBtn.addEventListener('click', () => { openConnectModal(); });
+
+  themeToggle.addEventListener('click', toggleTheme);
+  applyTheme(document.documentElement.dataset.theme);
 
   ctx.on((type, payload) => {
     if (type === 'connection' || type === 'log') updateHeader();

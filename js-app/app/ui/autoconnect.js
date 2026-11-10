@@ -100,6 +100,7 @@ async function tryConnect(port) {
     await ctx.connect(port, 57600);
     fails = 0;
     lastKey = '';
+    ctx.emit('auto-connected', { label: ctx.portLabel });
     return true;
   } catch (err) {
     lastKey = key;

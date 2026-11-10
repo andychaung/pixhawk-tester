@@ -20,6 +20,8 @@ export function createBasicView(root) {
   let filter = 'all';
   let ports = [];
   let monitorTimer = null;
+  let active = false;
+  let autoRunTimer = null;
 
   // ---------------------------------------------------------------------
   // DOM 骨架
@@ -248,6 +250,7 @@ export function createBasicView(root) {
 
   function rowFor(result) {
     const tr = h('tr', { dataset: { id: result.id } });
+    tr.classList.add(`row-${String(result.status).toLowerCase()}`);
     if (result.id === selectedResultId) tr.classList.add('selected');
     tr.append(
       h('td', { class: 'c-status' }, h('span', { class: `status-pill ${String(result.status).toLowerCase()}`, text: statusText(result.status) })),
@@ -469,6 +472,7 @@ export function createBasicView(root) {
       badgeState.style.borderColor = 'rgba(46,204,113,.4)';
       connectBtn.textContent = '断开连接';
       connectBtn.className = 'btn danger';
+      connectBtn.disabled = false;
       portSelect.disabled = true;
       baudSelect.disabled = true;
       pickBtn.disabled = true;
@@ -497,10 +501,24 @@ export function createBasicView(root) {
     rxLabel.textContent = `↑${snap.txBytes} ↓${snap.rxBytes}`;
   }
 
-  ctx.on((type) => {
+  ctx.on((type, payload) => {
     if (type === 'connection') {
       updateConnCard();
       if (ctx.connected) refreshPorts();
+      if (payload?.phase !== 'connected' && autoRunTimer) {
+        clearTimeout(autoRunTimer);
+        autoRunTimer = null;
+      }
+    }
+    if (type === 'auto-connected') {
+      if (!active || running || !ctx.connected) return;
+      if (autoRunTimer) clearTimeout(autoRunTimer);
+      autoRunTimer = setTimeout(() => {
+        autoRunTimer = null;
+        if (!active || running || !ctx.connected) return;
+        startRun();
+      }, 1500);
+      ctx.status('自动连接完成，1.5 秒后开始检测', 'busy');
     }
   });
 
@@ -549,7 +567,7 @@ export function createBasicView(root) {
     }
   }
 
-  runBtn.addEventListener('click', async () => {
+  async function startRun() {
     if (running) return;
     if (!ctx.connected) { toast('请先连接飞控', 'warn'); return; }
     const ids = [...selection];
@@ -621,7 +639,9 @@ export function createBasicView(root) {
         if (!results.some((r) => r.id === id)) markItem(id, null);
       }
     }
-  });
+  }
+
+  runBtn.addEventListener('click', () => { startRun(); });
 
   stopBtn.addEventListener('click', () => {
     if (!running) return;
@@ -703,10 +723,17 @@ export function createBasicView(root) {
   return {
     element: root,
     activate() {
+      active = true;
       refreshPorts();
       updateConnCard();
       if (ctx.conn?.lastHeartbeat) ctx.status(`已连接 ${ctx.portLabel}`, 'ok');
     },
-    deactivate() { /* 保持测试状态，切回时继续显示 */ },
+    deactivate() {
+      active = false;
+      if (autoRunTimer) {
+        clearTimeout(autoRunTimer);
+        autoRunTimer = null;
+      }
+    },
   };
 }
