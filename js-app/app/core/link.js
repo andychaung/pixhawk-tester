@@ -198,6 +198,7 @@ export class PixhawkLink {
     this.dmesg = null;
     this.uorbTop = null;
     this.hwVersion = null;
+    this.imuGyroRateMax = null;
     this.paramResolvers = [];
     this.ackResolvers = [];
     this.statustext = [];
@@ -372,6 +373,28 @@ export class PixhawkLink {
     return this.hwVersion || null;
   }
 
+  /**
+   * 读取 IMU_GYRO_RATEMAX（Hz）——陀螺/加计发布率下限按它计算，而不是写死 400。
+   * 读不到返回 null：调用方必须退化到「固件默认 400 + WARN」，不能静默当 PASS。
+   */
+  async getImuGyroRateMax({ force = false, timeout = 4.0 } = {}) {
+    if (!force && Number.isFinite(this.imuGyroRateMax)) return this.imuGyroRateMax;
+    for (let i = 0; i < 2; i++) {
+      let out = '';
+      try {
+        out = await this.sendNshCommand('param show IMU_GYRO_RATEMAX', { timeout });
+      } catch (_) { /* 串口忙/超时：重试一次 */ }
+      const parsed = parseImuGyroRateMax(out);
+      if (parsed !== null) {
+        this.imuGyroRateMax = parsed;
+        return parsed;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    this.imuGyroRateMax = null;
+    return null;
+  }
+
   async getUorbTop({ timeout = 15.0, force = false, retry = true } = {}) {
     if (this.uorbTop && !force) return this.uorbTop;
     const out = await this.sendNshCommand('uorb top -1', {
@@ -442,4 +465,12 @@ export class PixhawkLink {
 
 export function stripAnsi(text) {
   return String(text || '').replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '');
+}
+
+/** 从 `param show IMU_GYRO_RATEMAX` 输出取正整数 Hz；读不到返回 null（不能猜）。 */
+export function parseImuGyroRateMax(out) {
+  const m = /(?:^|\n)\s*(?:[xX*+]\s+)?IMU_GYRO_RATEMAX\b[^:\n]*:\s*([-+]?\d+(?:\.\d+)?)/.exec(stripAnsi(out || ''));
+  if (!m) return null;
+  const value = Number(m[1]);
+  return Number.isFinite(value) && value > 0 ? value : null;
 }

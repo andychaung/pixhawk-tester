@@ -17,27 +17,42 @@ export const WARN = 'WARN';
 export const SKIP = 'SKIP';
 
 /**
- * 各路默认发布速率与下限（2026-11-10 复核，PX4 1.17.0 @ d6f12ad，
- * 台架 ZettaTree ZP-MH743，HW FMUM 0x003，固件默认 IMU_GYRO_RATEMAX=400）：
- *   gyro  BMI088(SPI3) / ICM42688P(SPI2) / ICM42670P(SPI1) 均 400 Hz
- *         （imu_gyro_parameters.c: PARAM_DEFINE_INT32(IMU_GYRO_RATEMAX, 400)；
- *          三路 FIFO 驱动都按 ConfigureSampleRate(get_max_rate_hz()) 取 2500 µs 一批）
- *   accel ICM42688P / ICM42670P 400 Hz；BMI088 实测 199 Hz
- *         （本板该路走 2×interval 备份调度，8 样本/5 ms 一批；参数提到 800 时
- *          实测 399 Hz，随参数成比例 → 是驱动调度方式，不是掉速故障）
- *   mag   BMM150 20 Hz（BMM150.cpp: 配置成功后 ScheduleOnInterval(50 ms)）
- *   baro  BMP388 ×2 23.1 Hz（osr 16X/2X，43300 µs 一次强制转换）
- * 下限 = 默认速率 × 0.8，容忍 uorb top 2 s 窗口统计抖动。
- * 注意 BMI088 加计不能按 400 取 320：默认配置下的好板只有 199 Hz，会被误判掉速。
+ * 发布率下限：陀螺/加计按**飞控当前参数** IMU_GYRO_RATEMAX 计算，不再写死 400。
+ *
+ * PX4 1.17.0（imu_gyro_parameters.c: PARAM_DEFINE_INT32(IMU_GYRO_RATEMAX, 400)；
+ * PX4Accelerometer::get_max_rate_hz() = constrain(该参数, 100, 4000)）：
+ *   gyro  BMI088 / ICM42688P / ICM42670P —— topic 速率 = 参数值
+ *   accel ICM42688P / ICM42670P          —— topic 速率 = 参数值
+ *   accel BMI088                         —— topic 速率 = 参数值 / 2
+ *        （该路走 2×interval 备份调度，8 样本/5 ms 一批；参数 400 实测 199、
+ *         800 实测 399，随参数成比例，是调度方式不是掉速故障）
+ * 下限 = 参数值 × 该路比例 × 0.8，容忍 uorb top 2 s 窗口统计抖动。
+ * 参数读不到时按固件默认 400 计算，但 basis='default' 只能给 WARN。
+ *
+ * mag/baro 在 1.17 没有可配置的发布率参数，由驱动固定：
+ *   BMM150 20 Hz（BMM150.cpp: 配置成功后 ScheduleOnInterval(50 ms)）
+ *   BMP388 ×2 23.1 Hz（osr 16X/2X，43300 µs 一次强制转换）
  */
 export const FALLBACK_RATE_MIN = { gyro: 50, accel: 50, mag: 16, baro: 18 };
 
+export const IMU_RATE_DEFAULT_HZ = 400;   // PARAM_DEFINE_INT32(IMU_GYRO_RATEMAX, 400)
+const IMU_RATE_MIN_HZ = 100;              // 固件 constrain 下限
+const IMU_RATE_MAX_HZ = 4000;             // 固件 constrain 上限
+const RATE_RATIO = 0.8;
+
+// 0x003 各 IMU topic 发布率 / IMU_GYRO_RATEMAX 的实测比例（见上方说明）。
+export const IMU_RATE_SCALE = {
+  '0x003': {
+    sensor_gyro: { 0: 1, 1: 1, 2: 1 },
+    sensor_accel: { 0: 0.5, 1: 1, 2: 1 },
+  },
+};
+
 // 未知硬件版本（或该版本/该路未收录）时只用上面的保守兜底值，结论只能是 WARN：
 // 50 Hz 的陀螺兜底放得过「该跑 400 却只跑 100」的掉速，拿到 PASS 就是虚假数据。
+// 0x003 的 mag/baro 固定下限：20×0.8=16；23.1×0.8=18.5→18（向下取整更保守）。
 export const RATE_BASELINES = {
   '0x003': {
-    sensor_gyro: { 0: 320, 1: 320, 2: 320 },
-    sensor_accel: { 0: 160, 1: 320, 2: 320 },
     sensor_mag: { 0: 16 },
     sensor_baro: { 0: 18, 1: 18 },
   },
@@ -286,12 +301,36 @@ export async function sampleTopic(conn, state, topic, { force = false } = {}) {
 }
 
 export function rateMinFor(state, conn, topic, instance, kind) {
-  const ver = state.hwVersion || null;
+  const ver = state?.hwVersion || null;
+
+  // 陀螺/加计：下限跟着飞控当前 IMU_GYRO_RATEMAX 走。
+  if (topic === 'sensor_gyro' || topic === 'sensor_accel') {
+    if (!ver) return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback', nominal: null, configured: null, scale: null };
+    const scale = IMU_RATE_SCALE[ver]?.[topic]?.[instance];
+    if (scale === undefined) {
+      return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback', nominal: null, configured: null, scale: null };
+    }
+    const raw = Number(state.imuGyroRateMax);
+    const hasParam = Number.isFinite(raw) && raw > 0;
+    const configured = hasParam
+      ? Math.min(Math.max(raw, IMU_RATE_MIN_HZ), IMU_RATE_MAX_HZ)
+      : IMU_RATE_DEFAULT_HZ;
+    const nominal = configured * scale;
+    return {
+      min: Math.round(nominal * RATE_RATIO),
+      nominal,
+      configured,
+      scale,
+      basis: hasParam ? 'param' : 'default',
+    };
+  }
+
+  // 磁力计/气压计：1.17 无速率参数，按驱动固定值。
   if (ver) {
     const v = RATE_BASELINES[ver]?.[topic]?.[instance];
-    if (v !== undefined) return { min: v, basis: 'baseline' };
+    if (v !== undefined) return { min: v, basis: 'baseline', nominal: null, configured: null, scale: null };
   }
-  return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback' };
+  return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback', nominal: null, configured: null, scale: null };
 }
 
 const vec3 = (s) => (s && s.x !== null && s.y !== null && s.z !== null)
@@ -504,7 +543,7 @@ async function gyroClipCorroboration(conn, instance) {
 }
 
 export async function judgeVecSensor(conn, state, name, topic, axisName, unit, kind, instance) {
-  const { min: rateMin, basis } = rateMinFor(state, conn, topic, instance, kind);
+  const { min: rateMin, basis, nominal, configured, scale } = rateMinFor(state, conn, topic, instance, kind);
   const table = state.uorbTop || {};
   const topicRates = table[topic] || {};
   const fails = [];
@@ -531,7 +570,11 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   }
 
   const rate = topicRates[instance];
-  if (rate < rateMin - 1) fails.push(`刷新率 ${rate} Hz < ${rateMin.toFixed(0)} Hz（发布过慢）`);
+  const nominalTxt = (basis === 'param' || basis === 'default') && nominal
+    ? `，该路标称 ${Math.round(nominal)} Hz`
+      + (scale && scale !== 1 ? `（IMU_GYRO_RATEMAX ${Math.round(configured)} Hz × ${scale}）` : '')
+    : '';
+  if (rate < rateMin - 1) fails.push(`刷新率 ${rate} Hz < 下限 ${rateMin.toFixed(0)} Hz${nominalTxt}（发布过慢）`);
 
   let { path, plaus, warns, notes, valTxt } = contentJudge(kind, axisName, unit, instMap, instance);
   let note = '';
@@ -584,6 +627,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if ((kind === 'gyro' || kind === 'accel') && s.clip) detail += `, clip=${JSON.stringify(s.clip)}/${s.samples}`;
   if (basis === 'fallback') {
     warns.push(`硬件版本未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
+  } else if (basis === 'default') {
+    warns.push(`IMU_GYRO_RATEMAX 未读到，按固件默认 ${IMU_RATE_DEFAULT_HZ} Hz 计算下限`
+      + ` ${rateMin.toFixed(0)} Hz，未与当前参数比对，不代表达标`);
   }
 
   if (fails.length) {
@@ -596,6 +642,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   }
   let msg = `刷新率 ${detail}`;
   if (notes.length) msg += `；${notes.join('；')}`;
+  if (basis === 'param' && scale !== null && scale !== 1) {
+    msg += `；该路按 IMU_GYRO_RATEMAX ${Math.round(configured)} Hz × ${scale} 发布`;
+  }
   return { name, status: PASS, device: devModel, detail: msg };
 }
 

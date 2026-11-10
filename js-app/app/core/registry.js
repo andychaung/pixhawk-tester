@@ -108,6 +108,16 @@ export async function runSelected(conn, state, selectedIds, {
     if (!Object.keys(state.uorbTop || {}).length) onLog('warn', 'uorb top 表为空，传感器存在性判定会失败；请重试');
     onLog('info', '读硬件版本（ver all）…');
     state.hwVersion = await conn.getHwVersion();
+    state.imuGyroRateMax = null;
+    if ([...selected].some((id) => /^(gyro|accel):/.test(id))) {
+      onLog('info', '读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）…');
+      state.imuGyroRateMax = await conn.getImuGyroRateMax({ force: true });
+      if (state.imuGyroRateMax === null) {
+        onLog('warn', 'IMU_GYRO_RATEMAX 读取失败：陀螺/加计按固件默认 400 Hz 计算下限，结论只给 WARN');
+      } else {
+        onLog('info', `IMU_GYRO_RATEMAX = ${state.imuGyroRateMax} Hz（下限取标称×0.8）`);
+      }
+    }
   }
 
   for (const groupId of GROUP_ORDER) {
