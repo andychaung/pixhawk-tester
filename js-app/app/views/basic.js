@@ -3,8 +3,9 @@
 import { ctx, describePort, looksPixhawkPort } from '../ui/session.js';
 import { blockAutoConnect } from '../ui/autoconnect.js';
 import { GROUPS, ALL_ITEMS, defaultSelection, runSelected } from '../core/registry.js';
+import { restoreFirmwareDefaults, FactoryResetError } from '../core/factory-reset.js';
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
-import { toast, confirmDialog } from '../ui/overlay.js';
+import { toast, confirmDialog, showModal } from '../ui/overlay.js';
 
 const RULE_STAMP = 'R14-2026.10.24';
 
@@ -28,6 +29,9 @@ export function createBasicView(root) {
   let monitorTimer = null;
   let active = false;
   let autoRunTimer = null;
+  // 恢复默认配置：维护期间阻塞测试/连接；重启后的第一次重连不自动开测。
+  let maintenance = false;
+  let postReset = false;
 
   // ---------------------------------------------------------------------
   // DOM 骨架
@@ -42,6 +46,14 @@ export function createBasicView(root) {
   const refreshBtn = h('button', { class: 'btn sm ghost', text: '刷新' });
   const pickBtn = h('button', { class: 'btn sm', text: '选择端口…' });
   const connectBtn = h('button', { class: 'btn primary', style: 'width:100%', text: '连接飞控' });
+  // 破坏性维护动作：清空全部参数并重启。与连接/测试按钮分开，红色文字示警。
+  const resetBtn = h('button', {
+    class: 'btn sm ghost',
+    style: 'width:100%;margin-top:8px;color:var(--red);border-color:rgba(239,83,80,.35)',
+    text: '恢复默认配置',
+    title: '把全部参数置为固件默认值并重启飞控（不可撤销）',
+    disabled: true,
+  });
   const connMeta = h('span', { text: '未连接' });
   const rxLabel = h('span', { class: 'rx', text: '↑0 ↓0' });
   const monitorCheck = h('input', { type: 'checkbox', checked: true });
@@ -55,6 +67,7 @@ export function createBasicView(root) {
         h('div', { class: 'spacer' }),
         h('div', { class: 'field', style: 'width:92px' }, h('label', { text: '波特率' }), baudSelect)),
       connectBtn,
+      resetBtn,
       h('div', { class: 'monitor-line' },
         h('label', { class: 'check' }, monitorCheck, '端口监控'),
         h('span', { class: 'muted', style: 'font-size:10px', text: '|' }),
@@ -230,6 +243,12 @@ export function createBasicView(root) {
     if (running) {
       overall.className = 'overall running';
       overall.textContent = 'RUN';
+      return;
+    }
+    if (postReset && !ctx.connected) {
+      // 默认配置已恢复，飞控正在重启：明确区别于普通掉线。
+      overall.className = 'overall running';
+      overall.textContent = 'RESET';
       return;
     }
     if (!results.length) {
@@ -433,6 +452,7 @@ export function createBasicView(root) {
   baudSelect.addEventListener('change', () => { ctx.baud = Number(baudSelect.value) || 57600; });
 
   connectBtn.addEventListener('click', async () => {
+    if (maintenance) { toast('正在恢复默认配置，请等待完成', 'warn'); return; }
     if (ctx.connecting) return;
     if (ctx.connected) {
       const yes = await confirmDialog({
@@ -461,6 +481,11 @@ export function createBasicView(root) {
     try {
       await ctx.connect(port, Number(baudSelect.value) || 57600);
       toast('飞控连接成功', 'ok');
+      if (postReset) {
+        // 手动重连同样不自动开测：参数刚恢复默认，等操作员确认。
+        postReset = false;
+        ctx.status('飞控已按默认配置重新连接，请点击「运行选中」', 'warn');
+      }
     } catch (err) {
       toast(`连接失败：${err.message || err}`, 'err', 5200);
     }
@@ -471,6 +496,11 @@ export function createBasicView(root) {
     return hb?.sysid != null ? `SYS ${hb.sysid} / COMP ${hb.compid ?? '?'} · ` : '';
   }
 
+  /** 「恢复默认配置」只在已连接、且没有测试/维护动作时可用。 */
+  function updateResetBtn() {
+    resetBtn.disabled = !ctx.connected || ctx.connecting || running || maintenance;
+  }
+
   function updateConnCard() {
     if (ctx.connected) {
       badgeState.textContent = '已连接';
@@ -478,7 +508,7 @@ export function createBasicView(root) {
       badgeState.style.borderColor = 'rgba(46,204,113,.4)';
       connectBtn.textContent = '断开连接';
       connectBtn.className = 'btn danger';
-      connectBtn.disabled = false;
+      connectBtn.disabled = maintenance;
       portSelect.disabled = true;
       baudSelect.disabled = true;
       pickBtn.disabled = true;
@@ -497,14 +527,15 @@ export function createBasicView(root) {
       badgeState.style.borderColor = '';
       connectBtn.textContent = '连接飞控';
       connectBtn.className = 'btn primary';
-      connectBtn.disabled = false;
-      portSelect.disabled = !ports.length || running;
-      baudSelect.disabled = running;
-      pickBtn.disabled = running;
+      connectBtn.disabled = maintenance;
+      portSelect.disabled = maintenance || !ports.length || running;
+      baudSelect.disabled = maintenance || running;
+      pickBtn.disabled = maintenance || running;
       connMeta.textContent = ctx.lastError ? '上次连接失败' : '未连接';
     }
     const snap = ctx.snapshot();
     rxLabel.textContent = `↑${snap.txBytes} ↓${snap.rxBytes}`;
+    updateResetBtn();
   }
 
   ctx.on((type, payload) => {
@@ -517,6 +548,14 @@ export function createBasicView(root) {
       }
     }
     if (type === 'auto-connected') {
+      if (maintenance) return;
+      if (postReset) {
+        // 恢复默认配置后的重连：参数刚被清零，不自动开测，由操作员确认后手动开始。
+        postReset = false;
+        updateOverall();
+        ctx.status('飞控已按默认配置重启并重新连接，请点击「运行选中」', 'warn');
+        return;
+      }
       if (!active || running || !ctx.connected) return;
       if (autoRunTimer) clearTimeout(autoRunTimer);
       autoRunTimer = setTimeout(() => {
@@ -558,6 +597,7 @@ export function createBasicView(root) {
     portSelect.disabled = on || ctx.connected;
     baudSelect.disabled = on || ctx.connected;
     for (const node of itemNodes.values()) node.input.disabled = on;
+    updateResetBtn();
     updateOverall();
   }
 
@@ -575,6 +615,7 @@ export function createBasicView(root) {
 
   async function startRun() {
     if (running) return;
+    if (maintenance) { toast('正在恢复默认配置，请等待完成', 'warn'); return; }
     if (!ctx.connected) { toast('请先连接飞控', 'warn'); return; }
     const ids = [...selection];
     if (!ids.length) { toast('请至少勾选一个测试项目', 'warn'); return; }
@@ -657,8 +698,7 @@ export function createBasicView(root) {
     stopBtn.disabled = true;
   });
 
-  clearBtn.addEventListener('click', () => {
-    if (running) return;
+  function clearResults() {
     results = [];
     selectedResultId = null;
     for (const [id] of itemNodes) markItem(id, null);
@@ -666,8 +706,95 @@ export function createBasicView(root) {
     progressText.textContent = '0 / 0';
     renderResults();
     setDetailTab('problem');
+  }
+
+  clearBtn.addEventListener('click', () => {
+    if (running) return;
+    clearResults();
     ctx.status('结果已清空', 'idle');
   });
+
+  // ---------------------------------------------------------------------
+  // 维护：恢复固件默认配置（清参数 → 确认落盘 → reboot）
+  // ---------------------------------------------------------------------
+
+  /** 维护期间：测试、连接、端口操作全部让路，避免和 NSH 抢串口。 */
+  function applyMaintenanceUI(on) {
+    if (on) {
+      connectBtn.disabled = true;
+      refreshBtn.disabled = true;
+      pickBtn.disabled = true;
+      portSelect.disabled = true;
+      baudSelect.disabled = true;
+      runBtn.disabled = true;
+      stopBtn.disabled = true;
+      clearBtn.disabled = true;
+      reportBtn.disabled = true;
+      for (const node of itemNodes.values()) node.input.disabled = true;
+      overall.className = 'overall running';
+      overall.textContent = 'RESET';
+    } else {
+      updateConnCard();
+      refreshBtn.disabled = running;
+      runBtn.disabled = running;
+      stopBtn.disabled = !running;
+      clearBtn.disabled = running;
+      reportBtn.disabled = running;
+      for (const node of itemNodes.values()) node.input.disabled = running;
+      updateOverall();
+    }
+    updateResetBtn();
+  }
+
+  async function startFactoryReset() {
+    if (maintenance) return;
+    if (running) { toast('测试进行中，请先停止测试', 'warn'); return; }
+    if (!ctx.connected || !ctx.conn) { toast('请先连接飞控', 'warn'); return; }
+
+    const yes = await confirmDialog({
+      title: '恢复默认配置',
+      body: '确认将飞控恢复为固件默认配置并重启？\n\n'
+        + '全部参数会被清为固件默认值（含机型、端口映射、校准数据），此操作不可撤销。',
+      okText: '恢复并重启', danger: true,
+    });
+    if (!yes) { ctx.log('info', '已取消恢复默认配置'); return; }
+
+    ctx.log('warn', '操作员确认：恢复默认配置（reset_all → 等待落盘 → 核对 → 保存 → reboot）');
+    clearResults();
+    maintenance = true;
+    applyMaintenanceUI(true);
+    ctx.status('正在恢复固件默认配置…（reset_all → 等待落盘 → 核对 → reboot）', 'busy');
+
+    const conn = ctx.conn;
+    try {
+      const res = await restoreFirmwareDefaults(conn, {
+        log: (m) => ctx.log('info', m),
+      });
+      const detail = Object.entries(res.verified || {})
+        .map(([k, v]) => `${k}=${v}`).join('，') || '无';
+      ctx.log('ok', `默认配置已恢复并落盘（${detail}），已发送 reboot`);
+      postReset = true;
+      ctx.status('默认配置已恢复并重启；等待飞控重新连接…', 'busy');
+      toast('默认配置已恢复，飞控正在重启', 'ok', 5200);
+      // 飞控正在重启：主动关闭本地连接，端口扫描会在重新枚举后自动重连。
+      try { await ctx.disconnect({ quiet: true }); } catch (_) { /* noop */ }
+    } catch (err) {
+      const msg = err instanceof FactoryResetError
+        ? err.message
+        : `意外异常：${err?.message || err}`;
+      ctx.log('err', `恢复默认配置失败：${msg}`);
+      ctx.status('恢复默认配置失败，飞控未重启', 'err');
+      showModal({
+        title: '恢复默认配置失败',
+        body: `${msg}\n\n飞控没有重启。请检查连接/参数区后重试。`,
+      });
+    } finally {
+      maintenance = false;
+      applyMaintenanceUI(false);
+    }
+  }
+
+  resetBtn.addEventListener('click', () => { startFactoryReset(); });
 
   // ---------------------------------------------------------------------
   // 报告
