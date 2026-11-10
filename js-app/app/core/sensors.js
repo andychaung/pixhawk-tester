@@ -73,9 +73,19 @@ function parseSample(block) {
   s.ts = ts ? Number(ts[1]) : null;
   const ago = /\(([-\d.]+) seconds ago\)/.exec(block);
   s.age = ago ? Number(ago[1]) : null;
-  const did = /device_id:\s*(\d+)(?:\s*\(Type:\s*(0x[0-9A-Fa-f]+),\s*([^:\s]+):\s*(\d+))?/.exec(block);
+  const did = /device_id:\s*(\d+)(?:\s*\(Type:\s*(0x[0-9A-Fa-f]+),\s*([^:\s]+):\s*(\d+)(?:\s*\((0x[0-9A-Fa-f]+)\))?)?/.exec(block);
   s.device_id = did ? Number(did[1]) : null;
-  s.device_desc = did && did[2] ? `Type ${did[2]}@${did[3]}:${did[4]}` : '';
+  if (did && did[2]) {
+    const busType = did[3].toUpperCase();
+    const addr = did[5] && did[5].toLowerCase() !== '0x00' ? did[5].toLowerCase() : null;
+    s.device_bus = { type: busType, num: Number(did[4]), addr };
+    s.device_type = did[2].toLowerCase();
+    s.device_desc = `Type ${did[2]}@${did[3]}:${did[4]}`;
+  } else {
+    s.device_bus = null;
+    s.device_type = null;
+    s.device_desc = '';
+  }
   const ec = /error_count:\s*(\d+)/.exec(block);
   s.error_count = ec ? Number(ec[1]) : null;
   const clip = /clip_counter:\s*\[([^\]]*)\]/.exec(block);
@@ -100,6 +110,151 @@ export function parseListener(text) {
     map[Number(m[1])] = parseSample(b);
   }
   return Object.keys(map).length ? map : null;
+}
+
+// 驱动名 → 芯片型号。dmesg 的 "xxx #0 on SPI bus N" 行给出唯一真值：
+// 同一路总线上只挂一颗器件时按总线就能定位型号，I2C 再按地址区分（如 I2C4 上 BMM150@0x10 / BMP388@0x77）。
+const MODEL_NAMES = {
+  bmi088: 'BMI088', bmi088_accel: 'BMI088', bmi088_gyro: 'BMI088',
+  bmi055: 'BMI055', bmi055_accel: 'BMI055', bmi055_gyro: 'BMI055',
+  icm42688p: 'ICM-42688-P', icm42670p: 'ICM-42670-P',
+  icm40609d: 'ICM-40609-D', icm20649: 'ICM-20649', icm20689: 'ICM-20689',
+  icm20948: 'ICM-20948', icm20602: 'ICM-20602', mpu6000: 'MPU-6000', mpu6500: 'MPU-6500',
+  bmm150: 'BMM150', bmm350: 'BMM350',
+  bmp388: 'BMP388', bmp390: 'BMP390', bmp280: 'BMP280', bmp085: 'BMP085', bmp581: 'BMP581',
+  ms5611: 'MS5611', ms5607: 'MS5607', spl06: 'SPL06', dps310: 'DPS310',
+  ist8310: 'IST8310', ist8308: 'IST8308',
+  ak09916: 'AK09916', ak8963: 'AK8963', hmc5883: 'HMC5883', lis3mdl: 'LIS3MDL',
+  lsm303d: 'LSM303D', l3gd20: 'L3GD20', adxl372: 'ADXL372',
+};
+
+const MAG_DRIVER_RE = /^(bmm\d+|ist\d+|ak\d+|hmc\d+|lis3mdl|lsm303d|qmc\d+)$/;
+const BARO_DRIVER_RE = /^(bmp\d+|ms5\d{3}|spl06|dps\d+)$/;
+
+function baseDriverName(driver) {
+  return String(driver || '').toLowerCase().replace(/_(accel|gyro|mag|baro|temp|imu\d*)$/, '');
+}
+
+function modelNameOf(driver) {
+  const d = String(driver || '').toLowerCase();
+  return MODEL_NAMES[d] || MODEL_NAMES[baseDriverName(d)] || d.toUpperCase();
+}
+
+export function parseSensorRegistry(text) {
+  const clean = stripAnsi(text || '');
+  const out = [];
+  const re = /^\s*(?:[A-Z]+\s+\[[^\]]*\]\s*)?([a-z][a-z0-9_]*)\s+#(\d+)\s+on\s+(SPI|I2C)\s+bus\s+(\d+)(?:\s+\(([^)]*)\))?(?:\s+address\s+(0x[0-9A-Fa-f]+))?/gm;
+  let m;
+  while ((m = re.exec(clean))) {
+    out.push({
+      driver: m[1].toLowerCase(),
+      model: modelNameOf(m[1]),
+      inst: Number(m[2]),
+      bus: m[3].toUpperCase(),
+      busNum: Number(m[4]),
+      external: /external/i.test(m[5] || ''),
+      addr: m[6] ? m[6].toLowerCase() : null,
+    });
+  }
+  return out;
+}
+
+function topicAccepts(topic, driver) {
+  const d = String(driver || '').toLowerCase();
+  if (topic === 'sensor_baro') return BARO_DRIVER_RE.test(d) || /_baro$/.test(d);
+  if (topic === 'sensor_mag') return MAG_DRIVER_RE.test(d) || /_mag$/.test(d);
+  if (topic === 'sensor_gyro') return !/_accel$/.test(d) && !BARO_DRIVER_RE.test(d) && !MAG_DRIVER_RE.test(d);
+  if (topic === 'sensor_accel') return !/_gyro$/.test(d) && !BARO_DRIVER_RE.test(d) && !MAG_DRIVER_RE.test(d);
+  return true;
+}
+
+// listener 的 device_id 行带驱动注册的器件类型（PX4 drv_sensor.h 的 DRV_*_DEVTYPE）。
+// 型号以它为主：dmesg 是环形缓冲，运行期报错（如 UAVCAN 连续 ERROR）会把开机行冲掉，不能保证还在。
+const DEVICE_TYPE_MODELS = {
+  sensor_gyro: { '0x66': 'BMI088', '0x26': 'ICM-42688-P', '0x2a': 'ICM-42670-P' },
+  sensor_accel: { '0x6a': 'BMI088', '0x26': 'ICM-42688-P', '0x2a': 'ICM-42670-P' },
+  sensor_mag: { '0x43': 'BMM150' },
+  sensor_baro: { '0x67': 'BMP388' },
+};
+
+// 本板（HW 0x003）应有的器件清单，仅在实例缺失、listener 又看不到那一路时用于点名型号。
+const BOARD_SENSOR_MODELS = {
+  '0x003': {
+    sensor_gyro: ['BMI088', 'ICM-42688-P', 'ICM-42670-P'],
+    sensor_accel: ['BMI088', 'ICM-42688-P', 'ICM-42670-P'],
+    sensor_mag: ['BMM150'],
+    sensor_baro: ['BMP388', 'BMP388'],
+  },
+};
+
+function modelOfSample(topic, sample) {
+  if (!sample || !sample.device_type) return '';
+  return (DEVICE_TYPE_MODELS[topic] || {})[sample.device_type] || '';
+}
+
+function deviceText(e) {
+  if (!e) return '';
+  if (!e.bus || e.busNum === null || e.busNum === undefined) return e.model;
+  const bus = e.bus === 'I2C'
+    ? `I2C${e.busNum}${e.addr ? ` ${e.addr}` : ''}`
+    : `SPI${e.busNum}`;
+  return `${e.model} @ ${bus}`;
+}
+
+const registryCache = new WeakMap();
+
+async function sensorRegistry(conn) {
+  if (!conn) return [];
+  if (registryCache.has(conn)) return registryCache.get(conn);
+  const txt = await conn.getDmesg({ timeout: 8.0, force: false }).catch(() => '');
+  const entries = parseSensorRegistry(txt || '');
+  if (entries.length) registryCache.set(conn, entries);
+  return entries;
+}
+
+function resolveSampleDevice(entries, sample, topic) {
+  const db = sample && sample.device_bus;
+  const model = modelOfSample(topic, sample);
+  if (model) {
+    return {
+      driver: '', model, inst: null,
+      bus: db ? db.type : null, busNum: db ? db.num : null, addr: db ? db.addr : null,
+    };
+  }
+  if (!db) return null;
+  const cands = entries.filter((e) => e.bus === db.type && e.busNum === db.num
+    && (!db.addr || !e.addr || e.addr === db.addr)
+    && topicAccepts(topic, e.driver));
+  if (!cands.length) return null;
+  if (db.addr) {
+    const exact = cands.find((e) => e.addr === db.addr);
+    if (exact) return exact;
+  }
+  return cands[0];
+}
+
+function countModels(list) {
+  const m = new Map();
+  for (const x of list) if (x) m.set(x, (m.get(x) || 0) + 1);
+  return m;
+}
+
+// 实例缺失时点名「本板应有但当前没出现」的型号：
+// 以已发布实例的 Type 为准，与本板配置（或 dmesg）做差集；只剩一个型号时可直接归因。
+function missingDevice(registry, topic, state, instMap) {
+  const present = countModels(Object.values(instMap || {}).map((s) => modelOfSample(topic, s)));
+  const expected = BOARD_SENSOR_MODELS[state?.hwVersion]?.[topic]
+    || registry.filter((e) => topicAccepts(topic, e.driver)).map((e) => e.model);
+  if (!expected.length) return { model: '', models: [], text: '' };
+  const need = countModels(expected);
+  const models = [];
+  for (const [model, n] of need) {
+    if ((present.get(model) || 0) < n) models.push(model);
+  }
+  const text = models.length === 0 ? ''
+    : models.length === 1 ? `按本板配置该路应为 ${models[0]}`
+      : `按本板配置尚缺 ${models.join(' / ')}`;
+  return { model: models.length === 1 ? models[0] : '', models, text };
 }
 
 export async function sampleTopic(conn, state, topic, { force = false } = {}) {
@@ -335,19 +490,26 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   const table = state.uorbTop || {};
   const topicRates = table[topic] || {};
   const fails = [];
+  const registry = await sensorRegistry(conn);
+  let instMap = await sampleTopic(conn, state, topic);
 
   if (topicRates[instance] === undefined) {
     const avail = Object.keys(topicRates).sort().join(',') || '无';
+    const miss = missingDevice(registry, topic, state, instMap);
+    const missTxt = miss.text ? `；${miss.text}` : '';
     const hint = Object.keys(table).length ? '' : '（uorb top 表为空：链路忙或 shell 未就绪，请重试）';
-    return { name, status: FAIL, detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）不存在`
-      + `（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${hint}` };
+    return { name, status: FAIL, device: miss.model,
+      detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）不存在`
+        + `（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${missTxt}${hint}` };
   }
 
-  let instMap = await sampleTopic(conn, state, topic);
   if (!instMap || instMap[instance] === undefined) {
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
-    return { name, status: FAIL, detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）无数据`
-      + `（listener 快照仅见实例 ${avail}）` };
+    const miss = missingDevice(registry, topic, state, instMap);
+    const missTxt = miss.text ? `；${miss.text}` : '';
+    return { name, status: FAIL, device: miss.model,
+      detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）无数据`
+        + `（listener 快照仅见实例 ${avail}）${missTxt}` };
   }
 
   const rate = topicRates[instance];
@@ -383,6 +545,11 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   }
   fails.push(...path, ...plaus);
 
+  const dev = resolveSampleDevice(registry, instMap[instance], topic);
+  const devModel = dev ? dev.model : '';
+  const devInfo = deviceText(dev);
+  const devLead = devInfo ? `器件 ${devInfo}：` : '';
+
   if (kind === 'mag' && [...fails, ...warns, ...notes].some((t) => t.includes('模长 |m|'))) {
     const cor = await magFieldCorroboration(conn);
     if (cor) notes.push(cor);
@@ -402,14 +569,16 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   }
 
   if (fails.length) {
-    return { name, status: FAIL, detail: `${[...fails, ...warns, ...notes].join('；')} (${detail}${note})` };
+    return { name, status: FAIL, device: devModel,
+      detail: `${devLead}${[...fails, ...warns, ...notes].join('；')} (${detail}${note})` };
   }
   if (warns.length) {
-    return { name, status: WARN, detail: `${[...warns, ...notes].join('；')}（实测 ${detail}）——按未校准判据不判坏` };
+    return { name, status: WARN, device: devModel,
+      detail: `${devLead}${[...warns, ...notes].join('；')}（实测 ${detail}）——按未校准判据不判坏` };
   }
   let msg = `刷新率 ${detail}`;
   if (notes.length) msg += `；${notes.join('；')}`;
-  return { name, status: PASS, detail: msg };
+  return { name, status: PASS, device: devModel, detail: msg };
 }
 
 function baroContent(instMap, instance) {
@@ -441,14 +610,21 @@ function baroContent(instMap, instance) {
 export async function testBaro(conn, state, instance) {
   const name = `气压计 #${instance + 1}`;
   const rates = (state.uorbTop || {}).sensor_baro || {};
+  const registry = await sensorRegistry(conn);
+  let instMap = await sampleTopic(conn, state, 'sensor_baro');
   if (rates[instance] === undefined) {
     const avail = Object.keys(rates).sort().join(',') || '无';
-    return { name, status: FAIL, detail: `实例 ${instance} 不存在（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）` };
+    const miss = missingDevice(registry, 'sensor_baro', state, instMap);
+    const missTxt = miss.text ? `；${miss.text}` : '';
+    return { name, status: FAIL, device: miss.model,
+      detail: `实例 ${instance} 不存在（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${missTxt}` };
   }
-  let instMap = await sampleTopic(conn, state, 'sensor_baro');
   if (!instMap || instMap[instance] === undefined) {
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
-    return { name, status: FAIL, detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）` };
+    const miss = missingDevice(registry, 'sensor_baro', state, instMap);
+    const missTxt = miss.text ? `；${miss.text}` : '';
+    return { name, status: FAIL, device: miss.model,
+      detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）${missTxt}` };
   }
   const rate = rates[instance];
   const { min: rateMin, basis } = rateMinFor(state, conn, 'sensor_baro', instance, 'baro');
@@ -487,13 +663,17 @@ export async function testBaro(conn, state, instance) {
   if (basis === 'fallback') {
     warns.push(`硬件版本未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
   }
+  const dev = resolveSampleDevice(registry, instMap[instance], 'sensor_baro');
+  const devModel = dev ? dev.model : '';
+  const devInfo = deviceText(dev);
+  const devLead = devInfo ? `器件 ${devInfo}：` : '';
   const t = s.temperature;
   const p = s.pressure;
   const tTxt = (t !== null && t !== undefined && Number.isFinite(t)) ? `, Temp: ${t.toFixed(2)} C` : '';
   const detail = (p !== null && p !== undefined) ? `${rate} Hz, ${(p / 100).toFixed(2)} hPa${tTxt}` : `${rate} Hz`;
-  if (fails.length) return { name, status: FAIL, detail: `${[...fails, ...warns].join('；')} (${detail}${note})` };
-  if (warns.length) return { name, status: WARN, detail: `${warns.join('；')}（实测 ${detail}）——按未校准判据不判坏` };
-  return { name, status: PASS, detail: `刷新率 ${detail}` };
+  if (fails.length) return { name, status: FAIL, device: devModel, detail: `${devLead}${[...fails, ...warns].join('；')} (${detail}${note})` };
+  if (warns.length) return { name, status: WARN, device: devModel, detail: `${devLead}${warns.join('；')}（实测 ${detail}）——按未校准判据不判坏` };
+  return { name, status: PASS, device: devModel, detail: `刷新率 ${detail}` };
 }
 
 function numField(sample, key) {

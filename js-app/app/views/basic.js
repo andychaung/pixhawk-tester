@@ -8,6 +8,12 @@ import { toast, confirmDialog } from '../ui/overlay.js';
 
 const RULE_STAMP = 'R14-2026.10.24';
 
+// 测试项名 + 实际器件型号（由 dmesg 的驱动/总线行解析，见 core/sensors.js）。
+function resultTitle(r) {
+  const base = r.label || r.name || '';
+  return r.device ? `${base}（${r.device}）` : base;
+}
+
 export function createBasicView(root) {
   const selection = defaultSelection();
   const itemNodes = new Map();
@@ -255,7 +261,7 @@ export function createBasicView(root) {
     tr.append(
       h('td', { class: 'c-status' }, h('span', { class: `status-pill ${String(result.status).toLowerCase()}`, text: statusText(result.status) })),
       h('td', { class: 'c-group', text: result.groupLabel || '' }),
-      h('td', { class: 'c-name', title: result.label || result.name || '', text: result.label || result.name || '' }),
+      h('td', { class: 'c-name', title: resultTitle(result), text: resultTitle(result) }),
       h('td', { class: 'c-time', text: result.duration !== undefined ? fmtDuration(result.duration) : '—' }),
       h('td', { class: 'c-detail', title: result.detail || '', text: result.detail || '' }),
     );
@@ -311,7 +317,7 @@ export function createBasicView(root) {
       list.append(h('div', { class: `problem-item${r.status === 'WARN' ? ' warn' : ''}` },
         h('div', { class: 'pi-head' },
           h('span', { class: `status-pill ${String(r.status).toLowerCase()}`, text: statusText(r.status) }),
-          h('span', { class: 'pi-name', text: `${i + 1}. ${r.label || r.name}` }),
+          h('span', { class: 'pi-name', text: `${i + 1}. ${resultTitle(r)}` }),
           h('span', { class: 'muted small', text: r.groupLabel || '' })),
         h('div', { class: 'pi-body', text: r.detail || '' })));
     });
@@ -326,7 +332,7 @@ export function createBasicView(root) {
       return;
     }
     detailBody.append(h('div', { class: 'hint-line', style: 'margin-bottom:8px' },
-      `测试项目：${r.label || r.name}\n状态：${statusText(r.status)}    分组：${r.groupLabel || ''}`
+      `测试项目：${resultTitle(r)}\n状态：${statusText(r.status)}    分组：${r.groupLabel || ''}`
       + `    耗时：${r.duration !== undefined ? fmtDuration(r.duration) : '—'}`));
     detailBody.append(h('pre', { text: r.detail || '（无详细信息）' }));
   }
@@ -601,7 +607,7 @@ export function createBasicView(root) {
           progressBar.style.width = `${Math.round((done / ids.length) * 100)}%`;
           progressText.textContent = `${done} / ${ids.length}`;
           ctx.log(result.status === 'PASS' ? 'info' : result.status === 'FAIL' ? 'err' : 'warn',
-            `${result.groupLabel} / ${result.label}：${result.status} — ${result.detail}`);
+            `${result.groupLabel} / ${resultTitle(result)}：${result.status} — ${result.detail}`);
           renderResults();
         },
         onLog(level, message) {
@@ -680,7 +686,7 @@ export function createBasicView(root) {
     lines.push(`总耗时：${duration.toFixed(1)} s`);
     lines.push('='.repeat(72));
     for (const r of results) {
-      lines.push(`[${r.status}] ${r.groupLabel || ''} / ${r.label || r.name}`
+      lines.push(`[${r.status}] ${r.groupLabel || ''} / ${resultTitle(r)}`
         + `${r.duration !== undefined ? ` (${fmtDuration(r.duration)})` : ''}`);
       lines.push(`    ${r.detail || ''}`);
     }
