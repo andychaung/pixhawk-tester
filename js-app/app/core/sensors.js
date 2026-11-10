@@ -16,8 +16,24 @@ export const FAIL = 'FAIL';
 export const WARN = 'WARN';
 export const SKIP = 'SKIP';
 
+/**
+ * 各路默认发布速率与下限（2026-11-10 复核，PX4 1.17.0 @ d6f12ad，
+ * 台架 ZettaTree ZP-MH743，HW FMUM 0x003，固件默认 IMU_GYRO_RATEMAX=400）：
+ *   gyro  BMI088(SPI3) / ICM42688P(SPI2) / ICM42670P(SPI1) 均 400 Hz
+ *         （imu_gyro_parameters.c: PARAM_DEFINE_INT32(IMU_GYRO_RATEMAX, 400)；
+ *          三路 FIFO 驱动都按 ConfigureSampleRate(get_max_rate_hz()) 取 2500 µs 一批）
+ *   accel ICM42688P / ICM42670P 400 Hz；BMI088 实测 199 Hz
+ *         （本板该路走 2×interval 备份调度，8 样本/5 ms 一批；参数提到 800 时
+ *          实测 399 Hz，随参数成比例 → 是驱动调度方式，不是掉速故障）
+ *   mag   BMM150 20 Hz（BMM150.cpp: 配置成功后 ScheduleOnInterval(50 ms)）
+ *   baro  BMP388 ×2 23.1 Hz（osr 16X/2X，43300 µs 一次强制转换）
+ * 下限 = 默认速率 × 0.8，容忍 uorb top 2 s 窗口统计抖动。
+ * 注意 BMI088 加计不能按 400 取 320：默认配置下的好板只有 199 Hz，会被误判掉速。
+ */
 export const FALLBACK_RATE_MIN = { gyro: 50, accel: 50, mag: 16, baro: 18 };
 
+// 未知硬件版本（或该版本/该路未收录）时只用上面的保守兜底值，结论只能是 WARN：
+// 50 Hz 的陀螺兜底放得过「该跑 400 却只跑 100」的掉速，拿到 PASS 就是虚假数据。
 export const RATE_BASELINES = {
   '0x003': {
     sensor_gyro: { 0: 320, 1: 320, 2: 320 },
@@ -44,6 +60,8 @@ const BARO_MAX = 120000.0;
 const BARO_PAIR_MAX_DIFF = 500.0;
 const TEMP_MIN = -40.0;
 const TEMP_MAX = 85.0;
+// GPS 刷新率随接收机型号/配置（典型 5–10 Hz）；2 Hz 只用来判「还在更新」，
+// 不参与定位精度判定，避免不同波特率/星况下把在位 GPS 判成故障。
 const GPS_RATE_MIN = 2.0;
 const BATT_AGE_MAX = 3.0;
 
