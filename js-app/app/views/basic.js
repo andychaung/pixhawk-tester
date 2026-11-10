@@ -484,6 +484,7 @@ export function createBasicView(root) {
       if (postReset) {
         // 手动重连同样不自动开测：参数刚恢复默认，等操作员确认。
         postReset = false;
+        updateOverall();
         ctx.status('飞控已按默认配置重新连接，请点击「运行选中」', 'warn');
       }
     } catch (err) {
@@ -760,6 +761,7 @@ export function createBasicView(root) {
     if (!yes) { ctx.log('info', '已取消恢复默认配置'); return; }
 
     ctx.log('warn', '操作员确认：恢复默认配置（reset_all → 等待落盘 → 核对 → 保存 → reboot）');
+    if (autoRunTimer) { clearTimeout(autoRunTimer); autoRunTimer = null; }
     clearResults();
     maintenance = true;
     applyMaintenanceUI(true);
