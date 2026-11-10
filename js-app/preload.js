@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld('native', {
   },
 
   chooseSerial: (portId) => ipcRenderer.invoke('serial:choose', portId),
-  requestSerialPort: () => ipcRenderer.invoke('serial:request'),
+  requestSerialPort: (options) => ipcRenderer.invoke('serial:request', options),
   preferSerialVendor: (vid) => ipcRenderer.invoke('serial:prefer-vendor', vid),
   requestUsbDevice: () => ipcRenderer.invoke('usb:request'),
   chooseUsb: (deviceId) => ipcRenderer.invoke('usb:choose', deviceId),

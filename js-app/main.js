@@ -533,6 +533,9 @@ let pendingUsb = null;
 // 产线烧录等待 bootloader 串口时置为 0x3162：现场常同时挂着别的飞控（比如 ArduPilot
 // 0x1209 也是 PX4 系 VID），不能弹选择框让人点，直接把这块板的串口选中。
 let serialPreferredVendor = null;
+// 检测页自动连接时由主进程代调 requestPort（带用户手势）。此时若串口不唯一且认不出飞控，
+// 直接放弃本次请求，不能弹选择框打断产线。
+let serialAutoMode = false;
 
 function serialPortInfo(p) {
   return {
@@ -588,12 +591,14 @@ function installDeviceHandlers(ses) {
         return;
       }
     }
-    // 只有一个候选或能明确认出 PX4：直接选，不打断操作员
+    // 只有一个候选或能明确认出 PX4/ArduPilot：直接选，不打断操作员
     if (ports.length === 1 || ports.filter(looksLikePixhawk).length === 1) {
       callback(preferred.portId);
       if (mainWindow) mainWindow.webContents.send('serial:auto-selected', preferred);
       return;
     }
+    // 自动扫描模式下面临多个无法识别的串口：静默放弃，等操作员手动选择
+    if (serialAutoMode) { callback(''); return; }
     if (pendingSerial) settleSerial('');
     pendingSerial = {
       ports,
@@ -937,18 +942,23 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('serial:request', async () => {
+  ipcMain.handle('serial:request', async (_e, options = {}) => {
     if (!mainWindow) return { ok: false, result: 'no-window' };
+    serialAutoMode = Boolean(options && options.auto);
     try {
+      // 把 requestPort 拿到的 SerialPort 存回页面，自动连接可直接用它，
+      // 避免 getPorts() 里残留的已拔掉设备被再次选中。
       const result = await mainWindow.webContents.executeJavaScript(
-        'navigator.serial.requestPort()'
-        + '.then((p) => (p ? "ok" : "empty"))'
-        + '.catch((e) => "err:" + ((e && e.name) || "Error") + ":" + ((e && e.message) || e))',
+        '(window.__serialAutoGranted = null, navigator.serial.requestPort()'
+        + '.then((p) => { window.__serialAutoGranted = p || null; return p ? "ok" : "empty"; })'
+        + '.catch((e) => "err:" + ((e && e.name) || "Error") + ":" + ((e && e.message) || e)))',
         true,
       );
       return { ok: result === 'ok', result: String(result) };
     } catch (err) {
       return { ok: false, result: String((err && err.message) || err) };
+    } finally {
+      serialAutoMode = false;
     }
   });
 
