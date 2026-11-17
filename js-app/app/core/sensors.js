@@ -18,20 +18,27 @@ export const SKIP = 'SKIP';
 
 /**
  * 发布率下限：陀螺/加计按**飞控当前参数** IMU_GYRO_RATEMAX 计算，不再写死 400。
+ * 每路比例按**器件型号**查表，不按硬件版本号：V6X 各修订（FMUM 0x001/0x002/0x003…）
+ * 只是贴装芯片组合不同，发布调度由驱动决定，按型号查表即覆盖全部修订版。
  *
  * PX4 1.17.0（imu_gyro_parameters.c: PARAM_DEFINE_INT32(IMU_GYRO_RATEMAX, 400)；
  * PX4Accelerometer::get_max_rate_hz() = constrain(该参数, 100, 4000)）：
- *   gyro  BMI088 / ICM42688P / ICM42670P —— topic 速率 = 参数值
- *   accel ICM42688P / ICM42670P          —— topic 速率 = 参数值
- *   accel BMI088                         —— topic 速率 = 参数值 / 2
- *        （该路走 2×interval 备份调度，8 样本/5 ms 一批；参数 400 实测 199、
- *         800 实测 399，随参数成比例，是调度方式不是掉速故障）
+ *   gyro  各 IMU 驱动 —— topic 速率 = 参数值
+ *         （BMI088 陀螺 DRDY 实测正常；ICM20649 源码 DataReadyInterruptConfigure
+ *           直接 return false，走 ScheduleOnInterval 全率）
+ *   accel ICM42688P / ICM42670P / ICM20649 —— topic 速率 = 参数值
+ *         （前两者实测全率；ICM20649 加计与陀螺同批 FIFO 读出，源码确认全率）
+ *   accel BMI088 / BMI055 —— topic 速率 = 参数值 / 2
+ *         （该路走 2×interval 备份调度，8 样本/5 ms 一批；参数 400 实测 199、
+ *           800 实测 399，随参数成比例，是调度方式不是掉速故障）
  * 下限 = 参数值 × 该路比例 × 0.8，容忍 uorb top 2 s 窗口统计抖动。
  * 参数读不到时按固件默认 400 计算，但 basis='default' 只能给 WARN。
  *
  * mag/baro 在 1.17 没有可配置的发布率参数，由驱动固定：
  *   BMM150 20 Hz（BMM150.cpp: 配置成功后 ScheduleOnInterval(50 ms)）
- *   BMP388 ×2 23.1 Hz（osr 16X/2X，43300 µs 一次强制转换）
+ *   BMP388 23.1 Hz（osr 16X/2X，43300 µs 一次强制转换）
+ * 型号未收录（如新修订的 ICM-45686 / ICP20100）：调度/标称率未经实测或源码确认，
+ * 取半率/保守下限只抓严重掉速，在 PASS 里说明，不逐台报 WARN。
  */
 export const FALLBACK_RATE_MIN = { gyro: 50, accel: 50, mag: 16, baro: 18 };
 
@@ -40,23 +47,23 @@ const IMU_RATE_MIN_HZ = 100;              // 固件 constrain 下限
 const IMU_RATE_MAX_HZ = 4000;             // 固件 constrain 上限
 const RATE_RATIO = 0.8;
 
-// 0x003 各 IMU topic 发布率 / IMU_GYRO_RATEMAX 的实测比例（见上方说明）。
-export const IMU_RATE_SCALE = {
-  '0x003': {
-    sensor_gyro: { 0: 1, 1: 1, 2: 1 },
-    sensor_accel: { 0: 0.5, 1: 1, 2: 1 },
-  },
+// 陀螺：各 IMU 驱动 topic 速率 = 参数值（依据见文件头）。
+export const GYRO_RATE_SCALE = {
+  'BMI088': 1, 'BMI055': 1, 'ICM-42688-P': 1, 'ICM-42670-P': 1, 'ICM-20649': 1,
 };
 
-// 未知硬件版本（或该版本/该路未收录）时只用上面的保守兜底值，结论只能是 WARN：
-// 50 Hz 的陀螺兜底放得过「该跑 400 却只跑 100」的掉速，拿到 PASS 就是虚假数据。
-// 0x003 的 mag/baro 固定下限：20×0.8=16；23.1×0.8=18.5→18（向下取整更保守）。
-export const RATE_BASELINES = {
-  '0x003': {
-    sensor_mag: { 0: 16 },
-    sensor_baro: { 0: 18, 1: 18 },
-  },
+// 加计：BMI088/BMI055 半率备份调度（实测）；其余已确认全率。
+export const ACCEL_RATE_SCALE = {
+  'BMI088': 0.5, 'BMI055': 0.5, 'ICM-42688-P': 1, 'ICM-42670-P': 1, 'ICM-20649': 1,
 };
+
+// 型号未收录时的加计/陀螺保守比例：半率下限仍能抓「该跑 400 却只跑 <160」的严重掉速，
+// 又不会把 DRDY 未布线导致的正常半率误判 FAIL。
+const CONSERVATIVE_IMU_SCALE = 0.5;
+
+// mag/baro 固定下限：20×0.8=16；23.1×0.8=18.5→18（向下取整更保守）。
+export const MAG_RATE_MIN = { 'BMM150': 16 };
+export const BARO_RATE_MIN = { 'BMP388': 18 };
 
 const GYRO_BIAS_SUSPECT = 0.05;
 const GYRO_BIAS_MAX = 0.175;
@@ -150,11 +157,12 @@ export function parseListener(text) {
 const MODEL_NAMES = {
   bmi088: 'BMI088', bmi088_accel: 'BMI088', bmi088_gyro: 'BMI088',
   bmi055: 'BMI055', bmi055_accel: 'BMI055', bmi055_gyro: 'BMI055',
-  icm42688p: 'ICM-42688-P', icm42670p: 'ICM-42670-P',
+  icm42688p: 'ICM-42688-P', icm42670p: 'ICM-42670-P', icm45686: 'ICM-45686',
   icm40609d: 'ICM-40609-D', icm20649: 'ICM-20649', icm20689: 'ICM-20689',
   icm20948: 'ICM-20948', icm20602: 'ICM-20602', mpu6000: 'MPU-6000', mpu6500: 'MPU-6500',
   bmm150: 'BMM150', bmm350: 'BMM350',
   bmp388: 'BMP388', bmp390: 'BMP390', bmp280: 'BMP280', bmp085: 'BMP085', bmp581: 'BMP581',
+  icp20100: 'ICP20100',
   ms5611: 'MS5611', ms5607: 'MS5607', spl06: 'SPL06', dps310: 'DPS310',
   ist8310: 'IST8310', ist8308: 'IST8308',
   ak09916: 'AK09916', ak8963: 'AK8963', hmc5883: 'HMC5883', lis3mdl: 'LIS3MDL',
@@ -162,7 +170,7 @@ const MODEL_NAMES = {
 };
 
 const MAG_DRIVER_RE = /^(bmm\d+|ist\d+|ak\d+|hmc\d+|lis3mdl|lsm303d|qmc\d+)$/;
-const BARO_DRIVER_RE = /^(bmp\d+|ms5\d{3}|spl06|dps\d+)$/;
+const BARO_DRIVER_RE = /^(bmp\d+|ms5\d{3}|spl06|dps\d+|icp20100)$/;
 
 function baseDriverName(driver) {
   return String(driver || '').toLowerCase().replace(/_(accel|gyro|mag|baro|temp|imu\d*)$/, '');
@@ -300,17 +308,25 @@ export async function sampleTopic(conn, state, topic, { force = false } = {}) {
   return map;
 }
 
-export function rateMinFor(state, conn, topic, instance, kind) {
-  const ver = state?.hwVersion || null;
+/**
+ * 单路发布率下限。model 为该实例的器件型号（listener device_type / dmesg 解析），
+ * 与硬件版本号无关：同一驱动在任何修订版上的调度方式相同。
+ * basis: param=按当前参数×已确认比例；default=参数读不到按固件默认（WARN）；
+ *        baseline=驱动固定率；conservative=型号未收录取保守下限（PASS 里说明）；
+ *        fallback=连型号都识别不出（WARN）。
+ */
+export function rateMinFor(state, topic, instance, kind, model = '') {
+  const has = (t, k) => Object.prototype.hasOwnProperty.call(t, k);
 
   // 陀螺/加计：下限跟着飞控当前 IMU_GYRO_RATEMAX 走。
   if (topic === 'sensor_gyro' || topic === 'sensor_accel') {
-    if (!ver) return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback', nominal: null, configured: null, scale: null };
-    const scale = IMU_RATE_SCALE[ver]?.[topic]?.[instance];
-    if (scale === undefined) {
-      return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback', nominal: null, configured: null, scale: null };
+    const table = topic === 'sensor_gyro' ? GYRO_RATE_SCALE : ACCEL_RATE_SCALE;
+    const known = !!model && has(table, model);
+    const scale = known ? table[model] : (model ? CONSERVATIVE_IMU_SCALE : null);
+    if (scale === null) {
+      return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback', nominal: null, configured: null, scale: null, model };
     }
-    const raw = Number(state.imuGyroRateMax);
+    const raw = Number(state?.imuGyroRateMax);
     const hasParam = Number.isFinite(raw) && raw > 0;
     const configured = hasParam
       ? Math.min(Math.max(raw, IMU_RATE_MIN_HZ), IMU_RATE_MAX_HZ)
@@ -321,16 +337,20 @@ export function rateMinFor(state, conn, topic, instance, kind) {
       nominal,
       configured,
       scale,
-      basis: hasParam ? 'param' : 'default',
+      basis: hasParam ? (known ? 'param' : 'conservative') : 'default',
+      model,
     };
   }
 
   // 磁力计/气压计：1.17 无速率参数，按驱动固定值。
-  if (ver) {
-    const v = RATE_BASELINES[ver]?.[topic]?.[instance];
-    if (v !== undefined) return { min: v, basis: 'baseline', nominal: null, configured: null, scale: null };
+  const fixed = topic === 'sensor_mag' ? MAG_RATE_MIN : BARO_RATE_MIN;
+  if (model && has(fixed, model)) {
+    return { min: fixed[model], basis: 'baseline', nominal: null, configured: null, scale: null, model };
   }
-  return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback', nominal: null, configured: null, scale: null };
+  if (model) {
+    return { min: FALLBACK_RATE_MIN[kind], basis: 'conservative', nominal: null, configured: null, scale: null, model };
+  }
+  return { min: FALLBACK_RATE_MIN[kind], basis: 'fallback', nominal: null, configured: null, scale: null, model };
 }
 
 const vec3 = (s) => (s && s.x !== null && s.y !== null && s.z !== null)
@@ -543,12 +563,13 @@ async function gyroClipCorroboration(conn, instance) {
 }
 
 export async function judgeVecSensor(conn, state, name, topic, axisName, unit, kind, instance) {
-  const { min: rateMin, basis, nominal, configured, scale } = rateMinFor(state, conn, topic, instance, kind);
   const table = state.uorbTop || {};
   const topicRates = table[topic] || {};
   const fails = [];
   const registry = await sensorRegistry(conn);
   let instMap = await sampleTopic(conn, state, topic);
+  const model0 = resolveSampleDevice(registry, instMap?.[instance], topic)?.model || '';
+  const { min: rateMin, basis, nominal, configured, scale } = rateMinFor(state, topic, instance, kind, model0);
 
   if (topicRates[instance] === undefined) {
     const avail = Object.keys(topicRates).sort().join(',') || '无';
@@ -573,7 +594,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   const nominalTxt = (basis === 'param' || basis === 'default') && nominal
     ? `，该路标称 ${Math.round(nominal)} Hz`
       + (scale && scale !== 1 ? `（IMU_GYRO_RATEMAX ${Math.round(configured)} Hz × ${scale}）` : '')
-    : '';
+    : basis === 'conservative'
+      ? `，器件 ${model0} 发布调度未收录，按半率保守下限`
+      : '';
   if (rate < rateMin - 1) fails.push(`刷新率 ${rate} Hz < 下限 ${rateMin.toFixed(0)} Hz${nominalTxt}（发布过慢）`);
 
   let { path, plaus, warns, notes, valTxt } = contentJudge(kind, axisName, unit, instMap, instance);
@@ -626,10 +649,13 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (dt) detail += `, ${dt}`;
   if ((kind === 'gyro' || kind === 'accel') && s.clip) detail += `, clip=${JSON.stringify(s.clip)}/${s.samples}`;
   if (basis === 'fallback') {
-    warns.push(`硬件版本未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
+    warns.push(`器件型号未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
   } else if (basis === 'default') {
     warns.push(`IMU_GYRO_RATEMAX 未读到，按固件默认 ${IMU_RATE_DEFAULT_HZ} Hz 计算下限`
       + ` ${rateMin.toFixed(0)} Hz，未与当前参数比对，不代表达标`);
+  } else if (basis === 'conservative') {
+    notes.push(`器件 ${model0} 的发布调度未收录，按保守下限 ${rateMin.toFixed(0)} Hz 判定`
+      + `（只抓严重掉速，未与标称率比对）`);
   }
 
   if (fails.length) {
@@ -694,7 +720,10 @@ export async function testBaro(conn, state, instance) {
       detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）${missTxt}` };
   }
   const rate = rates[instance];
-  const { min: rateMin, basis } = rateMinFor(state, conn, 'sensor_baro', instance, 'baro');
+  const model0 = resolveSampleDevice(registry, instMap[instance], 'sensor_baro')?.model || '';
+  const { min: rateMin, basis } = rateMinFor(state, 'sensor_baro', instance, 'baro', model0);
+  const consNote = basis === 'conservative'
+    ? `；器件 ${model0} 标称发布率未收录，按保守下限 ${rateMin} Hz 判定（只抓严重掉速）` : '';
   const fails = [];
   if (rate < rateMin - 1) fails.push(`刷新率 ${rate} Hz < ${rateMin} Hz（发布过慢）`);
 
@@ -728,7 +757,7 @@ export async function testBaro(conn, state, instance) {
   }
   fails.push(...c.path, ...c.plaus);
   if (basis === 'fallback') {
-    warns.push(`硬件版本未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
+    warns.push(`器件型号未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
   }
   const dev = resolveSampleDevice(registry, instMap[instance], 'sensor_baro');
   const devModel = dev ? dev.model : '';
@@ -740,7 +769,7 @@ export async function testBaro(conn, state, instance) {
   const detail = (p !== null && p !== undefined) ? `${rate} Hz, ${(p / 100).toFixed(2)} hPa${tTxt}` : `${rate} Hz`;
   if (fails.length) return { name, status: FAIL, device: devModel, detail: `${devLead}${[...fails, ...warns].join('；')} (${detail}${note})` };
   if (warns.length) return { name, status: WARN, device: devModel, detail: `${devLead}${warns.join('；')}（实测 ${detail}）——按未校准判据不判坏` };
-  return { name, status: PASS, device: devModel, detail: `刷新率 ${detail}` };
+  return { name, status: PASS, device: devModel, detail: `刷新率 ${detail}${consNote}` };
 }
 
 function numField(sample, key) {
