@@ -51,6 +51,9 @@ KNOWN_CRC = {
     253: 83,  # STATUSTEXT
 }
 
+# 需要导出的枚举（位掩码 → 名称），供 ArduPilot 后端解读 SYS_STATUS 的传感器位
+WANT_ENUMS = ('MAV_SYS_STATUS_SENSOR', 'MAV_SYS_STATUS_SENSOR_EXTENDED')
+
 
 def find_xml_dir(arg):
     if arg:
@@ -68,6 +71,7 @@ def main():
     # common.xml 自身 include 了 standard.xml / minimal.xml，但 MAVXML 不会自动展开，
     # 因此这里逐个解析后按消息 ID 合并（三个文件的消息互不重号）。
     messages = {}
+    all_enums = {}
     for name in ('common.xml', 'standard.xml', 'minimal.xml'):
         xml_path = os.path.join(xml_dir, name)
         if not os.path.isfile(xml_path):
@@ -78,6 +82,14 @@ def main():
             if m.id is None or m.name is None:
                 continue
             messages[int(m.id)] = m
+        for e in xml.enum:
+            all_enums[e.name] = {int(en.value): en.name for en in e.entry if en.value is not None}
+
+    enums = {}
+    for name in WANT_ENUMS:
+        if name not in all_enums:
+            raise SystemExit('枚举未找到: %s' % name)
+        enums[name] = all_enums[name]
 
     defs = []
     for m in messages.values():
@@ -96,6 +108,10 @@ def main():
                 'l': f.wire_length,
                 'a': int(f.array_length or 0),
                 'x': 1 if idx >= base_count else 0,
+                # 官方单位（pymavlink 把 XML 的 units 属性包在方括号里）
+                'u': (f.units or '').strip('[]'),
+                # 官方 multiplier（部分整数字段带显式倍率，如 1e-3；也有 '360/255' 这类表达式）
+                'm': str(f.multiplier) if f.multiplier else '',
             })
         defs.append({
             'id': int(m.id),
@@ -133,6 +149,7 @@ def main():
     lines.append(' *')
     lines.append(' * 字段类型：u8/i8/u16/i16/u32/i32/u64/i64/f32/f64/char')
     lines.append(' * 字段属性：n=名称 t=类型 o=线序偏移 l=字节长度 a=数组长度 x=是否扩展字段')
+    lines.append(' *           u=官方单位 m=官方倍率（空字符串表示无显式倍率）')
     lines.append(' */')
     lines.append('')
     lines.append('export const MAVLINK_DEFS = {')
@@ -140,14 +157,25 @@ def main():
         lines.append('  %d: { name: %s, crcExtra: %d, len: %d, minLen: %d, fields: [' % (
             d['id'], json.dumps(d['name']), d['crc'], d['len'], d['minLen']))
         for f in d['fields']:
-            lines.append("    { n: '%s', t: '%s', o: %d, l: %d, a: %d, x: %d }," % (
-                f['n'], f['t'], f['o'], f['l'], f['a'], f['x']))
+            lines.append("    { n: '%s', t: '%s', o: %d, l: %d, a: %d, x: %d, u: %s, m: %s }," % (
+                f['n'], f['t'], f['o'], f['l'], f['a'], f['x'],
+                json.dumps(f['u'], ensure_ascii=False), json.dumps(f['m'])))
         lines.append('  ] },')
     lines.append('};')
     lines.append('')
     lines.append('export const MAVLINK_DEFS_BY_NAME = Object.fromEntries(')
     lines.append('  Object.values(MAVLINK_DEFS).map((d) => [d.name, d]),')
     lines.append(');')
+    lines.append('')
+    lines.append('/** 位掩码枚举：值 → 官方名称（供 SYS_STATUS 传感器位解读）。 */')
+    lines.append('export const MAV_ENUMS = {')
+    for name in WANT_ENUMS:
+        entries = enums[name]
+        lines.append('  %s: {' % name)
+        for value in sorted(entries):
+            lines.append("    %d: '%s'," % (value, entries[value]))
+        lines.append('  },')
+    lines.append('};')
     lines.append('')
     with open(out_path, 'w', encoding='utf-8', newline='\n') as fp:
         fp.write('\n'.join(lines))

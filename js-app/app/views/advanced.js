@@ -752,7 +752,7 @@ export function createAdvancedView(root) {
       busy = true; runBtn.disabled = true; runBtn.textContent = '检查中…';
       progress.textContent = '读取 ifconfig eth0 并 ping 4 包…';
       try {
-        const res = await captureEthernet(ctx.conn);
+        const res = await captureEthernet(ctx.conn, ctx.state);
         session.result = res;
         record(test, res);
         progress.textContent = '检查完成。';

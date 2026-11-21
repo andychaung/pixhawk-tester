@@ -4,6 +4,7 @@ import { judgeVecSensor, testBaro, testGps, testBattery, clearSensorCache } from
 import { testFramRead, testParamStoreReadable, testFramWriteRoundtrip, testBaseEeprom, testImuEeprom, testSdCard } from './memory.js';
 import { testDmesg, testIo, testEthernetPhy, testEthernetPing } from './hardware.js';
 import { testCanLoopback } from './can.js';
+import { buildApGroups, ensureApTelemetry } from './ardupilot.js';
 import { FW } from './fwdetect.js';
 import { defaultTopology } from './topology.js';
 
@@ -16,6 +17,8 @@ export const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'gps', 'batt
  * 由各自检测项在板上确认「不存在」后判 SKIP。
  */
 export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
+  // ArduPilot 与自定义固件都没有 NSH shell：检测项全部走 MAVLink 数据源，项目清单也不同。
+  if (firmware === FW.ARDUPILOT || firmware === FW.GENERIC) return buildApGroups(topology);
   const t = { ...defaultTopology(), ...(topology || {}) };
   const groups = [];
 
@@ -136,6 +139,16 @@ export async function runSelected(conn, state, selectedIds, {
   const results = [];
 
   const needsUorb = [...selected].some((id) => /^(gyro|accel|mag|baro|gps|battery):/.test(id));
+  if (state.firmwareType === FW.ARDUPILOT) {
+    // ArduPilot：订阅 MAVLink 数据流并等第一批数据到位（不等就判会误报"没数据"）
+    onLog('info', '订阅 ArduPilot MAVLink 数据流…');
+    const t = await ensureApTelemetry(conn, state);
+    if (t) {
+      await t.waitFor((x) => x.imu.length >= 5 || !!x.sys, 2000);
+      onLog('info', `ArduPilot 遥测：IMU 采样 ${t.imu.length} 条，`
+        + `${t.sys ? '已收到 SYS_STATUS' : '未收到 SYS_STATUS'}`);
+    }
+  }
   if (needsUorb) {
     onLog('info', '采 uorb top 速率表（内核 2s 窗口）…');
     state.uorbTop = await conn.getUorbTop({ force: true });

@@ -340,6 +340,14 @@ export class MavlinkCodec {
     return this.encode(MAV.PARAM_REQUEST_READ, p);
   }
 
+  paramRequestList(targetSystem = 1, targetComponent = 1) {
+    // 官方线序：target_system u8@0, target_component u8@1, pad u8[2]@2
+    const p = new Uint8Array(4);
+    p[0] = targetSystem;
+    p[1] = targetComponent;
+    return this.encode(MAV.PARAM_REQUEST_LIST, p);
+  }
+
   paramSet(paramId, value, paramType = 9, targetSystem = 1, targetComponent = 1) {
     // 官方线序：param_value f32@0, target_system@4, target_component@5, param_id char[16]@6, param_type@22
     const p = new Uint8Array(23);

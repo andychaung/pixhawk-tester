@@ -3,8 +3,9 @@
 import { ctx, describePort, looksPixhawkPort } from '../ui/session.js';
 import { blockAutoConnect } from '../ui/autoconnect.js';
 import { buildPlan, defaultSelection, runSelected } from '../core/registry.js';
-import { detectFirmware } from '../core/fwdetect.js';
+import { detectFirmware, boardFromShell, FW } from '../core/fwdetect.js';
 import { detectTopology, defaultTopology, topologySummary } from '../core/topology.js';
+import { ensureApTelemetry, detectApTopology } from '../core/ardupilot.js';
 import { restoreFirmwareDefaults, FactoryResetError } from '../core/factory-reset.js';
 import { ensureTestRate, RateConfigError, TEST_IMU_RATE_HZ } from '../core/rate-config.js';
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
@@ -227,12 +228,27 @@ export function createBasicView(root) {
   async function refreshPlan({ log = true } = {}) {
     if (!ctx.conn) return null;
     const fw = await detectFirmware(ctx.conn);
-    const topo = await detectTopology(ctx.conn, ctx.state, { firmwareType: fw.type });
     ctx.state.firmware = fw;
     ctx.state.firmwareType = fw.type;
+
+    let topo;
+    if (fw.type === FW.ARDUPILOT || fw.type === FW.GENERIC) {
+      // 无 NSH shell 的固件：在位硬件只能从 MAVLink 消息推（SYS_STATUS 传感器位）
+      const t = await ensureApTelemetry(ctx.conn, ctx.state);
+      if (t) await t.waitFor((x) => !!x.sys, 2500);
+      topo = detectApTopology(t);
+    } else {
+      topo = await detectTopology(ctx.conn, ctx.state, { firmwareType: fw.type });
+    }
     ctx.state.topology = topo;
     if (fw.board) ctx.state.board = fw.board;
-    if (fw.type === 'px4') {
+    if (fw.type === FW.PX4) {
+      if (!fw.board) {
+        // 板型名（px4_fmu-v6x 之类）只在 NSH `ver all` 里：心跳判出 PX4 时没顺带取
+        const shell = await ctx.conn.sendNshCommand('ver all', { timeout: 4.0, maxRetries: 0 }).catch(() => '');
+        const b = boardFromShell(shell);
+        if (b) { fw.board = b; fw.evidence.push(`板型标识：${b}`); }
+      }
       const hw = await ctx.conn.getHwVersion().catch(() => null);
       if (hw) ctx.state.hwVersion = hw;
     }
@@ -550,7 +566,16 @@ export function createBasicView(root) {
 
   /** 「恢复默认配置」只在已连接、且没有测试/维护动作时可用。 */
   function updateResetBtn() {
-    resetBtn.disabled = !ctx.connected || ctx.connecting || running || maintenance;
+    resetBtn.disabled = !ctx.connected || ctx.connecting || running || maintenance || !hasNsh();
+    resetBtn.title = hasNsh()
+      ? '把全部参数置为固件默认值并重启飞控（不可撤销）'
+      : '当前固件没有 NSH shell，恢复默认配置仅适用于 PX4';
+  }
+
+  /** NSH（listener/param 命令）只有 PX4 系有；其它固件走 MAVLink 通路。 */
+  function hasNsh() {
+    const fw = ctx.state?.firmwareType;
+    return !fw || fw === FW.PX4;
   }
 
   function updateConnCard() {
@@ -875,6 +900,7 @@ export function createBasicView(root) {
     if (maintenance) return;
     if (running) { toast('测试进行中，请先停止测试', 'warn'); return; }
     if (!ctx.connected || !ctx.conn) { toast('请先连接飞控', 'warn'); return; }
+    if (!hasNsh()) { toast('当前固件没有 NSH shell，恢复默认配置仅适用于 PX4', 'warn'); return; }
 
     const yes = await confirmDialog({
       title: '恢复默认配置',

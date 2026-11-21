@@ -202,6 +202,7 @@ export class PixhawkLink {
     this.paramResolvers = [];
     this.ackResolvers = [];
     this.statustext = [];
+    this.telemetry = [];
     this._unsub = null;
   }
 
@@ -217,7 +218,22 @@ export class PixhawkLink {
     this._unsub = null;
   }
 
+  /**
+   * 订阅所有 MAVLink 消息（ArduPilot 后端用：它没有 NSH shell，
+   * 传感器数据只能从 MAVLink 消息流里取）。返回退订函数。
+   */
+  onTelemetry(cb) {
+    this.telemetry.push(cb);
+    return () => {
+      const i = this.telemetry.indexOf(cb);
+      if (i >= 0) this.telemetry.splice(i, 1);
+    };
+  }
+
   _onMessage(msg) {
+    for (const cb of this.telemetry) {
+      try { cb(msg); } catch (err) { this.log('warn', `遥测回调异常: ${err}`); }
+    }
     if (msg.id === MAV.HEARTBEAT) {
       this.lastHeartbeat = Date.now();
       // 帧头里的 sysid/compid 不在 payload 里，合并进去供界面显示
@@ -288,7 +304,8 @@ export class PixhawkLink {
   }
 
   async requestAllStreams() {
-    const streams = [[1, 20], [2, 10], [3, 5], [6, 5], [10, 10], [11, 5]];
+    // 只用官方 MAV_DATA_STREAM 取值 0~8：PX4 与 ArduPilot 都认这套编号
+    const streams = [[1, 20], [2, 10], [3, 5], [6, 5]];
     for (const [id, rate] of streams) {
       try { await this.link.write(this.link.codec.requestDataStream(id, rate)); } catch (_) { /* noop */ }
     }
@@ -415,6 +432,21 @@ export class PixhawkLink {
     }
     if (Object.keys(table).length) this.uorbTop = table;
     return table;
+  }
+
+  /** 订阅一条 MAVLink 消息的发送频率（ArduPilot 用）。 */
+  async setMessageInterval(id, intervalUs) {
+    await this.link.write(this.link.codec.messageInterval(id, intervalUs));
+  }
+
+  /** 请求固件回一张消息（ArduPilot 的 AUTOPILOT_VERSION 等只按需回）。 */
+  requestMessage(id, timeout = 1500) {
+    return this.sendCommandLong(512, [id, 0, 0, 0, 0, 0, 0], timeout); // MAV_CMD_REQUEST_MESSAGE
+  }
+
+  /** 拉全量参数表（ArduPilot 参数区可读性检查）。 */
+  async requestParamList() {
+    await this.link.write(this.link.codec.paramRequestList(this.targetSystem, this.targetComponent));
   }
 
   async readParam(paramId, timeout = 2000) {

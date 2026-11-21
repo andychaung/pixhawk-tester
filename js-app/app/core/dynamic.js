@@ -113,7 +113,20 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const round = (v, n = 3) => (Number.isFinite(v) ? Number(v.toFixed(n)) : v);
 const axisVal = (v, axis) => (axis === 'x' ? v.x : axis === 'y' ? v.y : v.z);
 
+/**
+ * 动态采集依赖 PX4 的 NSH（listener）通道。
+ * ArduPilot / 自定义固件没有 shell，这里直接拦下并说明原因，
+ * 免得操作员等一轮 NSH 超时后看到一堆看不懂的失败。
+ */
+export function assertNshChannel(state) {
+  const fw = state?.firmwareType;
+  if (fw && fw !== 'px4') {
+    throw new Error('当前固件没有 NSH shell（listener 采集通道只有 PX4 提供），该动态项不适用于本固件');
+  }
+}
+
 export async function captureSixFace(conn, state, face) {
+  assertNshChannel(state);
   const map = await sampleTopic(conn, state, 'sensor_accel', { force: true });
   const s = map?.[0];
   if (!s || s.x === null || s.y === null || s.z === null) throw new Error('加速度计 IMU#1 无有效快照');
@@ -200,6 +213,7 @@ async function captureSamples(conn, state, topic, ms, onSample, interval = 260, 
 }
 
 export async function captureGyroBaseline(conn, state, ms = 1800, shouldStop = null) {
+  assertNshChannel(state);
   const samples = await captureSamples(conn, state, 'sensor_gyro', ms, null, 260, shouldStop);
   let peak = 0; let axis = '-';
   for (const s of samples) {
@@ -211,6 +225,7 @@ export async function captureGyroBaseline(conn, state, ms = 1800, shouldStop = n
 }
 
 export async function captureGyroAxis(conn, state, axis, ms = 5000, onSample, shouldStop = null) {
+  assertNshChannel(state);
   const samples = await captureSamples(conn, state, 'sensor_gyro', ms, onSample, 260, shouldStop);
   const peak = { x: 0, y: 0, z: 0 };
   let last = null;
@@ -244,6 +259,7 @@ export async function captureGyroAxis(conn, state, axis, ms = 5000, onSample, sh
 }
 
 export async function captureMagRotation(conn, state, ms = 14000, onSample, shouldStop = null) {
+  assertNshChannel(state);
   const samples = await captureSamples(conn, state, 'sensor_mag', ms, onSample, 300, shouldStop);
   if (samples.length < 2) return { status: FAIL, detail: '磁力计采样不足', samples: samples.length };
   const vecs = samples.map((s) => ({ x: s.x, y: s.y, z: s.z }));
@@ -281,6 +297,7 @@ function parseRcValues(raw) {
 }
 
 export async function captureRc(conn, state, ms = 6000, onSample) {
+  assertNshChannel(state);
   const end = Date.now() + ms;
   const frames = [];
   while (Date.now() < end) {
@@ -316,7 +333,8 @@ export async function captureRc(conn, state, ms = 6000, onSample) {
     + '确认采集期间是否真的拨动了 ≥2 个摇杆', data };
 }
 
-export async function captureEthernet(conn) {
+export async function captureEthernet(conn, state) {
+  assertNshChannel(state);
   const ifc = stripAnsi(await conn.sendNshCommand('ifconfig eth0', { timeout: 4.0, maxRetries: 1 }) || '');
   const ipM = /inet addr:\s*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/.exec(ifc);
   const macM = /HWaddr\s+([0-9a-fA-F:]{17})/.exec(ifc);
@@ -337,6 +355,7 @@ export async function captureEthernet(conn) {
 }
 
 export async function runCanDynamic(conn, state) {
+  assertNshChannel(state);
   const r = await testCanLoopback(conn, state);
   return { status: r.status, detail: r.detail, data: null };
 }
