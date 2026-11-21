@@ -1,6 +1,6 @@
 'use strict';
 
-// 离线自检：ArduPilot 检测后端（R15 判据模型，MAVLink 数据源）。
+// 离线自检：ArduPilot 检测后端（R17 判据模型，MAVLink 数据源）。
 // 只用构造出来的 MAVLink 消息，不连真机；验证单位换算、判据分级、
 // 运动门、复读确认、参数区语义、项目清单与动态通道守卫。
 
@@ -502,7 +502,7 @@ console.log('— 阈值与基线（只收紧不放松） —');
   ok(tight.gyroBiasFail.value === TH.gyroBiasFail.v, '基线只收紧可疑线，不动判坏线');
 }
 {
-  eq(AP_JUDGE_VERSION, 'R15', '判据版本是 R15');
+  eq(AP_JUDGE_VERSION, 'R17', '判据版本是 R17');
 }
 
 console.log('— 项目清单 —');
@@ -532,7 +532,7 @@ console.log('— 项目清单 —');
 }
 {
   const plan = buildPlan({ gyro: 1, accel: 1, mag: 1, baro: 1, gps: 1, battery: 1 }, { firmware: 'ardupilot' });
-  eq(plan.items.length, 18, `ArduPilot 计划共 18 项（实际 ${plan.items.length}）`);
+  eq(plan.items.length, 19, `ArduPilot 计划共 19 项（实际 ${plan.items.length}）`);
   ok(plan.items.every((i) => i.groupId && i.groupLabel), '每项都带分组信息');
 }
 

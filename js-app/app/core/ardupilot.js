@@ -64,6 +64,7 @@ export {
   testApKeyParams,
   testApParamRange,
   testApSensorBits,
+  testApBootState,
   testApBattery,
   testApGps,
   testApCan,

@@ -21,7 +21,7 @@
 
 import { AP_BASELINE, baselineAvailable, baselineSummary } from './ap-baseline.js';
 
-export const AP_JUDGE_VERSION = 'R15';
+export const AP_JUDGE_VERSION = 'R17';
 
 export const TH = Object.freeze({
   // ---- 静止门（所有静止类判据的前置条件）----

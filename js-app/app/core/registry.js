@@ -137,6 +137,8 @@ export async function runSelected(conn, state, selectedIds, {
   state.pingSelected = selected.has('hardware:ping');
   clearSensorCache(state);
   const results = [];
+  // 检测项之间要能互相印证（如健康位 vs 数据流结论），把已跑结果挂到 state 上
+  state.lastResults = results;
 
   const needsUorb = [...selected].some((id) => /^(gyro|accel|mag|baro|gps|battery):/.test(id));
   if (state.firmwareType === FW.ARDUPILOT) {
@@ -147,6 +149,12 @@ export async function runSelected(conn, state, selectedIds, {
       await t.waitFor((x) => x.imu.length >= 5 || !!x.sys, 2000);
       onLog('info', `ArduPilot 遥测：IMU 采样 ${t.imu.length} 条，`
         + `${t.sys ? '已收到 SYS_STATUS' : '未收到 SYS_STATUS'}`);
+      // 刚上电时驱动还在初始化，这时取数会把"没准备好"误判成"器件坏"。
+      // 等到 SYS_STATUS 到位且 IMU 数据流稳定出数，再开始判定。
+      const settleMs = Number(state?.apSettleTimeoutMs) || 8000;
+      const ready = await t.waitReady({ timeoutMs: settleMs });
+      state.apReady = ready;
+      onLog(ready.ready ? 'info' : 'warn', `板子就绪：${ready.reason}`);
     }
   }
   if (needsUorb) {

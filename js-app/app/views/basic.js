@@ -12,10 +12,10 @@ import { ensureTestRate, RateConfigError, TEST_IMU_RATE_HZ } from '../core/rate-
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
 import { toast, confirmDialog, showModal } from '../ui/overlay.js';
 
-const RULE_STAMP = 'R14-2026.10.24';
+const RULE_STAMP = 'R16-2026.11.21';
 const AP_RULE_STAMP = `${AP_JUDGE_VERSION}-2026.11.21`;
 
-/** 本轮用的是哪套判据：PX4 走 R14（NSH 通路），ArduPilot 走 R15（MAVLink 通路）。 */
+/** 本轮用的是哪套判据：PX4 走 R16（NSH 通路），ArduPilot 走 R17（MAVLink 通路）。 */
 function isApFirmware() {
   const fw = ctx.state?.firmwareType;
   return fw === FW.ARDUPILOT || fw === FW.GENERIC;
@@ -1016,6 +1016,26 @@ export function createBasicView(root) {
     return [...groups.values()];
   }
 
+  /**
+   * 开机自检信息：固件上电自述的未就绪消息（GPS 没定位、罗盘没标定、RC 没接……）。
+   * 生产板是初始化状态，这些属正常输出，报告里单列出来让人能看见，
+   * 但明确标注不参与器件健康判定。
+   */
+  function bootNoise() {
+    const r = results.find((x) => x.id === 'ap:bootstate');
+    if (!r) return null;
+    const ev = r.evidence || {};
+    return {
+      total: ev.total || 0,
+      init: ev.init || 0,
+      external: ev.external || 0,
+      other: ev.other || 0,
+      hardware: ev.hardware || 0,
+      externalLines: ev.externalLines || [],
+      hardwareLines: ev.hardwareLines || [],
+    };
+  }
+
   function buildReport() {
     const lines = [];
     const statusCount = (s) => results.filter((r) => r.status === s).length;
@@ -1036,6 +1056,10 @@ export function createBasicView(root) {
     if (isApFirmware()) {
       lines.push(`判据口径：${apJudgeSummary()}`);
       lines.push(`生效阈值：${thresholdSummary(resolveThresholds())}`);
+      if (ctx.state?.apReady) {
+        lines.push(`开机就绪：${ctx.state.apReady.reason}`
+          + `${ctx.state.apReady.ready ? '' : '（未就绪，相关判据结论可信度下降）'}`);
+      }
     }
     lines.push(`本轮：${results.length} 项 — 通过 ${statusCount('PASS')} / 失败 ${statusCount('FAIL')}`
       + ` / 警告 ${statusCount('WARN')} / 跳过 ${statusCount('SKIP')}`);
@@ -1043,6 +1067,14 @@ export function createBasicView(root) {
     if (matrix.length) {
       lines.push('传感器实例矩阵（逐实例结论 + 同板互证）：');
       lines.push(matrixText(matrix));
+    }
+    const noise = bootNoise();
+    if (noise && noise.total) {
+      lines.push('开机自检信息（初始化状态噪声，不参与器件判定）：');
+      lines.push(`  启动过程信息 ${noise.init} 条 / 外部条件未就绪 ${noise.external} 条`
+        + ` / 其它固件消息 ${noise.other} 条 / 提示硬件访问异常 ${noise.hardware} 条`);
+      for (const l of noise.externalLines) lines.push(`  外部条件未就绪：${l}`);
+      for (const l of noise.hardwareLines) lines.push(`  提示硬件访问异常（需人工确认）：${l}`);
     }
     const duration = results.reduce((n, r) => n + (r.duration || 0), 0);
     lines.push(`总耗时：${duration.toFixed(1)} s`);
@@ -1082,6 +1114,8 @@ export function createBasicView(root) {
         skip: results.filter((r) => r.status === 'SKIP').length,
       },
       sensorMatrix: sensorMatrix(),
+      bootNoise: bootNoise(),
+      ready: ctx.state?.apReady || null,
       items: results.map((r) => ({
         id: r.id,
         group: r.groupLabel || '',

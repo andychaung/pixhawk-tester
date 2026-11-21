@@ -12,6 +12,11 @@
  *   - 数据不足（没数据流 / 板子没放稳）→ SKIP，并写明"不是器件故障"；
  *   - 超差但无自证（零偏、噪声、模长偏离）→ WARN，要求复测，不计入不良率；
  *   - 每条结论都带证据（样本数、窗口、来源、统计量）与阈值出处。
+ *
+ * R17（产线初始化状态）：
+ *   生产板都是刚烧完的初始化状态，固件上电自报的一堆"没就绪"（GPS 没定位、
+ *   罗盘没标定、EKF 没收敛、RC 没接、PreArm 拦截）属正常输出，不是器件故障。
+ *   这些一律不参与器件判定，详见 core/ap-readiness.js。
  */
 
 import { MAV } from './mavlink.js';
@@ -22,6 +27,7 @@ import {
   motionGate, judgeGyro, judgeAccel, judgeMag, judgeBaro, judgeTemp, stats, axisStats, normStats,
 } from './ap-judge.js';
 import { peerRelation, relationNote, PEER_MODE } from './instances.js';
+import { classifySensorBits, SENSOR_BIT } from './ap-readiness.js';
 
 /** 采集窗口（秒）。50 Hz 的 IMU 流在 3 s 内有 ~150 帧，够算 σ 与中位。 */
 export const AP_WINDOW_MS = 3000;
@@ -406,6 +412,7 @@ async function runSensorItem(state, { name, kind, judge, waitMs }) {
         selfEvidence: !!f.verdict?.selfEvidence,
         peerMode: attr.get(f.inst)?.mode || '',
         peerNote: f.extra || attr.get(f.inst)?.note || '',
+        motion: !!f.evidence?.motion,
         frames: f.evidence?.frames ?? f.evidence?.n ?? null,
       })),
     },
@@ -868,6 +875,45 @@ export function detectApTopology(t) {
   };
 }
 
+/**
+ * 健康位 → 对应传感器检测项。
+ * 固件自报"已启用但不健康"时，要拿数据流结论交叉验证：
+ * 健康位在初始化过程中可能还没刷新，数据流才是器件是否真的在工作的直接证据。
+ */
+const BIT_ITEM = { gyro: 'ap:gyro', accel: 'ap:accel', mag: 'ap:mag', baro: 'ap:baro' };
+
+/** 取本轮已跑过的同名检测项结论（未跑过返回 null）。 */
+function sensorItemResult(state, key) {
+  const id = BIT_ITEM[key];
+  if (!id) return null;
+  const list = state?.lastResults || [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].id === id) return list[i];
+  }
+  return null;
+}
+
+/** 检测项是否因为"板子未静止"而跳过（这种跳过不是器件证据）。 */
+function isMotionSkip(r) {
+  if (!r) return false;
+  if (r.evidence?.motion) return true;
+  if (Array.isArray(r.evidence?.instances)) return r.evidence.instances.some((i) => i.motion);
+  return false;
+}
+
+/**
+ * 传感器位自检（R17：按位分级，剥离初始化状态噪声）。
+ *
+ * 旧口径是"已启用但未置健康位 → FAIL"，在产线上会把每台好板都判坏：
+ * ArduPilot 上电后 GPS 没有定位、罗盘没标定、RC 没接，这些位本来就不会置健康。
+ *
+ * 新口径分三类：
+ *   - 自带器件位（陀螺/加计/磁/气压）不健康 → 可能是器件异常，
+ *     但要与数据流结论交叉验证：数据流通过就以数据流为准（健康位未刷新）；
+ *   - 外部依赖位（GPS/光流/测距/RC/日志…）不健康 → 只说明"外部条件没满足"，
+ *     属生产初始化状态的正常输出，不判器件；
+ *   - 算法功能位（EKF/姿态/电机输出/解锁检查…）不是器件位，不看。
+ */
 export async function testApSensorBits(conn, state) {
   const name = '传感器位自检';
   const t = telemetryOf(state);
@@ -887,8 +933,9 @@ export async function testApSensorBits(conn, state) {
   const health = Number(sys.onboard_control_sensors_health) >>> 0;
   const presentList = sensorBits(present);
   const enabledList = sensorBits(enabled);
-  const healthList = sensorBits(health);
+  const cls = classifySensorBits({ present, enabled, health });
   const head = `固件自报在位 ${presentList.join('、') || '无'}；已启用 ${enabledList.join('、') || '无'}`;
+
   if (!presentList.length) {
     return {
       name,
@@ -908,23 +955,147 @@ export async function testApSensorBits(conn, state) {
       evidence: { present, enabled, health },
     };
   }
-  // 健康位是位掩码：判"已启用但未置健康"，按位运算而不是名字差集
-  const unhealthyMask = (enabled & ~health) >>> 0;
-  const unhealthy = sensorBits(unhealthyMask);
-  if (unhealthy.length) {
+
+  // --- 自带器件位：与数据流交叉验证 ---
+  const deviceLines = [];
+  let deviceFail = 0;
+  let deviceWarn = 0;
+  let deviceOk = 0;
+  for (const b of cls.deviceBad) {
+    const r = sensorItemResult(state, b.key);
+    if (!r) {
+      deviceFail += 1;
+      deviceLines.push(`${b.name}：固件已启用但未置健康位，本轮没有该器件的数据流证据`
+        + '——固件自报该路不健康属器件自证，判该器件异常');
+      continue;
+    }
+    if (r.status === PASS) {
+      deviceOk += 1;
+      deviceLines.push(`${b.name}：固件健康位未刷新，但该器件数据流判定通过（${r.name}）`
+        + '→ 以数据流为准，判正常');
+      continue;
+    }
+    if (r.status === FAIL) {
+      deviceFail += 1;
+      deviceLines.push(`${b.name}：固件已启用但未置健康位，且该器件数据流判定失败（${r.name}）`
+        + '→ 两路证据一致，判该器件异常');
+      continue;
+    }
+    if (r.status === WARN) {
+      deviceWarn += 1;
+      deviceLines.push(`${b.name}：固件已启用但未置健康位，该器件数据流为警告（${r.name}）`
+        + '→ 以数据流结论为准');
+      continue;
+    }
+    if (isMotionSkip(r)) {
+      deviceWarn += 1;
+      deviceLines.push(`${b.name}：固件已启用但未置健康位，本轮因板子未静止未取到数据`
+        + '→ 不判器件，请静置后复测');
+      continue;
+    }
+    deviceFail += 1;
+    deviceLines.push(`${b.name}：固件已启用但未置健康位，且没有收到该器件的数据流`
+      + '→ 两路证据一致，判该器件异常');
+  }
+
+  // --- 外部依赖位：未就绪属初始化状态，不判器件 ---
+  const externalLines = [];
+  for (const b of cls.externalNotReady) {
+    let extra = '';
+    if (b.bit === SENSOR_BIT.GPS) {
+      const alive = t.gps.length > 0;
+      const sats = alive ? t.gps[t.gps.length - 1].sats : null;
+      extra = alive
+        ? `（模块在发数据，可见卫星 ${sats ?? '?'}，未定位是环境原因）`
+        : '（未收到 GPS 数据流，模块未上报，无法据此判器件）';
+    }
+    externalLines.push(`${b.name}：${b.why}${extra}`);
+  }
+
+  const parts = [];
+  if (deviceLines.length) parts.push(`自带器件健康位：${deviceLines.join('；')}`);
+  if (externalLines.length) {
+    parts.push(`未就绪但属初始化状态、不判器件的位：${externalLines.join('；')}`);
+  }
+  if (!parts.length) {
+    parts.push(`健康位全部正常（${sensorBits(health).join('、') || '无'}）`);
+  }
+  const ev = {
+    present, enabled, health,
+    deviceBad: cls.deviceBad.map((b) => b.name),
+    deviceOkByData: deviceOk,
+    externalNotReady: cls.externalNotReady.map((b) => b.name),
+  };
+  if (deviceFail > 0) {
     return {
       name,
       status: FAIL,
-      detail: `${head}——固件自报「${unhealthy.join('、')}」已启用但不健康，判该器件异常`,
-      evidence: { present, enabled, health, unhealthy },
+      detail: `${head}——${parts.join('；')}`,
+      evidence: ev,
+    };
+  }
+  if (deviceWarn > 0) {
+    return {
+      name,
+      status: WARN,
+      detail: `${head}——${parts.join('；')}`,
+      evidence: ev,
     };
   }
   return {
     name,
     status: PASS,
-    detail: `${head}；健康位全部正常（${healthList.join('、')}）`,
-    evidence: { present, enabled, health },
+    detail: `${head}——${parts.join('；')}`,
+    evidence: ev,
   };
+}
+
+/**
+ * 开机自检信息（只说明，不改状态）。
+ *
+ * 生产板是初始化状态，固件上电自报的一堆"没就绪"（GPS 没定位、罗盘没标定、
+ * EKF 没收敛、RC 没接、PreArm 拦截）属正常输出。这里把固件消息分类列出来，
+ * 让人能看见，同时明确写清"不参与器件判定"。
+ */
+export async function testApBootState(conn, state) {
+  const name = '开机自检信息';
+  const t = telemetryOf(state);
+  if (!t) return { name, status: SKIP, detail: '未建立 MAVLink 遥测通道' };
+  const sum = t.bootSummary();
+  if (!sum.total) {
+    return {
+      name,
+      status: PASS,
+      detail: '未收到固件文本消息（STATUSTEXT）——固件未输出开机自检文本，不影响器件判定',
+      evidence: { total: 0 },
+    };
+  }
+  const parts = [
+    `启动过程信息 ${sum.init.length} 条`,
+    `外部条件未就绪 ${sum.external.length} 条`,
+    `其它固件消息 ${sum.other.length} 条`,
+  ];
+  const detail = `固件共输出 ${sum.total} 条开机自检消息（${parts.join('，')}）；`
+    + '以上为初始化状态的固件自述，不参与器件健康判定';
+  const evidence = {
+    total: sum.total,
+    init: sum.init.length,
+    external: sum.external.length,
+    other: sum.other.length,
+    hardware: sum.hardware.length,
+    hardwareLines: sum.hardware.slice(0, 10),
+    externalLines: sum.external.slice(0, 10),
+  };
+  if (sum.hardware.length) {
+    return {
+      name,
+      status: PASS,
+      detail: `${detail}；另有 ${sum.hardware.length} 条提示硬件访问异常（需人工确认，不自动判坏）：`
+        + `${sum.hardware.slice(0, 5).join('；')}`,
+      evidence,
+    };
+  }
+  return { name, status: PASS, detail, evidence };
 }
 
 // ---------------------------------------------------------------------
@@ -1111,6 +1282,7 @@ export function buildApGroups(topology) {
   groups.push({
     id: 'boot', label: '固件与链路', hint: '身份 / 心跳 / 静止条件', accent: 'blue',
     items: [
+      { id: 'ap:bootstate', label: '开机自检信息', default: true, run: (c, s) => testApBootState(c, s) },
       { id: 'ap:link', label: '链路质量与身份', default: true, run: (c, s) => testApLink(c, s) },
       { id: 'ap:firmware', label: '固件版本与机型', default: true, run: (c, s) => testApFirmware(c, s) },
       { id: 'ap:still', label: '静止置信', default: true, run: (c, s) => testApStillness(c, s) },

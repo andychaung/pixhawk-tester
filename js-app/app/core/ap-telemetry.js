@@ -22,6 +22,7 @@
  */
 
 import { MAV } from './mavlink.js';
+import { summarizeBootTexts } from './ap-readiness.js';
 
 export const MG_TO_MS2 = 9.80665e-3;
 export const MRAD_TO_RAD = 1e-3;
@@ -190,7 +191,7 @@ export class ApTelemetry {
         this.version = f;
         break;
       case MAV.STATUSTEXT:
-        this.texts.push({ t: now, text: String(f.text || '') });
+        this.texts.push({ t: now, text: String(f.text || ''), severity: num(f.severity) });
         break;
       case MAV.VIBRATION:
         this.vib.push({
@@ -336,6 +337,63 @@ export class ApTelemetry {
     }
     if (n < 2) return 0;
     return (n - 1) / (windowMs / 1000);
+  }
+
+  /** IMU 数据流实测速率（各来源里最快的那个），Hz。 */
+  imuRate(windowMs = 2000) {
+    let best = 0;
+    for (const id of [MAV.RAW_IMU, MAV.SCALED_IMU, MAV.HIGHRES_IMU, MAV.SCALED_IMU2, MAV.SCALED_IMU3]) {
+      const r = this.rate(id, windowMs);
+      if (r > best) best = r;
+    }
+    return best;
+  }
+
+  /**
+   * 开机固件消息汇总（只作展示，不参与器件判定）。
+   * 生产板是初始化状态，固件上电自报的一堆"没就绪"属正常输出。
+   */
+  bootSummary() {
+    return summarizeBootTexts(this.texts.map((x) => x.text));
+  }
+
+  /**
+   * 等板子从"刚上电"进入"稳定出数"。
+   *
+   * 生产板刚烧完上电时驱动还在初始化，这时取数会把"没准备好"误判成"器件坏"。
+   * 判据：收到 SYS_STATUS，且 IMU 数据流已连续稳定流出一段时间。
+   *
+   * @returns {{ready:boolean, reason:string, elapsedMs:number}}
+   */
+  async waitReady({ timeoutMs = 8000, settleMs = 1000, minHz = 5 } = {}) {
+    const started = Date.now();
+    let flowingSince = 0;
+    for (;;) {
+      const now = Date.now();
+      const hz = this.imuRate(2000);
+      if (hz >= minHz) {
+        if (!flowingSince) flowingSince = now;
+      } else {
+        flowingSince = 0;
+      }
+      const stable = !!flowingSince && (now - flowingSince) >= settleMs;
+      if (this.sys && stable) {
+        return {
+          ready: true,
+          reason: `SYS_STATUS 已到、IMU 数据流稳定（${hz.toFixed(1)} Hz）`,
+          elapsedMs: now - started,
+        };
+      }
+      if (now - started >= timeoutMs) {
+        const why = !this.sys ? '未收到 SYS_STATUS' : `IMU 数据流未稳定（${hz.toFixed(1)} Hz）`;
+        return {
+          ready: false,
+          reason: `${why}——等满 ${(timeoutMs / 1000).toFixed(0)} s 仍未就绪`,
+          elapsedMs: now - started,
+        };
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
   }
 
   /** 距离最后一条消息过去了多少秒。 */
