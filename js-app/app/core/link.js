@@ -21,6 +21,7 @@ export class SerialLink {
     this.rxBytes = 0;
     this.txBytes = 0;
     this.lastRxAt = 0;
+    this.baudRate = 0;
     this.rawBuffer = [];
     this._onDisconnect = null;
   }
@@ -58,6 +59,7 @@ export class SerialLink {
     if (this.port) await this.close();
     this.port = port;
     this.closed = false;
+    this.baudRate = baudRate;
     this.codec.reset();
     await this.port.open({
       baudRate,
@@ -191,6 +193,7 @@ export class PixhawkLink {
     this.targetComponent = 1;
     this.lastHeartbeat = 0;
     this.heartbeatInfo = null;
+    this.heartbeats = [];      // 心跳到达时间戳（链路质量判据用）
     this.textChunks = [];
     this.textBytes = 0;
     this.lastTextAt = 0;
@@ -236,6 +239,8 @@ export class PixhawkLink {
     }
     if (msg.id === MAV.HEARTBEAT) {
       this.lastHeartbeat = Date.now();
+      this.heartbeats.push(this.lastHeartbeat);
+      if (this.heartbeats.length > 300) this.heartbeats.splice(0, this.heartbeats.length - 200);
       // 帧头里的 sysid/compid 不在 payload 里，合并进去供界面显示
       this.heartbeatInfo = { ...msg.fields, sysid: msg.sysid, compid: msg.compid };
       if (msg.sysid && msg.sysid < 255) this.targetSystem = msg.sysid;

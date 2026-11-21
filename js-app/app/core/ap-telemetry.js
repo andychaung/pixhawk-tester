@@ -1,0 +1,314 @@
+'use strict';
+
+/**
+ * ArduPilot 遥测采集（MAVLink 数据源）。
+ *
+ * ArduPilot 没有 NSH shell，listener/uorb/bsondump 这些 PX4 通路在 AP 上都不存在，
+ * 所以 AP 的传感器数据只能从 MAVLink 消息流取。本模块只负责"把消息流变成可统计的
+ * 采样窗口"，不做任何判定——判定在 ap-judge.js。
+ *
+ * 官方单位（common.xml）：
+ *   RAW_IMU / SCALED_IMU   xacc/yacc/zacc mG，xgyro/ygyro/zgyro mrad/s，
+ *                          xmag/ymag/zmag mgauss，temperature cdegC
+ *   HIGHRES_IMU            m/s²，rad/s，gauss，abs_pressure hPa，temperature degC
+ *   SCALED_PRESSURE        press_abs hPa，temperature cdegC（气压计自身温度）
+ *   GPS_RAW_INT            fix_type / satellites_visible / eph / epv
+ *   BATTERY_STATUS         voltages[] mV（单体电压），current_battery cA
+ *   SYS_STATUS             传感器位掩码、voltage_battery mV、current_battery cA
+ *   AUTOPILOT_VERSION      flight_sw_version / board_version / uid
+ *   PARAM_VALUE            param_value、param_count（固件声明的参数总数）
+ *
+ * 采样窗口按时间切片取用，不额外等待：订阅在连接阶段就建立，检测项取"最近 N 秒"。
+ */
+
+import { MAV } from './mavlink.js';
+
+export const MG_TO_MS2 = 9.80665e-3;
+export const MRAD_TO_RAD = 1e-3;
+export const MGAUSS_TO_GA = 1e-3;
+export const HPA_TO_PA = 100;
+
+export const IMU_MSG_IDS = [MAV.RAW_IMU, MAV.SCALED_IMU, MAV.HIGHRES_IMU];
+
+const SRC_NAME = {
+  [MAV.RAW_IMU]: 'RAW_IMU',
+  [MAV.SCALED_IMU]: 'SCALED_IMU',
+  [MAV.HIGHRES_IMU]: 'HIGHRES_IMU',
+  [MAV.SCALED_PRESSURE]: 'SCALED_PRESSURE',
+};
+
+function num(v) {
+  if (v === undefined || v === null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+function axis3(get) {
+  return [get('x'), get('y'), get('z')];
+}
+
+export class ApTelemetry {
+  constructor() {
+    this.conn = null;
+    this.off = null;
+    this.imu = [];          // 归一化 IMU / 压力 / 温度采样
+    this.gps = [];
+    this.batt = [];
+    this.vib = [];
+    this.can = [];
+    this.rc = [];
+    this.sys = null;
+    this.sysAt = 0;
+    this.version = null;
+    this.texts = [];
+    this.params = new Map();  // param_id → {value, type, count}
+    this.paramCount = null;   // 固件声明的参数总数
+    this.stamps = new Map();  // msgId → [到达时间戳]
+    this.startedAt = Date.now();
+    this.lastMsgAt = 0;
+  }
+
+  push(msg) {
+    const now = Date.now();
+    this.lastMsgAt = now;
+    const arr = this.stamps.get(msg.id) || [];
+    arr.push(now);
+    if (arr.length > 600) arr.splice(0, arr.length - 300);
+    this.stamps.set(msg.id, arr);
+
+    const f = msg.fields || {};
+    switch (msg.id) {
+      case MAV.RAW_IMU:
+      case MAV.SCALED_IMU:
+        this.imu.push({
+          t: now,
+          src: SRC_NAME[msg.id],
+          gyro: axis3((k) => { const v = num(f[`${k}gyro`]); return v === null ? null : v * MRAD_TO_RAD; }),
+          accel: axis3((k) => { const v = num(f[`${k}acc`]); return v === null ? null : v * MG_TO_MS2; }),
+          mag: axis3((k) => { const v = num(f[`${k}mag`]); return v === null ? null : v * MGAUSS_TO_GA; }),
+          temp: f.temperature === undefined ? null : num(f.temperature) / 100,
+          tempSrc: 'imu',
+          press: null,
+        });
+        break;
+      case MAV.HIGHRES_IMU:
+        this.imu.push({
+          t: now,
+          src: SRC_NAME[msg.id],
+          gyro: axis3((k) => num(f[`${k}gyro`])),
+          accel: axis3((k) => num(f[`${k}acc`])),
+          mag: axis3((k) => num(f[`${k}mag`])),
+          temp: num(f.temperature),
+          tempSrc: 'imu',
+          press: f.abs_pressure === undefined ? null : num(f.abs_pressure) * HPA_TO_PA,
+        });
+        break;
+      case MAV.SCALED_PRESSURE:
+        this.imu.push({
+          t: now,
+          src: SRC_NAME[msg.id],
+          gyro: null,
+          accel: null,
+          mag: null,
+          temp: f.temperature === undefined ? null : num(f.temperature) / 100,
+          tempSrc: 'baro',
+          press: f.press_abs === undefined ? null : num(f.press_abs) * HPA_TO_PA,
+        });
+        break;
+      case MAV.GPS_RAW_INT:
+        this.gps.push({
+          t: now,
+          fix: num(f.fix_type),
+          sats: num(f.satellites_visible),
+          lat: num(f.lat),
+          lon: num(f.lon),
+          alt: num(f.alt),
+          eph: num(f.eph),
+          epv: num(f.epv),
+        });
+        break;
+      case MAV.BATTERY_STATUS:
+        this.batt.push({
+          t: now,
+          voltages: Array.isArray(f.voltages) ? f.voltages.map(num) : [],
+          current: num(f.current_battery),
+          remaining: num(f.battery_remaining),
+          id: num(f.id),
+        });
+        break;
+      case MAV.SYS_STATUS:
+        this.sys = f;
+        this.sysAt = now;
+        break;
+      case MAV.AUTOPILOT_VERSION:
+        this.version = f;
+        break;
+      case MAV.STATUSTEXT:
+        this.texts.push({ t: now, text: String(f.text || '') });
+        break;
+      case MAV.VIBRATION:
+        this.vib.push({
+          t: now,
+          x: num(f.vibration_x), y: num(f.vibration_y), z: num(f.vibration_z),
+          clip0: num(f.clipping_0), clip1: num(f.clipping_1), clip2: num(f.clipping_2),
+        });
+        break;
+      case MAV.CAN_FRAME:
+        this.can.push({ t: now, bus: num(f.bus), id: num(f.id), len: num(f.len) });
+        break;
+      case MAV.RC_CHANNELS_RAW:
+      case MAV.RC_CHANNELS: {
+        const chans = [];
+        for (let i = 1; i <= 18; i++) {
+          const v = num(f[`chan${i}_raw`]);
+          if (v !== null) chans.push(v);
+        }
+        if (chans.length) this.rc.push({ t: now, chans, rssi: num(f.rssi) });
+        break;
+      }
+      case MAV.PARAM_VALUE: {
+        const id = String(f.param_id || '').replace(/\0/g, '');
+        if (id) {
+          const prev = this.params.get(id);
+          this.params.set(id, {
+            value: num(f.param_value),
+            type: num(f.param_type),
+            count: num(f.param_count),
+            at: prev ? prev.at : now,      // 首次收到的时间
+            lastAt: now,                   // 最近一次收到的时间（用于"本轮收到几条"）
+          });
+        }
+        const c = num(f.param_count);
+        if (c !== null && c > 0) this.paramCount = c;
+        break;
+      }
+      default:
+        break;
+    }
+
+    if (this.imu.length > 1500) this.imu.splice(0, this.imu.length - 1000);
+    if (this.gps.length > 300) this.gps.splice(0, this.gps.length - 200);
+    if (this.batt.length > 300) this.batt.splice(0, this.batt.length - 200);
+    if (this.vib.length > 300) this.vib.splice(0, this.vib.length - 200);
+    if (this.can.length > 300) this.can.splice(0, this.can.length - 200);
+    if (this.rc.length > 300) this.rc.splice(0, this.rc.length - 200);
+    if (this.texts.length > 120) this.texts.splice(0, this.texts.length - 60);
+  }
+
+  /** 最近 windowMs 毫秒的采样窗口。 */
+  window(windowMs = 3000) {
+    const from = Date.now() - windowMs;
+    return {
+      from,
+      to: Date.now(),
+      imu: this.imu.filter((s) => s.t >= from),
+      gps: this.gps.filter((s) => s.t >= from),
+      batt: this.batt.filter((s) => s.t >= from),
+    };
+  }
+
+  /** 窗口内某个来源的采样条数。 */
+  countOf(win, src) {
+    return win.imu.filter((s) => s.src === src).length;
+  }
+
+  /**
+   * 选出窗口内的 IMU 主来源：优先 RAW_IMU（未滤波原始值），其次 SCALED_IMU，
+   * 最后 HIGHRES_IMU。三者是同一颗器件的不同编码，不混算。
+   */
+  pickImuSource(win) {
+    const order = [MAV.RAW_IMU, MAV.SCALED_IMU, MAV.HIGHRES_IMU];
+    let best = null;
+    for (const id of order) {
+      const name = SRC_NAME[id];
+      const n = this.countOf(win, name);
+      if (n && (!best || n > best.n)) best = { id, name, n };
+    }
+    return best;
+  }
+
+  /** 取某个来源的采样记录。 */
+  records(win, src) {
+    return win.imu.filter((s) => s.src === src);
+  }
+
+  /** 最近窗口内的消息速率（Hz）。 */
+  rate(id, windowMs = 2000) {
+    const arr = this.stamps.get(id) || [];
+    if (arr.length < 2) return 0;
+    const from = Date.now() - windowMs;
+    let n = 0;
+    for (let i = arr.length - 1; i >= 0; i--) {
+      if (arr[i] < from) break;
+      n += 1;
+    }
+    if (n < 2) return 0;
+    return (n - 1) / (windowMs / 1000);
+  }
+
+  /** 距离最后一条消息过去了多少秒。 */
+  lastAge() {
+    if (!this.lastMsgAt) return Infinity;
+    return (Date.now() - this.lastMsgAt) / 1000;
+  }
+
+  /** 等待条件成立；超时后返回最后一次求值结果。 */
+  async waitFor(predicate, timeoutMs = 3000, stepMs = 40) {
+    const started = Date.now();
+    for (;;) {
+      if (predicate(this)) return true;
+      if (Date.now() - started >= timeoutMs) return predicate(this);
+      await new Promise((r) => setTimeout(r, stepMs));
+    }
+  }
+}
+
+/**
+ * 建立（或复用）遥测通道，并订阅 ArduPilot 需要的数据流。
+ * 返回 null 表示链路不可用。
+ */
+export async function ensureApTelemetry(conn, state) {
+  if (!conn) return null;
+  let t = state?.apTelemetry;
+  if (!t || t.conn !== conn) {
+    t = new ApTelemetry();
+    t.conn = conn;
+    t.off = conn.onTelemetry((msg) => t.push(msg));
+    if (state) state.apTelemetry = t;
+  }
+  await requestApStreams(conn);
+  return t;
+}
+
+/**
+ * 订阅 ArduPilot 数据流。
+ * ArduPilot 的 IMU/压力/电池等流默认不发，必须显式请求：
+ *   - REQUEST_DATA_STREAM：RAW_SENSORS(1) / EXTENDED_STATUS(2) / EXTRA1(6)
+ *   - MESSAGE_INTERVAL：逐条消息设定频率
+ * 两种都发：不同 ArduPilot 版本支持的组合不一样。
+ * RAW_SENSORS 请求 50 Hz：默认 10 Hz 的采样帧数太少，判不了噪声 σ，也抓不住毛刺。
+ */
+export async function requestApStreams(conn) {
+  if (!conn?.link?.codec) return;
+  const intervals = [
+    [MAV.SYS_STATUS, 500000],
+    [MAV.GPS_RAW_INT, 200000],
+    [MAV.RAW_IMU, 20000],
+    [MAV.SCALED_IMU, 20000],
+    [MAV.HIGHRES_IMU, 20000],
+    [MAV.SCALED_PRESSURE, 200000],
+    [MAV.BATTERY_STATUS, 500000],
+    [MAV.VIBRATION, 500000],
+    [MAV.CAN_FRAME, 500000],
+    [MAV.RC_CHANNELS_RAW, 100000],
+    [MAV.RC_CHANNELS, 100000],
+  ];
+  for (const [id, us] of intervals) {
+    try { await conn.setMessageInterval(id, us); } catch (_) { /* 固件可能不支持该消息 */ }
+  }
+  for (const [stream, rate] of [[1, 50], [2, 2], [6, 10]]) {
+    try { await conn.link.write(conn.link.codec.requestDataStream(stream, rate)); } catch (_) { /* noop */ }
+  }
+  // AUTOPILOT_VERSION 只在请求时回（固件版本/板型/UID）
+  try { conn.requestMessage(MAV.AUTOPILOT_VERSION).catch(() => {}); } catch (_) { /* noop */ }
+}

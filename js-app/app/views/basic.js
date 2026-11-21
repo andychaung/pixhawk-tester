@@ -5,13 +5,24 @@ import { blockAutoConnect } from '../ui/autoconnect.js';
 import { buildPlan, defaultSelection, runSelected } from '../core/registry.js';
 import { detectFirmware, boardFromShell, FW } from '../core/fwdetect.js';
 import { detectTopology, defaultTopology, topologySummary } from '../core/topology.js';
-import { ensureApTelemetry, detectApTopology } from '../core/ardupilot.js';
+import { ensureApTelemetry, detectApTopology, apJudgeSummary, thresholdSummary, resolveThresholds, AP_JUDGE_VERSION } from '../core/ardupilot.js';
 import { restoreFirmwareDefaults, FactoryResetError } from '../core/factory-reset.js';
 import { ensureTestRate, RateConfigError, TEST_IMU_RATE_HZ } from '../core/rate-config.js';
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
 import { toast, confirmDialog, showModal } from '../ui/overlay.js';
 
 const RULE_STAMP = 'R14-2026.10.24';
+const AP_RULE_STAMP = `${AP_JUDGE_VERSION}-2026.11.21`;
+
+/** 本轮用的是哪套判据：PX4 走 R14（NSH 通路），ArduPilot 走 R15（MAVLink 通路）。 */
+function isApFirmware() {
+  const fw = ctx.state?.firmwareType;
+  return fw === FW.ARDUPILOT || fw === FW.GENERIC;
+}
+
+function ruleStamp() {
+  return isApFirmware() ? `${AP_RULE_STAMP}（ArduPilot · MAVLink 数据源）` : RULE_STAMP;
+}
 
 // 测试项名 + 实际器件型号（由 dmesg 的驱动/总线行解析，见 core/sensors.js）。
 function resultTitle(r) {
@@ -123,12 +134,13 @@ export function createBasicView(root) {
   const stopBtn = h('button', { class: 'btn danger', text: '■ 停止', disabled: true });
   const clearBtn = h('button', { class: 'btn ghost', text: '清空结果' });
   const reportBtn = h('button', { class: 'btn', text: '保存报告' });
+  const evidenceBtn = h('button', { class: 'btn ghost', text: '证据 JSON' });
 
   const summaryRow = h('div', { class: 'summary-row' },
     overall,
     h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.skip.node),
     h('div', { class: 'spacer' }),
-    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, stopBtn, runBtn),
+    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, stopBtn, runBtn),
   );
 
   const progressBar = h('div', { class: 'progress-bar' });
@@ -391,12 +403,12 @@ export function createBasicView(root) {
     const bad = results.filter((r) => r.status === 'FAIL' || r.status === 'WARN');
     if (!bad.length) {
       detailBody.append(h('div', { class: 'empty-note',
-        text: `【问题明细】本轮 ${results.length} 项：无失败、无警告。（判据 ${RULE_STAMP}）` }));
+        text: `【问题明细】本轮 ${results.length} 项：无失败、无警告。（判据 ${ruleStamp()}）` }));
       return;
     }
     const nFail = bad.filter((r) => r.status === 'FAIL').length;
     detailBody.append(h('div', { class: 'hint-line', style: 'margin-bottom:9px',
-      text: `本轮 ${results.length} 项：失败 ${nFail} 项、警告 ${bad.length - nFail} 项 —— 逐条完整列出（判据 ${RULE_STAMP}）` }));
+      text: `本轮 ${results.length} 项：失败 ${nFail} 项、警告 ${bad.length - nFail} 项 —— 逐条完整列出（判据 ${ruleStamp()}）` }));
     const list = h('div', { class: 'problem-list' });
     bad.forEach((r, i) => {
       list.append(h('div', { class: `problem-item${r.status === 'WARN' ? ' warn' : ''}` },
@@ -687,6 +699,7 @@ export function createBasicView(root) {
     stopBtn.disabled = !on;
     clearBtn.disabled = on;
     reportBtn.disabled = on;
+    evidenceBtn.disabled = on;
     refreshBtn.disabled = on;
     pickBtn.disabled = on || ctx.connected;
     portSelect.disabled = on || ctx.connected;
@@ -880,6 +893,7 @@ export function createBasicView(root) {
       stopBtn.disabled = true;
       clearBtn.disabled = true;
       reportBtn.disabled = true;
+      evidenceBtn.disabled = true;
       for (const node of itemNodes.values()) node.input.disabled = true;
       overall.className = 'overall running';
       overall.textContent = 'RESET';
@@ -890,6 +904,7 @@ export function createBasicView(root) {
       stopBtn.disabled = !running;
       clearBtn.disabled = running;
       reportBtn.disabled = running;
+      evidenceBtn.disabled = running;
       for (const node of itemNodes.values()) node.input.disabled = running;
       updateOverall();
     }
@@ -952,13 +967,22 @@ export function createBasicView(root) {
   // 报告
   // ---------------------------------------------------------------------
 
+  /** 证据行：把检测项附带的证据对象转成可读文本（没有证据的项不输出）。 */
+  function evidenceLines(r) {
+    const ev = r.evidence;
+    if (!ev || typeof ev !== 'object' || !Object.keys(ev).length) return [];
+    return Object.entries(ev)
+      .filter(([, v]) => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))
+      .map(([k, v]) => `      · ${k}：${Array.isArray(v) ? v.join('/') : (typeof v === 'object' ? JSON.stringify(v) : v)}`);
+  }
+
   function buildReport() {
     const lines = [];
     const statusCount = (s) => results.filter((r) => r.status === s).length;
-    lines.push('PIXhawk 6X 产线检测报告（JS 版）');
+    lines.push('PIXhawk 产线检测报告（JS 版）');
     lines.push(`生成时间：${fmtStamp()}`);
     lines.push(`连接端口：${ctx.portLabel} @ ${ctx.baud}`);
-    lines.push(`判据：${RULE_STAMP}`);
+    lines.push(`判据：${ruleStamp()}`);
     if (ctx.state?.firmware) {
       const fw = ctx.state.firmware;
       lines.push(`固件：${fw.label}${fw.board ? `（板型 ${fw.board}）` : ''} —— ${fw.evidence.join('；')}`);
@@ -969,6 +993,10 @@ export function createBasicView(root) {
     if (Number.isFinite(ctx.state?.imuGyroRateMax)) {
       lines.push(`测试发布速率：IMU_GYRO_RATEMAX = ${ctx.state.imuGyroRateMax} Hz（测试前统一）`);
     }
+    if (isApFirmware()) {
+      lines.push(`判据口径：${apJudgeSummary()}`);
+      lines.push(`生效阈值：${thresholdSummary(resolveThresholds())}`);
+    }
     lines.push(`本轮：${results.length} 项 — 通过 ${statusCount('PASS')} / 失败 ${statusCount('FAIL')}`
       + ` / 警告 ${statusCount('WARN')} / 跳过 ${statusCount('SKIP')}`);
     const duration = results.reduce((n, r) => n + (r.duration || 0), 0);
@@ -978,14 +1006,47 @@ export function createBasicView(root) {
       lines.push(`[${r.status}] ${r.groupLabel || ''} / ${resultTitle(r)}`
         + `${r.duration !== undefined ? ` (${fmtDuration(r.duration)})` : ''}`);
       lines.push(`    ${r.detail || ''}`);
+      lines.push(...evidenceLines(r));
     }
     lines.push('='.repeat(72));
     const fail = statusCount('FAIL');
     const warn = statusCount('WARN');
     lines.push(fail ? `总体：FAIL（${fail} 项失败）`
       : (warn ? `总体：WARN（${warn} 项警告，需补条件复测）` : '总体：PASS'));
-    lines.push('说明：本报告由 ZettaTree PIXhawk 6X 产线检测工具 JS 版生成；判据与 Python R14 一致。');
+    lines.push(`说明：本报告由 ZettaTree 产线检测工具 JS 版生成；判据 ${ruleStamp()}。`);
     return lines.join('\n');
+  }
+
+  /** 证据 JSON：每项结论 + 证据 + 生效阈值 + 判据版本，便于复核与基线采集。 */
+  function buildEvidenceJson() {
+    const fw = ctx.state?.firmware;
+    const payload = {
+      schema: 'pixhawk-tester/evidence@1',
+      judge: isApFirmware() ? `${AP_RULE_STAMP}` : RULE_STAMP,
+      judgeSummary: isApFirmware() ? apJudgeSummary() : '',
+      generatedAt: new Date().toISOString(),
+      port: { label: ctx.portLabel, baud: ctx.baud },
+      firmware: fw ? { label: fw.label, board: fw.board || null, evidence: fw.evidence } : null,
+      topology: ctx.state?.topology || null,
+      thresholds: isApFirmware() ? resolveThresholds() : null,
+      summary: {
+        total: results.length,
+        pass: results.filter((r) => r.status === 'PASS').length,
+        fail: results.filter((r) => r.status === 'FAIL').length,
+        warn: results.filter((r) => r.status === 'WARN').length,
+        skip: results.filter((r) => r.status === 'SKIP').length,
+      },
+      items: results.map((r) => ({
+        id: r.id,
+        group: r.groupLabel || '',
+        name: resultTitle(r),
+        status: r.status,
+        duration: r.duration,
+        detail: r.detail || '',
+        evidence: r.evidence || null,
+      })),
+    };
+    return JSON.stringify(payload, null, 2);
   }
 
   reportBtn.addEventListener('click', async () => {
@@ -999,6 +1060,23 @@ export function createBasicView(root) {
       if (saved) {
         toast(`报告已保存：${saved}`, 'ok', 4200);
         ctx.log('info', `报告已保存：${saved}`);
+      }
+    } catch (err) {
+      toast(`保存失败：${err?.message || err}`, 'err');
+    }
+  });
+
+  evidenceBtn.addEventListener('click', async () => {
+    if (!results.length) { toast('还没有结果可导出', 'warn'); return; }
+    const text = buildEvidenceJson();
+    const d = new Date();
+    const p = (n) => String(n).padStart(2, '0');
+    const name = `PIXhawk6X_检测证据_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
+    try {
+      const saved = await window.native.saveReport({ defaultName: name, text, ext: 'json' });
+      if (saved) {
+        toast(`证据已保存：${saved}`, 'ok', 4200);
+        ctx.log('info', `证据 JSON 已保存：${saved}`);
       }
     } catch (err) {
       toast(`保存失败：${err?.message || err}`, 'err');

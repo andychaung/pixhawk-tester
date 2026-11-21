@@ -997,11 +997,15 @@ function registerIpc() {
     };
   });
 
-  ipcMain.handle('report:save', async (_e, { defaultName, text }) => {
+  ipcMain.handle('report:save', async (_e, { defaultName, text, ext = 'txt' }) => {
+    const e = String(ext || 'txt').toLowerCase();
+    const filters = e === 'json'
+      ? [{ name: 'JSON', extensions: ['json'] }]
+      : [{ name: '文本', extensions: ['txt'] }, { name: 'Markdown', extensions: ['md'] }];
     const result = await dialog.showSaveDialog(mainWindow, {
       title: '保存检测报告',
       defaultPath: path.join(app.getPath('documents'), defaultName || '检测报告.txt'),
-      filters: [{ name: '文本', extensions: ['txt'] }, { name: 'Markdown', extensions: ['md'] }],
+      filters,
     });
     if (result.canceled || !result.filePath) return null;
     await fsp.writeFile(result.filePath, text, 'utf-8');

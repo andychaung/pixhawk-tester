@@ -114,19 +114,37 @@ const round = (v, n = 3) => (Number.isFinite(v) ? Number(v.toFixed(n)) : v);
 const axisVal = (v, axis) => (axis === 'x' ? v.x : axis === 'y' ? v.y : v.z);
 
 /**
- * 动态采集依赖 PX4 的 NSH（listener）通道。
- * ArduPilot / 自定义固件没有 shell，这里直接拦下并说明原因，
- * 免得操作员等一轮 NSH 超时后看到一堆看不懂的失败。
+ * 动态采集依赖一条"传感器采集通道"：
+ *   - PX4：NSH 的 listener（uORB 快照）
+ *   - ArduPilot：MAVLink 遥测（RAW/SCALED/HIGHRES_IMU）
+ * 两者提供同样的三轴数据，判据代码共用；这里只检查通道本身能不能用。
  */
-export function assertNshChannel(state) {
+export function assertCaptureChannel(state) {
+  const fw = state?.firmwareType;
+  if (fw === 'ardupilot' || fw === 'ap') {
+    if (!state?.apTelemetry) {
+      throw new Error('ArduPilot 遥测通道未建立，无法采集传感器数据');
+    }
+    return;
+  }
+  if (fw && fw !== 'px4') {
+    throw new Error('当前固件没有已知的传感器采集通道（listener / MAVLink），该动态项不适用');
+  }
+}
+
+/**
+ * 真正依赖 NSH shell 的项（ifconfig、uavcan status）只能跑在 PX4 上。
+ * ArduPilot 没有 shell，这里直接拦下并说明原因。
+ */
+export function assertNshShell(state) {
   const fw = state?.firmwareType;
   if (fw && fw !== 'px4') {
-    throw new Error('当前固件没有 NSH shell（listener 采集通道只有 PX4 提供），该动态项不适用于本固件');
+    throw new Error('当前固件没有 NSH shell（该动态项依赖 NSH 命令），不适用于本固件');
   }
 }
 
 export async function captureSixFace(conn, state, face) {
-  assertNshChannel(state);
+  assertCaptureChannel(state);
   const map = await sampleTopic(conn, state, 'sensor_accel', { force: true });
   const s = map?.[0];
   if (!s || s.x === null || s.y === null || s.z === null) throw new Error('加速度计 IMU#1 无有效快照');
@@ -213,7 +231,7 @@ async function captureSamples(conn, state, topic, ms, onSample, interval = 260, 
 }
 
 export async function captureGyroBaseline(conn, state, ms = 1800, shouldStop = null) {
-  assertNshChannel(state);
+  assertCaptureChannel(state);
   const samples = await captureSamples(conn, state, 'sensor_gyro', ms, null, 260, shouldStop);
   let peak = 0; let axis = '-';
   for (const s of samples) {
@@ -225,7 +243,7 @@ export async function captureGyroBaseline(conn, state, ms = 1800, shouldStop = n
 }
 
 export async function captureGyroAxis(conn, state, axis, ms = 5000, onSample, shouldStop = null) {
-  assertNshChannel(state);
+  assertCaptureChannel(state);
   const samples = await captureSamples(conn, state, 'sensor_gyro', ms, onSample, 260, shouldStop);
   const peak = { x: 0, y: 0, z: 0 };
   let last = null;
@@ -259,7 +277,7 @@ export async function captureGyroAxis(conn, state, axis, ms = 5000, onSample, sh
 }
 
 export async function captureMagRotation(conn, state, ms = 14000, onSample, shouldStop = null) {
-  assertNshChannel(state);
+  assertCaptureChannel(state);
   const samples = await captureSamples(conn, state, 'sensor_mag', ms, onSample, 300, shouldStop);
   if (samples.length < 2) return { status: FAIL, detail: '磁力计采样不足', samples: samples.length };
   const vecs = samples.map((s) => ({ x: s.x, y: s.y, z: s.z }));
@@ -297,23 +315,42 @@ function parseRcValues(raw) {
 }
 
 export async function captureRc(conn, state, ms = 6000, onSample) {
-  assertNshChannel(state);
-  const end = Date.now() + ms;
+  assertCaptureChannel(state);
   const frames = [];
-  while (Date.now() < end) {
-    const map = await sampleTopic(conn, state, 'input_rc', { force: true });
-    const s = map?.[0];
-    if (s) {
-      const vals = parseRcValues(s._raw);
-      if (vals) {
-        frames.push({ vals, age: s.age, raw: s._raw });
-        if (onSample) onSample(vals, frames.length);
+  const isAp = !!state?.apTelemetry;
+  if (isAp) {
+    // ArduPilot：RC_CHANNELS_RAW / RC_CHANNELS（官方单位 µs）
+    const t = state.apTelemetry;
+    const end = Date.now() + ms;
+    let seen = 0;
+    while (Date.now() < end) {
+      const all = t.rc;
+      for (let i = seen; i < all.length; i++) {
+        const f = all[i];
+        if (!f.chans || !f.chans.length) continue;
+        frames.push({ vals: f.chans.slice(), age: (Date.now() - f.t) / 1000, raw: `RC µs @${f.t}` });
+        if (onSample) onSample(f.chans, frames.length);
       }
+      seen = all.length;
+      await sleep(280);
     }
-    await sleep(280);
+  } else {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const map = await sampleTopic(conn, state, 'input_rc', { force: true });
+      const s = map?.[0];
+      if (s) {
+        const vals = parseRcValues(s._raw);
+        if (vals) {
+          frames.push({ vals, age: s.age, raw: s._raw });
+          if (onSample) onSample(vals, frames.length);
+        }
+      }
+      await sleep(280);
+    }
   }
   if (frames.length < 2) {
-    return { status: FAIL, detail: `input_rc 快照不足（${frames.length} 帧）：未接 RC 或驱动未运行`, data: { frames: frames.length } };
+    return { status: FAIL, detail: `RC 快照不足（${frames.length} 帧）：未接 RC 或驱动未运行`, data: { frames: frames.length } };
   }
   const nCh = Math.max(...frames.map((f) => f.vals.length));
   const changed = [];
@@ -334,7 +371,7 @@ export async function captureRc(conn, state, ms = 6000, onSample) {
 }
 
 export async function captureEthernet(conn, state) {
-  assertNshChannel(state);
+  assertNshShell(state);
   const ifc = stripAnsi(await conn.sendNshCommand('ifconfig eth0', { timeout: 4.0, maxRetries: 1 }) || '');
   const ipM = /inet addr:\s*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/.exec(ifc);
   const macM = /HWaddr\s+([0-9a-fA-F:]{17})/.exec(ifc);
@@ -355,7 +392,16 @@ export async function captureEthernet(conn, state) {
 }
 
 export async function runCanDynamic(conn, state) {
-  assertNshChannel(state);
+  if (state?.apTelemetry) {
+    // ArduPilot 的 CAN 只能从 MAVLink 观察（CAN_FRAME），无法主动做环回
+    return {
+      status: WARN,
+      detail: 'ArduPilot 无 NSH shell，MAVLink 下不能主动做 CAN 环回；'
+        + '需 CAN1↔CAN2 跳线 + 具备总线活动的现场验证，本项不自动判定',
+      data: null,
+    };
+  }
+  assertNshShell(state);
   const r = await testCanLoopback(conn, state);
   return { status: r.status, detail: r.detail, data: null };
 }

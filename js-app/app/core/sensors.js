@@ -299,6 +299,9 @@ function missingDevice(registry, topic, state, instMap) {
 }
 
 export async function sampleTopic(conn, state, topic, { force = false } = {}) {
+  // ArduPilot 没有 NSH shell，listener 不存在：数据从 MAVLink 遥测取，
+  // 输出成与 listener 快照同构的 map，上层判据/引导流程不用分叉。
+  if (state?.apTelemetry) return apSampleTopic(state.apTelemetry, topic);
   state.sensorCache ||= new Map();
   if (!force && state.sensorCache.has(topic)) return state.sensorCache.get(topic);
   if (force) state.sensorCache.delete(topic);
@@ -306,6 +309,42 @@ export async function sampleTopic(conn, state, topic, { force = false } = {}) {
   const map = parseListener(out);
   state.sensorCache.set(topic, map);
   return map;
+}
+
+const AP_TOPIC_KEY = {
+  sensor_gyro: 'gyro',
+  sensor_accel: 'accel',
+  sensor_mag: 'mag',
+};
+
+/** 从 ArduPilot 遥测里取该 topic 的最新快照，形状与 listener 快照一致。 */
+export function apSampleTopic(t, topic) {
+  const key = AP_TOPIC_KEY[topic];
+  if (!key) return null;
+  const win = t.window(3000);
+  const src = t.pickImuSource(win);
+  if (!src) return null;
+  const recs = t.records(win, src.name).filter((r) => Array.isArray(r[key]) && r[key].length === 3);
+  if (!recs.length) return null;
+  const last = recs[recs.length - 1];
+  const v = last[key];
+  const age = (Date.now() - last.t) / 1000;
+  return {
+    0: {
+      x: v[0], y: v[1], z: v[2],
+      age,
+      temperature: last.tempSrc === 'imu' ? last.temp : null,
+      pressure: last.press,
+      _raw: `MAVLink ${src.name} ${last.t ? new Date(last.t).toISOString() : ''}`,
+      device_id: null,
+      device_desc: `MAVLink ${src.name}`,
+      device_bus: null,
+      device_type: null,
+      error_count: null,
+      clip: null,
+      samples: recs.length,
+    },
+  };
 }
 
 /**
