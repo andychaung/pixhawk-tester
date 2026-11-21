@@ -1,7 +1,7 @@
 'use strict';
 
 import { stripAnsi } from './link.js';
-import { PASS, FAIL, WARN } from './sensors.js';
+import { PASS, FAIL, WARN, SKIP } from './sensors.js';
 
 const EXPECTED_PARTITIONS = {
   0: ['params'],
@@ -10,6 +10,35 @@ const EXPECTED_PARTITIONS = {
 };
 const PARAM_FILE = '/fs/mtd_params';
 const PARAM_BACKUP_FILE = '/fs/microsd/parameters_backup.bson';
+
+// mtd 实例探测结果按连接缓存：同一块板一次读透，不重复耗时读全部分区。
+const mtdCache = new WeakMap();
+
+/**
+ * 探测某个 mtd 实例在不在（板上是否真有该存储器件）。
+ * 返回 { state: 'ok'|'absent'|'failed'|'unknown', output }。
+ * 'absent' = 固件的 MTD 清单里没有该实例 → 本板就没有这个器件（别的板型），
+ *            判 SKIP，不判失败；'failed' = 清单里有但器件不应答 → 判失败。
+ */
+export async function probeMtdInstance(conn, instance, { timeout = 10.0 } = {}) {
+  let cache = mtdCache.get(conn);
+  if (!cache) { cache = new Map(); mtdCache.set(conn, cache); }
+  if (cache.has(instance)) return cache.get(instance);
+  const out = await conn.sendNshCommand(`mtd readtest -i ${instance}`, {
+    timeout, maxRetries: 1, idleTimeout: 2.5,
+  });
+  const clean = stripAnsi(out || '');
+  const low = clean.toLowerCase();
+  let state = 'unknown';
+  if (!clean.trim()) state = 'unknown';
+  else if (/invalid (instance|argument)|no such device|not found|does not exist/.test(low)) state = 'absent';
+  else if (low.includes('readtest ok')) state = 'ok';
+  else if (/failed|error/.test(low)) state = 'failed';
+  const res = { state, output: out || '', clean };
+  cache.set(instance, res);
+  return res;
+}
+
 
 export function enumerateAll(lines) {
   const arr = lines || [];
@@ -53,7 +82,12 @@ function readtestEvidence(clean) {
 export async function testFramRead(conn) {
   const name = 'FRAM (FMU) 读通路';
   await conn.flush(40);
-  const out = await conn.sendNshCommand('mtd readtest -i 0', { timeout: 10.0, maxRetries: 1, idleTimeout: 2.5 });
+  const probe = await probeMtdInstance(conn, 0);
+  if (probe.state === 'absent') {
+    return { name, status: SKIP, detail: '本板固件的 MTD 清单里没有 mtd 实例 0——该板没有 FRAM/MTD 参数存储件，'
+      + '无 FRAM 读通路可测（参数区可读性项另行判定）' };
+  }
+  const out = probe.output;
   if (!out || !out.trim()) return { name, status: FAIL, detail: 'mtd readtest 无输出（链路或 shell 异常）' };
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
@@ -74,7 +108,12 @@ export async function testFramRead(conn) {
 }
 
 async function mtdReadtest(conn, instance, name) {
-  const out = await conn.sendNshCommand(`mtd readtest -i ${instance}`, { timeout: 6.0, maxRetries: 1, idleTimeout: 2.0 });
+  const probe = await probeMtdInstance(conn, instance);
+  if (probe.state === 'absent') {
+    return { name, status: SKIP, detail: `本板固件的 MTD 清单里没有 mtd 实例 ${instance}——该板不装此存储器件，`
+      + '无可测项（不是器件故障）' };
+  }
+  const out = probe.output;
   if (!out) return { name, status: FAIL, detail: 'mtd readtest 无输出' };
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
@@ -145,6 +184,11 @@ function bootImportFailed(state) {
 export async function testParamStoreReadable(conn, state) {
   const name = '参数区可读性 (bsondump)';
   await conn.flush(40);
+  const probe = await probeMtdInstance(conn, 0);
+  if (probe.state === 'absent') {
+    return { name, status: SKIP, detail: '本板固件的 MTD 清单里没有 mtd 实例 0——该板没有 FRAM/MTD 参数存储件，'
+      + '无可测的参数区（不是器件故障）' };
+  }
   const t = await bsondumpTrace(conn, PARAM_FILE);
   if (t.noOutput) return { name, status: FAIL, detail: 'bsondump 无输出（链路或 shell 异常）' };
   if (!t.available) return { name, status: WARN, detail: '本固件没有 bsondump 命令，参数包可读性无法判定' };
@@ -179,6 +223,11 @@ export async function testParamStoreReadable(conn, state) {
 export async function testFramWriteRoundtrip(conn) {
   const name = 'FRAM 写通路自检 (param save→复读)';
   await conn.flush(40);
+  const probe = await probeMtdInstance(conn, 0);
+  if (probe.state === 'absent') {
+    return { name, status: SKIP, detail: '本板固件的 MTD 清单里没有 mtd 实例 0——该板没有 FRAM/MTD 参数存储件，'
+      + '无可测的写通路（不是器件故障）' };
+  }
   const t0 = await bsondumpTrace(conn, PARAM_FILE);
   if (t0.noOutput) return { name, status: FAIL, detail: 'bsondump 无输出（链路或 shell 异常），不宜盲写' };
   if (!t0.available) return { name, status: WARN, detail: '本固件没有 bsondump 命令：无法用内容校验确认写通路，本项不做盲写' };
@@ -241,7 +290,9 @@ export async function testSdCard(conn) {
       if (blockSize && blocks) capGiB = blockSize * blocks / (1024 ** 3);
     }
   }
-  if (capGiB === null) return { name, status: FAIL, detail: 'df 无 /fs/microsd，SD 卡未挂载' };
+  if (capGiB === null) {
+    return { name, status: SKIP, detail: 'df 无 /fs/microsd——本板未插 SD 卡或没有卡座，无可测的 SD 卡（不是卡故障）' };
+  }
   const capTxt = `容量 ${capGiB.toFixed(1)} GiB`;
   await run(`rm ${file}`, 2.0);
 

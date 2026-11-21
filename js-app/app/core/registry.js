@@ -4,52 +4,76 @@ import { judgeVecSensor, testBaro, testGps, testBattery, clearSensorCache } from
 import { testFramRead, testParamStoreReadable, testFramWriteRoundtrip, testBaseEeprom, testImuEeprom, testSdCard } from './memory.js';
 import { testDmesg, testIo, testEthernetPhy, testEthernetPing } from './hardware.js';
 import { testCanLoopback } from './can.js';
+import { FW } from './fwdetect.js';
+import { defaultTopology } from './topology.js';
 
-export const GROUPS = [
-  {
+export const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'gps', 'battery', 'storage', 'hardware', 'can'];
+
+/**
+ * 按探测到的拓扑生成检测项目组。
+ * 路数（陀螺/加计/磁/气压/GPS）来自实际在位器件，别的板型不会被硬套 V6X 的 3 路 IMU。
+ * 板上没有的功能件（EEPROM、IO、以太网、SD、CAN）不生成"必然失败"的项目，
+ * 由各自检测项在板上确认「不存在」后判 SKIP。
+ */
+export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
+  const t = { ...defaultTopology(), ...(topology || {}) };
+  const groups = [];
+
+  groups.push({
     id: 'boot', label: '启动日志', hint: '必须整轮最先跑', accent: 'blue',
     items: [{ id: 'boot:dmesg', label: '启动日志检查 (dmesg)', default: true, run: (c) => testDmesg(c) }],
-  },
-  {
-    id: 'gyro', label: '陀螺仪', hint: '3 路 IMU', accent: 'cyan',
-    items: [0, 1, 2].map((i) => ({
+  });
+
+  groups.push({
+    id: 'gyro', label: '陀螺仪', hint: t.gyro ? `${t.gyro} 路 IMU` : '本板未识别到陀螺', accent: 'cyan',
+    items: Array.from({ length: t.gyro }, (_, i) => ({
       id: `gyro:${i}`, label: `IMU #${i + 1}`, default: true,
       run: (c, s) => judgeVecSensor(c, s, `陀螺仪 IMU#${i + 1}`, 'sensor_gyro', 'ω', 'rad/s', 'gyro', i),
     })),
-  },
-  {
-    id: 'accel', label: '加速度计', hint: '3 路 IMU', accent: 'cyan',
-    items: [0, 1, 2].map((i) => ({
+  });
+
+  groups.push({
+    id: 'accel', label: '加速度计', hint: t.accel ? `${t.accel} 路 IMU` : '本板未识别到加速度计', accent: 'cyan',
+    items: Array.from({ length: t.accel }, (_, i) => ({
       id: `accel:${i}`, label: `IMU #${i + 1}`, default: true,
       run: (c, s) => judgeVecSensor(c, s, `加速度计 IMU#${i + 1}`, 'sensor_accel', 'a', 'm/s²', 'accel', i),
     })),
-  },
-  {
-    id: 'mag', label: '磁力计', hint: 'R14：raw 模长越界只作说明', accent: 'cyan',
-    items: [0, 1, 2].map((i) => ({
+  });
+
+  groups.push({
+    id: 'mag', label: '磁力计', hint: t.mag ? `${t.mag} 路` : '本板未识别到磁力计', accent: 'cyan',
+    items: Array.from({ length: t.mag }, (_, i) => ({
       id: `mag:${i}`, label: `#${i + 1}`, default: i === 0,
       run: (c, s) => judgeVecSensor(c, s, `磁力计 #${i + 1}`, 'sensor_mag', 'm', 'Ga', 'mag', i),
     })),
-  },
-  {
-    id: 'baro', label: '气压计', hint: '2 路 BMP388', accent: 'cyan',
-    items: [0, 1].map((i) => ({
+  });
+
+  groups.push({
+    id: 'baro', label: '气压计', hint: t.baro ? `${t.baro} 路` : '本板未识别到气压计', accent: 'cyan',
+    items: Array.from({ length: t.baro }, (_, i) => ({
       id: `baro:${i}`, label: `气压 #${i + 1}`, default: true,
       run: (c, s) => testBaro(c, s, i),
     })),
-  },
-  {
-    id: 'gps', label: 'GPS', hint: '需外接模块', accent: 'cyan',
-    items: [0, 1].map((i) => ({
-      id: `gps:${i}`, label: `GPS #${i + 1}`, default: false,
-      run: (c, s) => testGps(c, s, i),
-    })),
-  },
-  {
-    id: 'battery', label: '电池', hint: '需电源模块', accent: 'cyan',
-    items: [{ id: 'battery:0', label: '电压/电流', default: false, run: (c, s) => testBattery(c, s) }],
-  },
-  {
+  });
+
+  if (t.gps > 0) {
+    groups.push({
+      id: 'gps', label: 'GPS', hint: '需外接模块', accent: 'cyan',
+      items: Array.from({ length: t.gps }, (_, i) => ({
+        id: `gps:${i}`, label: `GPS #${i + 1}`, default: false,
+        run: (c, s) => testGps(c, s, i),
+      })),
+    });
+  }
+
+  if (t.battery > 0) {
+    groups.push({
+      id: 'battery', label: '电池', hint: '需电源模块', accent: 'cyan',
+      items: [{ id: 'battery:0', label: '电压/电流', default: false, run: (c, s) => testBattery(c, s) }],
+    });
+  }
+
+  groups.push({
     id: 'storage', label: '存储器', hint: 'FRAM / EEPROM / SD', accent: 'violet',
     items: [
       { id: 'storage:fram', label: 'FRAM (FMU) 读通路', default: true, run: (c) => testFramRead(c) },
@@ -59,44 +83,54 @@ export const GROUPS = [
       { id: 'storage:imu', label: 'IMU 板 EEPROM', default: true, run: (c) => testImuEeprom(c) },
       { id: 'storage:sd', label: 'SD 卡', default: true, run: (c) => testSdCard(c) },
     ],
-  },
-  {
+  });
+
+  groups.push({
     id: 'hardware', label: '硬件检测', hint: 'IO / 以太网', accent: 'amber',
     items: [
       { id: 'hardware:io', label: 'IO 协处理器', default: true, run: (c) => testIo(c) },
       { id: 'hardware:phy', label: '以太网 PHY', default: true, run: (c, s) => testEthernetPhy(c, { pingSelected: s.pingSelected }) },
       { id: 'hardware:ping', label: '以太网 ping (需网线)', default: false, run: (c) => testEthernetPing(c) },
     ],
-  },
-  {
+  });
+
+  groups.push({
     id: 'can', label: 'CAN 总线', hint: '需 CAN1↔CAN2 跳线', accent: 'rose',
     items: [
       { id: 'can:loop', label: 'CAN 环回收发 (CAN1<->CAN2)', default: false, run: (c, s) => testCanLoopback(c, s) },
     ],
-  },
-];
+  });
 
-export const ALL_ITEMS = GROUPS.flatMap((g) => g.items.map((it) => ({ ...it, groupId: g.id, groupLabel: g.label })));
+  return groups;
+}
 
-export function defaultSelection() {
+/** 项目清单（组 + 扁平列表）。 */
+export function buildPlan(topology, opts = {}) {
+  const groups = buildGroups(topology, opts);
+  const items = groups.flatMap((g) => g.items.map((it) => ({ ...it, groupId: g.id, groupLabel: g.label })));
+  return { groups, items };
+}
+
+export function defaultSelection(items) {
   const set = new Set();
-  for (const it of ALL_ITEMS) if (it.default) set.add(it.id);
+  for (const it of items || []) if (it.default) set.add(it.id);
   return set;
 }
 
-export function getItem(id) {
-  return ALL_ITEMS.find((it) => it.id === id) || null;
+export function getItem(items, id) {
+  return (items || []).find((it) => it.id === id) || null;
 }
-
-const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'gps', 'battery', 'storage', 'hardware', 'can'];
 
 /**
  * 按 GUI 顺序执行选中项。返回结果数组，单项异常不影响后续项。
+ * plan: { groups, items }；不传则按 state.topology 现生成（PX4 通路）。
  */
 export async function runSelected(conn, state, selectedIds, {
-  onStart = () => {}, onResult = () => {}, onLog = () => {}, isAborted = () => false,
+  plan = null, onStart = () => {}, onResult = () => {}, onLog = () => {}, isAborted = () => false,
 } = {}) {
   const selected = new Set(selectedIds);
+  const groups = plan?.groups || buildGroups(state.topology, { firmware: state.firmwareType });
+  const items = plan?.items || groups.flatMap((g) => g.items.map((it) => ({ ...it, groupId: g.id, groupLabel: g.label })));
   state.pingSelected = selected.has('hardware:ping');
   clearSensorCache(state);
   const results = [];
@@ -121,7 +155,7 @@ export async function runSelected(conn, state, selectedIds, {
   }
 
   for (const groupId of GROUP_ORDER) {
-    const group = GROUPS.find((g) => g.id === groupId);
+    const group = groups.find((g) => g.id === groupId);
     if (!group) continue;
     for (const item of group.items) {
       if (!selected.has(item.id)) continue;
@@ -130,7 +164,11 @@ export async function runSelected(conn, state, selectedIds, {
       const t0 = performance.now();
       let result;
       try {
-        result = await item.run(conn, state);
+        if (item.skip) {
+          result = { name: item.label, status: 'SKIP', detail: item.skip };
+        } else {
+          result = await item.run(conn, state);
+        }
       } catch (err) {
         result = { name: item.label, status: 'FAIL', detail: `Exception: ${err?.message || err}` };
       }

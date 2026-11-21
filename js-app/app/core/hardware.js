@@ -1,7 +1,7 @@
 'use strict';
 
 import { stripAnsi } from './link.js';
-import { PASS, FAIL, WARN } from './sensors.js';
+import { PASS, FAIL, WARN, SKIP } from './sensors.js';
 import { enumerateAll } from './memory.js';
 
 const NON_HW_ERROR_NOTES = [
@@ -42,8 +42,12 @@ export async function testIo(conn) {
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
   if (!clean.trim()) return { name, status: FAIL, detail: 'px4io status 无输出（链路或 shell 异常）' };
-  if (low.includes('not running') || low.includes('unknown command')) {
-    return { name, status: FAIL, detail: 'px4io 驱动未运行，IO 协处理器未被识别' };
+  // px4io 是按板配置的驱动：固件里没有这个命令 = 本板不含 IO 协处理器，不是故障。
+  if (low.includes('unknown command') || low.includes('command not found')) {
+    return { name, status: SKIP, detail: '本固件没有 px4io 命令——该板型不含 IO 协处理器，无可测项（不是故障）' };
+  }
+  if (low.includes('not running')) {
+    return { name, status: FAIL, detail: 'px4io 驱动在位但 IO 协处理器未运行：IO 未应答或 FMU↔IO 串口不通' };
   }
   const m = /protocol\s+(\d+)\s+hardware\s+(\d+)\s+bootloader\s+(\d+)[\s\S]*?crc\s+(0x[0-9a-fA-F]+)/.exec(clean);
   if (!m) {
@@ -80,8 +84,16 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
   if (/cannot find|no such|not found|error/.test(low)) {
     const dmesg = ((await conn.getDmesg({ timeout: 8.0 })) || '').toLowerCase();
     const kw = ['lan8742', 'lan8740', 'dp83848', 'ksz8081', 'stm32_eth', 'phy', 'ethernet'].filter((k) => dmesg.includes(k));
-    return { name, status: FAIL, detail: `eth0 不存在（以太网驱动未注册`
-      + `${kw.length ? `，启动日志关键词: ${kw.join(', ')}` : '，启动日志也无以太网线索'}）` };
+    if (!dmesg.trim()) {
+      return { name, status: SKIP, detail: 'eth0 不存在，且启动日志读不到——无法确认本板是否含以太网口，'
+        + '本项不判器件（无以太网口的板型不会误报）' };
+    }
+    if (!kw.length) {
+      return { name, status: SKIP, detail: 'eth0 不存在，且启动日志里没有任何以太网驱动/ PHY 记录——'
+        + '本板型不含以太网口，无可测项（不是故障）' };
+    }
+    return { name, status: FAIL, detail: `eth0 不存在（以太网驱动已注册但接口没起来`
+      + `，启动日志关键词: ${kw.join(', ')}）` };
   }
   const m = /HWaddr\s+([0-9a-fA-F:]{17})/.exec(clean);
   const hw = m ? m[1] : null;
@@ -102,6 +114,9 @@ export async function testEthernetPing(conn) {
   const name = '以太网 ping';
   const ifc = await conn.sendNshCommand('ifconfig eth0', { timeout: 4.0, maxRetries: 1 });
   const clean = stripAnsi(ifc);
+  if (/cannot find|no such|not found/i.test(clean)) {
+    return { name, status: SKIP, detail: 'eth0 接口不存在——该板型无以太网口，无可测项（不是故障）' };
+  }
   const m = /inet addr:\s*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/.exec(clean);
   const ip = m ? m[1] : null;
   if (!ip || ip === '0.0.0.0' || /down/i.test(clean)) {

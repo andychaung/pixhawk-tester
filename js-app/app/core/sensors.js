@@ -200,7 +200,7 @@ export function parseSensorRegistry(text) {
   return out;
 }
 
-function topicAccepts(topic, driver) {
+export function topicAccepts(topic, driver) {
   const d = String(driver || '').toLowerCase();
   if (topic === 'sensor_baro') return BARO_DRIVER_RE.test(d) || /_baro$/.test(d);
   if (topic === 'sensor_mag') return MAG_DRIVER_RE.test(d) || /_mag$/.test(d);
@@ -782,7 +782,8 @@ export async function testGps(conn, state, instance) {
   const rates = (state.uorbTop || {}).sensor_gps || {};
   if (rates[instance] === undefined) {
     const avail = Object.keys(rates).sort().join(',') || '无';
-    return { name, status: FAIL, detail: `sensor_gps 实例 ${instance} 不存在（uorb top 仅见实例 ${avail}，该座未接 GPS 或串口驱动未启动）` };
+    return { name, status: SKIP, detail: `sensor_gps 实例 ${instance} 不存在（uorb top 仅见实例 ${avail}）`
+      + '——该端口未接 GPS 模块或该板型无此座，无可测项（不是模块故障）' };
   }
   const rate = rates[instance];
   const instMap = await sampleTopic(conn, state, 'sensor_gps');
@@ -804,7 +805,9 @@ export async function testGps(conn, state, instance) {
 export async function testBattery(conn, state) {
   const name = '电池';
   const rates = (state.uorbTop || {}).battery_status || {};
-  if (!Object.keys(rates).length) return { name, status: FAIL, detail: 'battery_status 主题无实例（未接电源模块或驱动未启动）' };
+  if (!Object.keys(rates).length) {
+    return { name, status: SKIP, detail: 'battery_status 主题无实例——该板型未接电源模块或无电流采样，无可测项（不是模块故障）' };
+  }
   const instMap = await sampleTopic(conn, state, 'battery_status');
   if (!instMap) return { name, status: FAIL, detail: 'battery_status 快照无数据' };
   for (const inst of Object.keys(instMap).map(Number).sort((a, b) => a - b)) {

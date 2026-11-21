@@ -1,7 +1,7 @@
 'use strict';
 
 import { stripAnsi } from './link.js';
-import { PASS, FAIL } from './sensors.js';
+import { PASS, FAIL, SKIP } from './sensors.js';
 
 export const CAN_RESULT_NAME = 'CAN 环回收发 (CAN1<->CAN2)';
 
@@ -24,10 +24,13 @@ export function parseUavcanStatus(output) {
   const text = stripAnsi(output);
   if (!text.trim()) return null;
   const low = text.toLowerCase();
-  if (/not running|unknown command|command not found|not found/.test(low)) {
-    return { running: false, can: {}, raw: text };
+  if (/unknown command|command not found/.test(low)) {
+    return { running: false, unsupported: true, can: {}, raw: text };
   }
-  const result = { running: true, can: {}, raw: text };
+  if (/not running|not found/.test(low)) {
+    return { running: false, unsupported: false, can: {}, raw: text };
+  }
+  const result = { running: true, unsupported: false, can: {}, raw: text };
   let current = null;
   for (const rawLine of text.split('\n')) {
     const s = rawLine.trim();
@@ -117,7 +120,15 @@ export async function testCanLoopback(conn, state) {
   const sampleSeconds = 1.5;
   if (state.canEnable === undefined) {
     const out = await conn.sendNshCommand('param show UAVCAN_ENABLE', { timeout: 2.0 });
-    state.canEnable = parseParamShow(out, 'UAVCAN_ENABLE');
+    if (/not found|unknown param|no such param/i.test(stripAnsi(out || ''))) {
+      state.canEnable = null;
+      state.canUnsupported = true;
+    } else {
+      state.canEnable = parseParamShow(out, 'UAVCAN_ENABLE');
+    }
+  }
+  if (state.canUnsupported) {
+    return { name, status: SKIP, detail: '本固件没有 UAVCAN_ENABLE 参数——该板型无 CAN 总线，无可测项（不是故障）' };
   }
   const en = state.canEnable;
   if (en === null || en === undefined) {
@@ -130,6 +141,9 @@ export async function testCanLoopback(conn, state) {
   }
   const st = await readStatus(conn);
   if (st === null) return { name, status: FAIL, detail: '`uavcan status` 无有效回传（NSH 链路问题），无法取得 CAN 计数' };
+  if (st.unsupported) {
+    return { name, status: SKIP, detail: '本固件没有 uavcan 命令——该板型不支持 CAN 总线，无可测项（不是故障）' };
+  }
   if (!st.running) return { name, status: FAIL, detail: 'uavcan 模块未运行，无法进行环回检测' };
   const ports = Object.keys(st.can).map(Number).sort();
   if (ports.length < 2) {

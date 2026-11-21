@@ -2,7 +2,9 @@
 
 import { ctx, describePort, looksPixhawkPort } from '../ui/session.js';
 import { blockAutoConnect } from '../ui/autoconnect.js';
-import { GROUPS, ALL_ITEMS, defaultSelection, runSelected } from '../core/registry.js';
+import { buildPlan, defaultSelection, runSelected } from '../core/registry.js';
+import { detectFirmware } from '../core/fwdetect.js';
+import { detectTopology, defaultTopology, topologySummary } from '../core/topology.js';
 import { restoreFirmwareDefaults, FactoryResetError } from '../core/factory-reset.js';
 import { ensureTestRate, RateConfigError, TEST_IMU_RATE_HZ } from '../core/rate-config.js';
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
@@ -17,7 +19,10 @@ function resultTitle(r) {
 }
 
 export function createBasicView(root) {
-  const selection = defaultSelection();
+  // 检测项目按实际在位硬件动态生成：连接前是占位拓扑，连上后按 uorb/固件重算。
+  let plan = buildPlan(defaultTopology());
+  let selection = defaultSelection(plan.items);
+  let planReady = false;
   const itemNodes = new Map();
   const groupNodes = new Map();
   let results = [];
@@ -56,6 +61,7 @@ export function createBasicView(root) {
     disabled: true,
   });
   const connMeta = h('span', { text: '未连接' });
+  const fwMeta = h('span', { class: 'muted', style: 'font-size:10px', text: '固件/拓扑：未识别' });
   const rxLabel = h('span', { class: 'rx', text: '↑0 ↓0' });
   const monitorCheck = h('input', { type: 'checkbox', checked: true });
 
@@ -74,10 +80,12 @@ export function createBasicView(root) {
         h('span', { class: 'muted', style: 'font-size:10px', text: '|' }),
         connMeta,
         rxLabel),
+      h('div', { class: 'monitor-line' }, fwMeta),
     ),
   );
 
   const selCount = h('span', { class: 'count', text: '' });
+  const planNote = h('span', { class: 'muted', style: 'font-size:10px', text: '' });
   const groupList = h('div', { class: 'group-list' });
   const selectionWrap = h('div', { class: 'selection-wrap' },
     h('div', { class: 'selection-head' },
@@ -86,9 +94,8 @@ export function createBasicView(root) {
       h('div', { class: 'spacer' }),
       h('button', {
         class: 'link-btn', text: '全选',
-        onclick: () => { for (const it of ALL_ITEMS) selection.add(it.id); syncChecks(); },
-      }),
-      h('button', {
+        onclick: () => { for (const it of plan.items) selection.add(it.id); syncChecks(); },
+      }),      h('button', {
         class: 'link-btn muted', text: '清空',
         onclick: () => { selection.clear(); syncChecks(); },
       }),
@@ -96,10 +103,11 @@ export function createBasicView(root) {
         class: 'link-btn muted', text: '默认',
         onclick: () => {
           selection.clear();
-          for (const id of defaultSelection()) selection.add(id);
+          for (const id of defaultSelection(plan.items)) selection.add(id);
           syncChecks();
         },
       })),
+    h('div', { class: 'selection-note' }, planNote),
     groupList,
   );
 
@@ -170,40 +178,81 @@ export function createBasicView(root) {
   root.append(layout);
 
   // ---------------------------------------------------------------------
-  // 构建项目列表
+  // 构建项目列表（按拓扑动态生成）
   // ---------------------------------------------------------------------
 
-  for (const group of GROUPS) {
-    const countNode = h('span', { class: 'g-count', text: '0/0' });
-    const itemsNode = h('div', { class: 'group-items' });
-    const head = h('div', { class: 'group-head' },
-      h('span', { class: 'g-name', text: group.label }),
-      h('span', { class: 'g-hint', text: group.hint }),
-      countNode);
-    for (const item of group.items) {
-      const input = h('input', { type: 'checkbox', checked: selection.has(item.id) });
-      const mini = h('span', { class: 'mini-status' });
-      const row = h('label', { class: 'check-row' }, input, h('span', { class: 'label', text: item.label }), mini);
-      input.addEventListener('change', () => {
-        if (input.checked) selection.add(item.id);
-        else selection.delete(item.id);
-        syncCounts();
-      });
-      itemsNode.append(row);
-      itemNodes.set(item.id, { input, row, mini, item });
-    }
-    head.addEventListener('click', (e) => {
-      if (e.target.closest('button')) return;
-      const ids = group.items.map((it) => it.id);
-      const allOn = ids.every((id) => selection.has(id));
-      for (const id of ids) {
-        if (allOn) selection.delete(id); else selection.add(id);
+  function renderGroups() {
+    clear(groupList);
+    itemNodes.clear();
+    groupNodes.clear();
+    for (const group of plan.groups) {
+      const countNode = h('span', { class: 'g-count', text: '0/0' });
+      const itemsNode = h('div', { class: 'group-items' });
+      const head = h('div', { class: 'group-head' },
+        h('span', { class: 'g-name', text: group.label }),
+        h('span', { class: 'g-hint', text: group.hint }),
+        countNode);
+      for (const item of group.items) {
+        const input = h('input', { type: 'checkbox', checked: selection.has(item.id) });
+        const mini = h('span', { class: 'mini-status' });
+        const row = h('label', { class: 'check-row' }, input, h('span', { class: 'label', text: item.label }), mini);
+        input.addEventListener('change', () => {
+          if (input.checked) selection.add(item.id);
+          else selection.delete(item.id);
+          syncCounts();
+        });
+        itemsNode.append(row);
+        itemNodes.set(item.id, { input, row, mini, item });
       }
-      syncChecks();
-    });
-    const node = h('div', { class: `group accent-${group.accent}` }, head, itemsNode);
-    groupNodes.set(group.id, { node, group, countNode });
-    groupList.append(node);
+      head.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        const ids = group.items.map((it) => it.id);
+        const allOn = ids.every((id) => selection.has(id));
+        for (const id of ids) {
+          if (allOn) selection.delete(id); else selection.add(id);
+        }
+        syncChecks();
+      });
+      const node = h('div', { class: `group accent-${group.accent}` }, head, itemsNode);
+      groupNodes.set(group.id, { node, group, countNode });
+      groupList.append(node);
+    }
+    syncChecks();
+  }
+
+  /**
+   * 连上飞控后：识别固件 → 探测在位硬件 → 按实际拓扑重算检测项目。
+   * 别的板型/别的固件不会套用 V6X 的项目清单，板上没有的器件不出现在项目里。
+   */
+  async function refreshPlan({ log = true } = {}) {
+    if (!ctx.conn) return null;
+    const fw = await detectFirmware(ctx.conn);
+    const topo = await detectTopology(ctx.conn, ctx.state, { firmwareType: fw.type });
+    ctx.state.firmware = fw;
+    ctx.state.firmwareType = fw.type;
+    ctx.state.topology = topo;
+    if (fw.board) ctx.state.board = fw.board;
+    if (fw.type === 'px4') {
+      const hw = await ctx.conn.getHwVersion().catch(() => null);
+      if (hw) ctx.state.hwVersion = hw;
+    }
+    const first = !planReady;
+    plan = buildPlan(topo, { firmware: fw.type });
+    if (first) {
+      selection = defaultSelection(plan.items);
+      planReady = true;
+    } else {
+      const keep = new Set([...selection].filter((id) => plan.items.some((it) => it.id === id)));
+      for (const id of defaultSelection(plan.items)) keep.add(id);
+      selection = keep;
+    }
+    renderGroups();
+    updateConnCard();
+    if (log) {
+      ctx.log('info', `固件识别：${fw.label}（${fw.evidence.join('；')}）`);
+      ctx.log('info', `硬件拓扑：${topologySummary(topo)}${topo.note ? `；${topo.note}` : ''}`);
+    }
+    return { fw, topo };
   }
 
   // ---------------------------------------------------------------------
@@ -414,7 +463,7 @@ export function createBasicView(root) {
     }
     portSelect.disabled = running || ctx.connected;
     ports.forEach((port, i) => {
-      const label = `${describePort(port)}${looksPixhawkPort(port) ? ' · PX4' : ''}`;
+      const label = `${describePort(port)}${looksPixhawkPort(port) ? ' · 飞控' : ''}`;
       portSelect.append(h('option', { value: String(i), text: label }));
     });
     const target = keep ? (prev && ports.includes(prev) ? prev : (ports.find(looksPixhawkPort) || ports[0])) : ports[0];
@@ -436,7 +485,7 @@ export function createBasicView(root) {
       ctx.portLabel = describePort(port);
       clear(portSelect);
       portSelect.disabled = false;
-      ports.forEach((p, i) => portSelect.append(h('option', { value: String(i), text: `${describePort(p)}${looksPixhawkPort(p) ? ' · PX4' : ''}` })));
+      ports.forEach((p, i) => portSelect.append(h('option', { value: String(i), text: `${describePort(p)}${looksPixhawkPort(p) ? ' · 飞控' : ''}` })));
       portSelect.value = String(ports.indexOf(port));
       toast('端口已授权，点击「连接飞控」', 'ok');
       updateConnCard();
@@ -482,6 +531,7 @@ export function createBasicView(root) {
     try {
       await ctx.connect(port, Number(baudSelect.value) || 57600);
       toast('飞控连接成功', 'ok');
+      await refreshPlan();
       if (postReset) {
         // 手动重连同样不自动开测：参数刚恢复默认，等操作员确认。
         postReset = false;
@@ -537,6 +587,17 @@ export function createBasicView(root) {
     }
     const snap = ctx.snapshot();
     rxLabel.textContent = `↑${snap.txBytes} ↓${snap.rxBytes}`;
+    const fw = ctx.state?.firmware;
+    const topo = ctx.state?.topology;
+    if (ctx.connected && fw) {
+      fwMeta.textContent = `固件：${fw.label}${fw.board ? ` · ${fw.board}` : ''} · ${topologySummary(topo)}`;
+      planNote.textContent = topo?.note || '';
+    } else {
+      fwMeta.textContent = '固件/拓扑：未识别';
+      planNote.textContent = ctx.connected
+        ? '正在识别固件与在位硬件…'
+        : '连接飞控后按实际在位硬件生成检测项目（当前为占位清单）';
+    }
     updateResetBtn();
   }
 
@@ -560,12 +621,19 @@ export function createBasicView(root) {
       }
       if (!active || running || !ctx.connected) return;
       if (autoRunTimer) clearTimeout(autoRunTimer);
-      autoRunTimer = setTimeout(() => {
+      // 先识别固件与在位硬件，再按实际拓扑开测（项目清单变了，勾选项也跟着重算）
+      const ready = refreshPlan().catch((err) => {
+        ctx.log('err', `硬件识别失败：${err?.message || err}`);
+        return null;
+      });
+      autoRunTimer = setTimeout(async () => {
         autoRunTimer = null;
+        if (!active || running || !ctx.connected) return;
+        await ready;
         if (!active || running || !ctx.connected) return;
         startRun();
       }, 1500);
-      ctx.status('自动连接完成，1.5 秒后开始检测', 'busy');
+      ctx.status('自动连接完成，识别硬件后开始检测', 'busy');
     }
   });
 
@@ -628,12 +696,20 @@ export function createBasicView(root) {
     if (running) return;
     if (maintenance) { toast('正在恢复默认配置，请等待完成', 'warn'); return; }
     if (!ctx.connected) { toast('请先连接飞控', 'warn'); return; }
-    const ids = [...selection];
+    let ids = [...selection];
     if (!ids.length) { toast('请至少勾选一个测试项目', 'warn'); return; }
+
+    // 项目清单还没按实际硬件生成（手动连接后直接点运行）→ 先识别再测
+    if (!planReady) {
+      ctx.status('识别固件与在位硬件…', 'busy');
+      await refreshPlan();
+      ids = [...selection];
+      if (!ids.length) { toast('请至少勾选一个测试项目', 'warn'); return; }
+    }
 
     // 测试前统一发布速率：PX4 才有该参数；驱动只在启动时读取一次，
     // 所以改完必须重启，重连后由自动开测继续本轮检测。
-    const isPx4 = ctx.conn?.heartbeatInfo?.autopilot === 12;
+    const isPx4 = ctx.state?.firmwareType === 'px4' || ctx.conn?.heartbeatInfo?.autopilot === 12;
     if (isPx4 && ids.some((id) => /^(gyro|accel):/.test(id))) {
       let pre;
       try {
@@ -684,6 +760,7 @@ export function createBasicView(root) {
     const expected = new Set(ids);
     try {
       await runSelected(ctx.conn, ctx.state, ids, {
+        plan,
         onStart(item) {
           currentId = item.id;
           markItem(item.id, 'RUNNING');
@@ -856,6 +933,13 @@ export function createBasicView(root) {
     lines.push(`生成时间：${fmtStamp()}`);
     lines.push(`连接端口：${ctx.portLabel} @ ${ctx.baud}`);
     lines.push(`判据：${RULE_STAMP}`);
+    if (ctx.state?.firmware) {
+      const fw = ctx.state.firmware;
+      lines.push(`固件：${fw.label}${fw.board ? `（板型 ${fw.board}）` : ''} —— ${fw.evidence.join('；')}`);
+    }
+    if (ctx.state?.topology) {
+      lines.push(`硬件拓扑：${topologySummary(ctx.state.topology)}${ctx.state.topology.note ? `；${ctx.state.topology.note}` : ''}`);
+    }
     if (Number.isFinite(ctx.state?.imuGyroRateMax)) {
       lines.push(`测试发布速率：IMU_GYRO_RATEMAX = ${ctx.state.imuGyroRateMax} Hz（测试前统一）`);
     }
@@ -899,7 +983,7 @@ export function createBasicView(root) {
   // 初始化
   // ---------------------------------------------------------------------
 
-  syncCounts();
+  renderGroups();
   renderResults();
   refreshPorts();
   updateConnCard();
