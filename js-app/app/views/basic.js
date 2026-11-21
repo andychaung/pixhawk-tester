@@ -7,6 +7,7 @@ import { detectFirmware, boardFromShell, FW } from '../core/fwdetect.js';
 import { detectTopology, defaultTopology, topologySummary } from '../core/topology.js';
 import { ensureApTelemetry, detectApTopology, apJudgeSummary, thresholdSummary, resolveThresholds, AP_JUDGE_VERSION } from '../core/ardupilot.js';
 import { restoreFirmwareDefaults, FactoryResetError } from '../core/factory-reset.js';
+import { matrixText } from '../core/instances.js';
 import { ensureTestRate, RateConfigError, TEST_IMU_RATE_HZ } from '../core/rate-config.js';
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
 import { toast, confirmDialog, showModal } from '../ui/overlay.js';
@@ -976,6 +977,45 @@ export function createBasicView(root) {
       .map(([k, v]) => `      · ${k}：${Array.isArray(v) ? v.join('/') : (typeof v === 'object' ? JSON.stringify(v) : v)}`);
   }
 
+  const KIND_LABEL = { gyro: '陀螺仪', accel: '加速度计', mag: '磁力计', baro: '气压计' };
+
+  /**
+   * 传感器实例矩阵：每颗器件一行，带逐实例结论与同板互证归因。
+   * PX4 路线按 uorb 实例取证，ArduPilot 路线按 MAVLink 实例（SCALED_IMU2/3、
+   * SCALED_PRESSURE2/3）取证，两条路线共用同一张矩阵。
+   */
+  function sensorMatrix() {
+    const groups = new Map();
+    const push = (kind, row) => {
+      if (!groups.has(kind)) groups.set(kind, { kind: KIND_LABEL[kind] || kind, rows: [] });
+      groups.get(kind).rows.push(row);
+    };
+    for (const r of results) {
+      const ev = r.evidence;
+      if (!ev || typeof ev !== 'object') continue;
+      if (Array.isArray(ev.instances)) {
+        const kind = String(r.id || '').replace(/^ap:/, '');
+        if (!KIND_LABEL[kind]) continue;
+        for (const it of ev.instances) {
+          push(kind, {
+            instance: `#${it.instance}`,
+            status: it.status,
+            metric: it.metric || '',
+            note: it.peerNote || '',
+          });
+        }
+      } else if (KIND_LABEL[ev.kind] && Number.isFinite(ev.instance)) {
+        push(ev.kind, {
+          instance: `#${ev.instance + 1}`,
+          status: r.status,
+          metric: ev.metric || '',
+          note: ev.peerNote || '',
+        });
+      }
+    }
+    return [...groups.values()];
+  }
+
   function buildReport() {
     const lines = [];
     const statusCount = (s) => results.filter((r) => r.status === s).length;
@@ -999,6 +1039,11 @@ export function createBasicView(root) {
     }
     lines.push(`本轮：${results.length} 项 — 通过 ${statusCount('PASS')} / 失败 ${statusCount('FAIL')}`
       + ` / 警告 ${statusCount('WARN')} / 跳过 ${statusCount('SKIP')}`);
+    const matrix = sensorMatrix();
+    if (matrix.length) {
+      lines.push('传感器实例矩阵（逐实例结论 + 同板互证）：');
+      lines.push(matrixText(matrix));
+    }
     const duration = results.reduce((n, r) => n + (r.duration || 0), 0);
     lines.push(`总耗时：${duration.toFixed(1)} s`);
     lines.push('='.repeat(72));
@@ -1036,6 +1081,7 @@ export function createBasicView(root) {
         warn: results.filter((r) => r.status === 'WARN').length,
         skip: results.filter((r) => r.status === 'SKIP').length,
       },
+      sensorMatrix: sensorMatrix(),
       items: results.map((r) => ({
         id: r.id,
         group: r.groupLabel || '',

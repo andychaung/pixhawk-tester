@@ -10,6 +10,7 @@
  */
 
 import { stripAnsi } from './link.js';
+import { peerRelation, relationNote, PEER_MODE } from './instances.js';
 
 export const PASS = 'PASS';
 export const FAIL = 'FAIL';
@@ -417,6 +418,103 @@ function devTag(s) {
   return `${head}${ec}`;
 }
 
+/**
+ * 单实例在"同类可比口径"上的判定结果（用于同板互证）。
+ *
+ * ok          —— 该实例在可比口径上是否正常
+ * selfEvidence —— 偏离是否属于器件自证（非有限值 / 打端点 / 塌陷 / 量程外）。
+ *                 自证才判这颗器件坏；只超容差、没有自证的偏离，若同板其它实例
+ *                 也同样偏离，那是共模（板级/环境/摆放），不判器件。
+ * metric      —— 可跨实例比较的量（陀螺读数量级、加计偏离 1 g、气压读数）。
+ *                 磁力计不给 metric：逐颗硬磁偏置不同，|m| 不可跨实例比。
+ */
+function primaryVerdict(kind, s) {
+  if (!s) return { ok: false, selfEvidence: true, text: '无数据' };
+  const xyz = [s.x, s.y, s.z];
+  if (xyz.some((v) => v === null || v === undefined) || !xyz.every(finite)) {
+    return { ok: false, selfEvidence: true, text: '读数非有限值' };
+  }
+  if (kind === 'gyro') {
+    const mx = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    if (mx >= GYRO_RAIL) return { ok: false, selfEvidence: true, text: '打端点', metric: mx };
+    if (mx >= GYRO_BIAS_MAX) return { ok: false, selfEvidence: false, text: '零偏超差', metric: mx };
+    return { ok: true, metric: mx };
+  }
+  if (kind === 'accel') {
+    const n = vec3(s);
+    const ax = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    if (ax >= ACCEL_RAIL) return { ok: false, selfEvidence: true, text: '打端点' };
+    const dev = Math.abs(n - ACCEL_G);
+    if (dev > ACCEL_FAIL_TOL) return { ok: false, selfEvidence: false, text: '模长超差', metric: dev };
+    return { ok: true, metric: dev };
+  }
+  if (kind === 'mag') {
+    const n = vec3(s);
+    const mx = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    if (mx >= MAG_RAIL) return { ok: false, selfEvidence: true, text: '打端点' };
+    if (n < MAG_COLLAPSE_MIN) return { ok: false, selfEvidence: true, text: '读数塌陷' };
+    return { ok: true };
+  }
+  if (kind === 'baro') {
+    const p = s.pressure;
+    if (p === null || p === undefined || !Number.isFinite(p)) {
+      return { ok: false, selfEvidence: true, text: '气压非有限值' };
+    }
+    if (p < BARO_MIN || p > BARO_MAX) return { ok: false, selfEvidence: true, text: '超出量程' };
+    return { ok: true, metric: p };
+  }
+  return { ok: true };
+}
+
+/**
+ * 同板互证上下文：本实例之外还有几路同类器件、其中几路同样偏离、归因结论。
+ *
+ * 判据（见 core/instances.js）：
+ *   - 只有"本路偏离 + 其它路都正常"才算差模（指向本器件）；
+ *   - "本路与其它路一起偏离"是共模（板级/环境/摆放），不指向某颗芯片；
+ *   - 本路自证（nan/端点/塌陷/量程外）时，不因共模而降级——自证是最硬的证据。
+ *
+ * tolBad —— 其它路中"只是超容差、没有器件自证"的偏离路数（超容差可以被共模解释）。
+ * selfBad —— 其它路中"器件自证"的偏离路数（自证不会被共模解释）。
+ */
+function peerContext(kind, instMap, instance) {
+  const self = primaryVerdict(kind, instMap[instance]);
+  const peers = Object.keys(instMap || {}).map(Number).filter((i) => i !== instance)
+    .map((i) => ({ i, v: primaryVerdict(kind, instMap[i]) }));
+  if (!peers.length) {
+    return {
+      count: 0, bad: 0, tolBad: 0, selfBad: 0, mode: PEER_MODE.SINGLE,
+      self, peers, note: '同类器件仅一路，无同板对照',
+    };
+  }
+  const bad = peers.filter((p) => !p.v.ok);
+  const tolBad = peers.filter((p) => !p.v.ok && !p.v.selfEvidence);
+  const selfBad = peers.filter((p) => !p.v.ok && p.v.selfEvidence);
+  const rel0 = peerRelation({ ok: self.ok }, peers.map((p) => ({ ok: p.v.ok })));
+  // 同板若已有实例"器件自证"异常（打端点/塌陷/非有限），共模解释不成立——那颗是硬故障，
+  // 不能拿来解释本路的偏离；此时按部分偏离处理，仍指向本器件。
+  const rel = rel0.mode === PEER_MODE.COMMON && selfBad > 0
+    ? { ...rel0, mode: PEER_MODE.MIXED } : rel0;
+  const labels = bad.map((p) => `#${p.i + 1}`);
+  return {
+    count: peers.length,
+    bad: bad.length,
+    tolBad: tolBad.length,
+    selfBad: selfBad.length,
+    mode: rel.mode,
+    pureCommon: rel.mode === PEER_MODE.COMMON,
+    peerBad: rel.peerBad,
+    peerCount: rel.peerCount,
+    self,
+    peers,
+    note: relationNote(rel.mode, {
+      kindLabel: '同类器件',
+      selfLabel: `本路(#${instance + 1})`,
+      peerLabels: labels,
+    }),
+  };
+}
+
 function peersText(instMap, instance) {
   const others = Object.keys(instMap).map(Number).filter((i) => i !== instance)
     .map((i) => ({ i, s: instMap[i], n: vec3(instMap[i]) })).filter((p) => p.n !== null);
@@ -445,6 +543,10 @@ export function contentJudge(kind, axisName, unit, instMap, instance) {
   const s = instMap[instance];
   const path = []; const plaus = []; const warns = []; const notes = [];
   let valTxt = '';
+  let metric = '';
+  // 同板互证：其余同类实例是否也在同一口径上偏离（差模 vs 共模）。
+  const cross = peerContext(kind, instMap, instance);
+  const crossTxt = cross.count ? `；同板互证：${cross.note}（同板同类 ${cross.count} 路，其中 ${cross.bad} 路同样偏离）` : '';
 
   if (s.age === null || s.age === undefined || s.age > 0.2) {
     path.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
@@ -461,6 +563,7 @@ export function contentJudge(kind, axisName, unit, instMap, instance) {
     valTxt = `max|${axisName}|=${mx.toFixed(4)} rad/s（${(mx * 180 / Math.PI).toFixed(1)} dps），`
       + `‖ω‖=${nm.toFixed(4)}（${(nm * 180 / Math.PI).toFixed(1)} dps），`
       + `X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}`;
+    metric = `max|${axisName}|=${mx.toFixed(4)} rad/s（${(mx * 180 / Math.PI).toFixed(1)} dps）`;
     const peerTxt = gyroPeers(instMap, instance);
     const clipped = (s.clip || []).some((c) => c > 0);
     const allClipped = !!s.samples && (s.clip || []).length === 3 && s.clip.every((c) => c >= s.samples);
@@ -480,9 +583,19 @@ export function contentJudge(kind, axisName, unit, instMap, instance) {
           + `判该路读数无效，先断电重上电复测${peerTxt}`);
       }
     } else if (mx >= GYRO_BIAS_MAX) {
-      plaus.push(`静止零偏超差: max|${axisName}|=${mx.toFixed(4)} rad/s（${(mx * 180 / Math.PI).toFixed(1)} dps）`
-        + ` ≥ ${GYRO_BIAS_MAX} rad/s（${(GYRO_BIAS_MAX * 180 / Math.PI).toFixed(0)} dps）`
-        + `——出厂不校准，raw 读数含零偏属正常，但这个量级已超任何在规格内的料（同类料上限 ±10 dps）${peerTxt}`);
+      if (cross.pureCommon) {
+        warns.push(`静止零偏超差（共模，不判器件）: max|${axisName}|=${mx.toFixed(4)} rad/s`
+          + `（${(mx * 180 / Math.PI).toFixed(1)} dps）≥ ${(GYRO_BIAS_MAX * 180 / Math.PI).toFixed(0)} dps；`
+          + `同板 ${cross.count + 1} 路同时超差${crossTxt}`
+          + `——多颗独立芯片的零偏是各自的常数，不可能同时同向超差，`
+          + `更可能是采样瞬间板子被碰（真实转速会同时进入所有 IMU）或摆放/振动；`
+          + `请把板子完全静置勿碰后复测，仅本路复测仍超差再按坏件处理`);
+      } else {
+        plaus.push(`静止零偏超差: max|${axisName}|=${mx.toFixed(4)} rad/s（${(mx * 180 / Math.PI).toFixed(1)} dps）`
+          + ` ≥ ${GYRO_BIAS_MAX} rad/s（${(GYRO_BIAS_MAX * 180 / Math.PI).toFixed(0)} dps）`
+          + `——出厂不校准，raw 读数含零偏属正常，但这个量级已超任何在规格内的料（同类料上限 ±10 dps）`
+          + `${peerTxt}${crossTxt}`);
+      }
     } else if (mx >= GYRO_BIAS_SUSPECT) {
       warns.push(`静止零偏偏大（可疑，不判坏）: max|${axisName}|=${mx.toFixed(4)} rad/s`
         + `（${(mx * 180 / Math.PI).toFixed(1)} dps）≥ 可疑线 ${GYRO_BIAS_SUSPECT} rad/s`
@@ -492,6 +605,7 @@ export function contentJudge(kind, axisName, unit, instMap, instance) {
   } else if (kind === 'accel') {
     const norm = vec3(s);
     valTxt = `X=${s.x.toFixed(3)}, Y=${s.y.toFixed(3)}, Z=${s.z.toFixed(3)}, |a|=${norm.toFixed(3)}`;
+    metric = `|a|=${norm.toFixed(3)} ${unit}（偏离 1 g ${Math.abs(norm - ACCEL_G).toFixed(3)} m/s²）`;
     const ax = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
     if (ax >= ACCEL_RAIL) {
       plaus.push(`加速度计读数打满量程（clipping）: max|a_axis|=${ax.toFixed(1)} m/s²`
@@ -510,10 +624,18 @@ export function contentJudge(kind, axisName, unit, instMap, instance) {
           + `本路离群、比同板多偏 ${excess >= 0 ? '+' : ''}${excess.toFixed(3)}）`;
       }
       if (dev > ACCEL_FAIL_TOL) {
-        plaus.push(`静置模长超差: |a|=${norm.toFixed(3)} ${unit}，偏离 1 g 达 ${dev.toFixed(3)} m/s²`
-          + `（>${ACCEL_FAIL_TOL.toFixed(1)}），允许 ${(ACCEL_G - ACCEL_FAIL_TOL).toFixed(2)}~`
-          + `${(ACCEL_G + ACCEL_FAIL_TOL).toFixed(2)}——模长与摆放姿态无关，`
-          + `未校准料也只能解释百分之几${peerTxt}`);
+        if (cross.pureCommon) {
+          warns.push(`静置模长超差（共模，不判器件）: |a|=${norm.toFixed(3)} ${unit}，偏离 1 g 达 ${dev.toFixed(3)} m/s²`
+            + `（>${ACCEL_FAIL_TOL.toFixed(1)}）；同板 ${cross.count + 1} 路同时偏离${crossTxt}`
+            + `——每颗芯片的零偏是各自独立的常数，不会同时同向超差；`
+            + `真实加速度会同时进入所有 IMU（板子被移动/振动）或整体标度异常，`
+            + `不是单颗器件问题。请把板子完全静置勿碰后复测`);
+        } else {
+          plaus.push(`静置模长超差: |a|=${norm.toFixed(3)} ${unit}，偏离 1 g 达 ${dev.toFixed(3)} m/s²`
+            + `（>${ACCEL_FAIL_TOL.toFixed(1)}），允许 ${(ACCEL_G - ACCEL_FAIL_TOL).toFixed(2)}~`
+            + `${(ACCEL_G + ACCEL_FAIL_TOL).toFixed(2)}——模长与摆放姿态无关，`
+            + `未校准料也只能解释百分之几${peerTxt}${crossTxt}`);
+        }
       } else if (peerDev !== null && dev > ACCEL_SUSPECT_TOL && excess > ACCEL_PEER_TOL) {
         warns.push(`同板离群（可疑，不判坏）: |a|=${norm.toFixed(3)} ${unit} 偏离 1 g ${dev.toFixed(3)} m/s²`
           + `（未超差线 ${ACCEL_FAIL_TOL.toFixed(1)}，但已超可疑线 ${ACCEL_SUSPECT_TOL.toFixed(1)}），`
@@ -530,19 +652,25 @@ export function contentJudge(kind, axisName, unit, instMap, instance) {
   } else {
     const norm = vec3(s);
     valTxt = `X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}, |m|=${norm.toFixed(4)}`;
+    metric = `|m|=${norm.toFixed(4)} ${unit}`;
     const ec = s.error_count;
     const mx = Math.max(Math.abs(s.x), Math.abs(s.y), Math.abs(s.z));
+    // 磁力计 |m| 逐颗硬磁偏置不同，跨实例不可比大小；互证只比"数据是否有效"。
+    const magAttrib = cross.count
+      ? `同板互证：${cross.note}——磁力计 |m| 逐颗硬磁偏置不同、不可跨实例比大小，`
+        + `这里只比"数据是否有效"（打端点/塌陷/非有限）`
+      : '';
     if (mx >= MAG_RAIL) {
       plaus.push(`磁力计读数打满量程（clipping）: max|m_axis|=${mx.toFixed(4)} ${unit}`
         + `（≈±13 G 端点，BMM150 固定量程 ±1300 μT，无可编程档位），`
         + `X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}`
         + `——这不是场强过大：地磁只有 0.25~0.65 G；raw 落到端点说明数据通路或芯片输出异常，`
-        + `判该路器件异常，先断电重上电复测`);
+        + `判该路器件异常，先断电重上电复测${magAttrib}`);
     } else if (norm < MAG_COLLAPSE_MIN) {
       plaus.push(`磁力计读数塌陷: |m|=${norm.toFixed(4)} ${unit} < ${MAG_COLLAPSE_MIN} Ga（2 μT），`
         + `X=${s.x.toFixed(4)}, Y=${s.y.toFixed(4)}, Z=${s.z.toFixed(4)}`
         + `——地磁 0.25~0.65 G 在任何朝向下都不会只剩这么点（硬磁偏置最多把某个朝向抵消到 ~0.07 G，`
-        + `本板实测最小值 0.0706），判该路器件/数据通路异常，先断电重上电复测`);
+        + `本板实测最小值 0.0706），判该路器件/数据通路异常，先断电重上电复测${magAttrib}`);
     } else if (norm < MAG_MIN || norm > MAG_MAX) {
       if (ec) {
         plaus.push(`模长 |m|=${norm.toFixed(4)} ${unit} 超出未校准宽区间 ${MAG_MIN}~${MAG_MAX}，`
@@ -569,7 +697,7 @@ export function contentJudge(kind, axisName, unit, instMap, instance) {
         + `请断电重上电复测，若与轴异常同时出现再按该器件异常处理`);
     }
   }
-  return { path, plaus, warns, notes, valTxt };
+  return { path, plaus, warns, notes, valTxt, metric, peer: cross };
 }
 
 function needsConfirm(kind, path, plaus) {
@@ -616,6 +744,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     const missTxt = miss.text ? `；${miss.text}` : '';
     const hint = Object.keys(table).length ? '' : '（uorb top 表为空：链路忙或 shell 未就绪，请重试）';
     return { name, status: FAIL, device: miss.model,
+      evidence: { kind, instance, topic, metric: '实例不存在', peerMode: '', peerNote: '', peers: [] },
       detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）不存在`
         + `（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${missTxt}${hint}` };
   }
@@ -625,6 +754,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     const miss = missingDevice(registry, topic, state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
     return { name, status: FAIL, device: miss.model,
+      evidence: { kind, instance, topic, metric: '无数据', peerMode: '', peerNote: '', peers: [] },
       detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）无数据`
         + `（listener 快照仅见实例 ${avail}）${missTxt}` };
   }
@@ -638,7 +768,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       : '';
   if (rate < rateMin - 1) fails.push(`刷新率 ${rate} Hz < 下限 ${rateMin.toFixed(0)} Hz${nominalTxt}（发布过慢）`);
 
-  let { path, plaus, warns, notes, valTxt } = contentJudge(kind, axisName, unit, instMap, instance);
+  let { path, plaus, warns, notes, valTxt, metric, peer } = contentJudge(kind, axisName, unit, instMap, instance);
   let note = '';
   if (needsConfirm(kind, path, plaus)) {
     const firstTxt = plaus.length ? valTxt : path.join('；');
@@ -648,6 +778,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     } else {
       const r2 = contentJudge(kind, axisName, unit, m2, instance);
       instMap = m2; path = r2.path; warns = r2.warns; notes = r2.notes; valTxt = r2.valTxt;
+      metric = r2.metric; peer = r2.peer;
       if (r2.plaus.length) {
         plaus = r2.plaus;
         if (r2.plaus.some((t) => t.includes('非有限值'))) {
@@ -697,12 +828,28 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       + `（只抓严重掉速，未与标称率比对）`);
   }
 
+  const evidence = {
+    kind,
+    instance,
+    topic,
+    metric: metric || '',
+    peerMode: peer?.mode || '',
+    peerNote: peer?.note || '',
+    peerCount: peer?.count || 0,
+    peers: (peer?.peers || []).map((p) => ({
+      instance: p.i + 1,
+      ok: !!p.v.ok,
+      selfEvidence: !!p.v.selfEvidence,
+      text: p.v.text || '',
+    })),
+  };
+
   if (fails.length) {
-    return { name, status: FAIL, device: devModel,
+    return { name, status: FAIL, device: devModel, evidence,
       detail: `${devLead}${[...fails, ...warns, ...notes].join('；')} (${detail}${note})` };
   }
   if (warns.length) {
-    return { name, status: WARN, device: devModel,
+    return { name, status: WARN, device: devModel, evidence,
       detail: `${devLead}${[...warns, ...notes].join('；')}（实测 ${detail}）——按未校准判据不判坏` };
   }
   let msg = `刷新率 ${detail}`;
@@ -710,7 +857,63 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (basis === 'param' && scale !== null && scale !== 1) {
     msg += `；该路按 IMU_GYRO_RATEMAX ${Math.round(configured)} Hz × ${scale} 发布`;
   }
-  return { name, status: PASS, device: devModel, detail: msg };
+  return { name, status: PASS, device: devModel, detail: msg, evidence };
+}
+
+/**
+ * 同板多路气压互证。
+ *
+ * 气压是"同质可比量"：同一块板、同一气腔，各路读数应当一致，差值只可能来自器件或管路。
+ *   - 两路：以参考路（实例 0）为基准，偏离的那一路判坏（沿用 R14 判据与归属）。
+ *   - 三路及以上：以多数一致的共识值为准，孤立的离群路判坏；多路互差则属共模，不判器件。
+ */
+function baroPeerCompare(instMap, instance) {
+  const all = Object.keys(instMap || {}).map(Number)
+    .filter((i) => {
+      const p = instMap[i] && instMap[i].pressure;
+      return p !== null && p !== undefined && Number.isFinite(p);
+    })
+    .sort((a, b) => a - b)
+    .map((i) => ({ i, p: instMap[i].pressure }));
+  const self = all.find((o) => o.i === instance);
+  if (!self || all.length < 2) {
+    return { count: Math.max(0, all.length - 1), mode: PEER_MODE.SINGLE, diff: null, spread: null,
+      note: '气压计仅一路，无同板对照' };
+  }
+  const peers = all.filter((o) => o.i !== instance);
+  if (all.length === 2) {
+    const other = peers[0];
+    const diff = Math.abs(self.p - other.p);
+    if (diff <= BARO_PAIR_MAX_DIFF) {
+      return { count: 1, mode: PEER_MODE.CONSISTENT, diff, spread: 0,
+        note: `同板两路一致（差 ${diff.toFixed(1)} Pa）` };
+    }
+    if (instance === 0) {
+      return { count: 1, mode: PEER_MODE.PEERS_BAD, diff, spread: 0,
+        note: `同板另一路 #${other.i + 1} 与参考路 #1 差 ${diff.toFixed(1)} Pa`
+          + ` → 参考路按基准不判坏，偏离路另行判定` };
+    }
+    return { count: 1, mode: PEER_MODE.OUTLIER, diff, spread: 0,
+      note: `差模：与同板参考路 #1 差 ${diff.toFixed(1)} Pa`
+        + ` > ${BARO_PAIR_MAX_DIFF.toFixed(0)} Pa → 指向本器件` };
+  }
+  // 三路及以上：多数一致者为共识值
+  const consensus = median(all.map((o) => o.p));
+  const dev = Math.abs(self.p - consensus);
+  const peerVals = peers.map((o) => o.p);
+  const spread = Math.max(...peerVals) - Math.min(...peerVals);
+  if (spread > BARO_PAIR_MAX_DIFF) {
+    return { count: peers.length, mode: PEER_MODE.COMMON, diff: dev, spread,
+      note: `共模：同板其它 ${peers.length} 路彼此就差 ${spread.toFixed(1)} Pa`
+        + `（>${BARO_PAIR_MAX_DIFF.toFixed(0)} Pa）→ 指向板级/管路/气流，不判器件` };
+  }
+  if (dev > BARO_PAIR_MAX_DIFF) {
+    return { count: peers.length, mode: PEER_MODE.OUTLIER, diff: dev, spread,
+      note: `差模：与同板共识 ${consensus.toFixed(1)} Pa 差 ${dev.toFixed(1)} Pa`
+        + ` → 指向本器件` };
+  }
+  return { count: peers.length, mode: PEER_MODE.CONSISTENT, diff: dev, spread,
+    note: `同板各路一致（与共识差 ${dev.toFixed(1)} Pa）` };
 }
 
 function baroContent(instMap, instance) {
@@ -722,21 +925,21 @@ function baroContent(instMap, instance) {
   }
   const valTxt = `${p.toFixed(1)} Pa`;
   const plaus = [];
+  const warns = [];
+  const notes = [];
   if (p < BARO_MIN || p > BARO_MAX) {
     plaus.push(`气压 ${p.toFixed(1)} Pa 超出 ${BARO_MIN.toFixed(0)}~${BARO_MAX.toFixed(0)}`
       + `（量程外不是校准能解释的，器件或总线异常）`);
   }
-  if (instance === 1 && instMap[0]) {
-    const p0 = instMap[0].pressure;
-    if (p0 !== null && p0 !== undefined && Number.isFinite(p0)) {
-      const diff = Math.abs(p - p0);
-      if (diff > BARO_PAIR_MAX_DIFF) {
-        plaus.push(`两路气压差 ${diff.toFixed(1)} Pa > ${BARO_PAIR_MAX_DIFF.toFixed(0)}`
-          + `（同一块板同一气腔，相差这么多只可能是这一路）`);
-      }
-    }
+  const cmp = baroPeerCompare(instMap, instance);
+  if (cmp.mode === PEER_MODE.OUTLIER) {
+    plaus.push(`同板气压互差超限: ${cmp.note}（同一块板同一气腔，相差这么多只可能是这一路）`);
+  } else if (cmp.mode === PEER_MODE.COMMON) {
+    warns.push(`同板气压互差超限（不判器件）: ${cmp.note}`);
+  } else if (cmp.mode === PEER_MODE.PEERS_BAD) {
+    notes.push(cmp.note);
   }
-  return { path: [], plaus, valTxt };
+  return { path: [], plaus, warns, notes, valTxt, peer: cmp };
 }
 
 export async function testBaro(conn, state, instance) {
@@ -749,6 +952,8 @@ export async function testBaro(conn, state, instance) {
     const miss = missingDevice(registry, 'sensor_baro', state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
     return { name, status: FAIL, device: miss.model,
+      evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: '实例不存在',
+        peerMode: '', peerNote: '', peers: [] },
       detail: `实例 ${instance} 不存在（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${missTxt}` };
   }
   if (!instMap || instMap[instance] === undefined) {
@@ -756,6 +961,8 @@ export async function testBaro(conn, state, instance) {
     const miss = missingDevice(registry, 'sensor_baro', state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
     return { name, status: FAIL, device: miss.model,
+      evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: '无数据',
+        peerMode: '', peerNote: '', peers: [] },
       detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）${missTxt}` };
   }
   const rate = rates[instance];
@@ -771,6 +978,7 @@ export async function testBaro(conn, state, instance) {
   if (s.age === null || s.age === undefined || s.age > 0.2) c.path.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
   if (!tempOk(s)) c.path.push(`温度读数异常: ${s.temperature}`);
   const warns = [];
+  const notes = [];
   let note = '';
   if (needsConfirm('baro', c.path, c.plaus)) {
     const firstTxt = c.plaus.length ? c.valTxt : c.path.join('；');
@@ -794,6 +1002,8 @@ export async function testBaro(conn, state, instance) {
       }
     }
   }
+  warns.push(...(c.warns || []));
+  notes.push(...(c.notes || []));
   fails.push(...c.path, ...c.plaus);
   if (basis === 'fallback') {
     warns.push(`器件型号未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
@@ -806,9 +1016,34 @@ export async function testBaro(conn, state, instance) {
   const p = s.pressure;
   const tTxt = (t !== null && t !== undefined && Number.isFinite(t)) ? `, Temp: ${t.toFixed(2)} C` : '';
   const detail = (p !== null && p !== undefined) ? `${rate} Hz, ${(p / 100).toFixed(2)} hPa${tTxt}` : `${rate} Hz`;
-  if (fails.length) return { name, status: FAIL, device: devModel, detail: `${devLead}${[...fails, ...warns].join('；')} (${detail}${note})` };
-  if (warns.length) return { name, status: WARN, device: devModel, detail: `${devLead}${warns.join('；')}（实测 ${detail}）——按未校准判据不判坏` };
-  return { name, status: PASS, device: devModel, detail: `刷新率 ${detail}${consNote}` };
+  const evidence = {
+    kind: 'baro',
+    instance,
+    topic: 'sensor_baro',
+    metric: (p !== null && p !== undefined && Number.isFinite(p)) ? `${p.toFixed(1)} Pa` : '',
+    peerMode: c.peer?.mode || '',
+    peerNote: c.peer?.note || '',
+    peerCount: c.peer?.count || 0,
+    peers: Object.keys(instMap || {}).map(Number).filter((i) => i !== instance)
+      .map((i) => ({
+        instance: i + 1,
+        ok: Number.isFinite(instMap[i]?.pressure)
+          && instMap[i].pressure >= BARO_MIN && instMap[i].pressure <= BARO_MAX,
+        selfEvidence: false,
+        text: Number.isFinite(instMap[i]?.pressure) ? `${instMap[i].pressure.toFixed(1)} Pa` : '无数据',
+      })),
+  };
+  if (fails.length) {
+    return { name, status: FAIL, device: devModel, evidence,
+      detail: `${devLead}${[...fails, ...warns, ...notes].join('；')} (${detail}${note})` };
+  }
+  if (warns.length) {
+    return { name, status: WARN, device: devModel, evidence,
+      detail: `${devLead}${[...warns, ...notes].join('；')}（实测 ${detail}）——按未校准判据不判坏` };
+  }
+  let msg = `刷新率 ${detail}${consNote}`;
+  if (notes.length) msg += `；${notes.join('；')}`;
+  return { name, status: PASS, device: devModel, detail: msg, evidence };
 }
 
 function numField(sample, key) {

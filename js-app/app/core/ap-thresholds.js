@@ -127,6 +127,11 @@ export const TH = Object.freeze({
     v: 100.0, unit: 'Pa', basis: 'empirical',
     source: '静止噪声判坏线：静态 σ 超 100 Pa 属异常噪声（器件自证级）',
   },
+  baroPeerMaxDiff: {
+    v: 500.0, unit: 'Pa', basis: 'spec',
+    source: '同板两路气压差容差 500 Pa：同一块板同一气腔，两路读数差超过此值只可能是其中一路器件/管路'
+      + '（R14 判据，PX4 路线同口径）；多路互差属板级/气流问题，不判器件',
+  },
 
   // ---- 温度（IMU 与气压计分源判定，不混算）----
   tempMin: { v: -40.0, unit: '℃', basis: 'spec', source: '芯片温度通道输出范围 -40~85 ℃，超出即器件自证' },

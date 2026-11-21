@@ -19,8 +19,9 @@ import { MAV_ENUMS } from './mavlink-defs.js';
 import { PASS, FAIL, WARN, SKIP } from './sensors.js';
 import { resolveThresholds, AP_JUDGE_VERSION, baselineSummary } from './ap-thresholds.js';
 import {
-  motionGate, judgeGyro, judgeAccel, judgeMag, judgeBaro, judgeTemp, stats, axisStats,
+  motionGate, judgeGyro, judgeAccel, judgeMag, judgeBaro, judgeTemp, stats, axisStats, normStats,
 } from './ap-judge.js';
+import { peerRelation, relationNote, PEER_MODE } from './instances.js';
 
 /** 采集窗口（秒）。50 Hz 的 IMU 流在 3 s 内有 ~150 帧，够算 σ 与中位。 */
 export const AP_WINDOW_MS = 3000;
@@ -102,30 +103,313 @@ function gateSkip(records, th, srcName) {
   };
 }
 
-/** 统一的传感器项外壳：取窗口 → 过运动门 → 判据 → 复读确认。 */
-async function runSensorItem(state, { name, pick, judge, waitMs }) {
+/**
+ * 逐实例取证：把一路采样换成"是否正常 / 是否器件自证 / 可比量"。
+ *
+ * 口径与 PX4 路线的 primaryVerdict 一致：
+ *   - 器件自证（非有限值 / 打端点 / 整路恒定 / 量程外 / 物理不可能）→ 这一颗自证异常；
+ *   - 只是超容差（零偏、噪声、模长偏离）→ 无自证，交给同板互证区分差模与共模。
+ */
+function apInstanceVerdict(kind, records, th) {
+  const noData = { ok: false, selfEvidence: false, metric: null, metricText: '', reason: '无数据' };
+  if (!records || !records.length) return noData;
+  if (kind === 'baro') {
+    const vals = records.map((r) => r?.press).filter((v) => Number.isFinite(v));
+    const bad = records.filter((r) => r?.press !== null && r?.press !== undefined && !Number.isFinite(r.press)).length;
+    if (!vals.length) {
+      return { ok: false, selfEvidence: bad > 0, metric: null, metricText: '', reason: bad > 0 ? '气压全为非有限值' : '无气压数据' };
+    }
+    const st = stats(vals);
+    const mt = `${st.median.toFixed(1)} Pa`;
+    if (bad > 0) return { ok: false, selfEvidence: true, metric: st.median, metricText: mt, reason: `含 ${bad} 帧非有限值` };
+    if (st.std === 0 && st.n >= 30) return { ok: false, selfEvidence: true, metric: st.median, metricText: mt, reason: '整路恒定' };
+    if (st.median < th.baroMin.value || st.median > th.baroMax.value) {
+      return { ok: false, selfEvidence: true, metric: st.median, metricText: mt, reason: '超出量程' };
+    }
+    return { ok: true, selfEvidence: false, metric: st.median, metricText: mt, reason: '' };
+  }
+
+  const st = axisStats(records, kind);
+  if (!st.frames) return noData;
+  const norms = normStats(records, kind);
+  if (st.nonFinite > 0) {
+    return { ok: false, selfEvidence: true, metric: null, metricText: '',
+      reason: `读数含 ${st.nonFinite}/${st.frames} 帧非有限值` };
+  }
+  let maxAbs = null; let maxStd = null; let maxBias = null;
+  for (const a of ['x', 'y', 'z']) {
+    const s = st[a];
+    if (s.max !== null) {
+      const v = Math.max(Math.abs(s.min), Math.abs(s.max));
+      if (maxAbs === null || v > maxAbs) maxAbs = v;
+    }
+    if (s.std !== null && (maxStd === null || s.std > maxStd)) maxStd = s.std;
+    if (s.mean !== null) {
+      const v = Math.abs(s.mean);
+      if (maxBias === null || v > maxBias) maxBias = v;
+    }
+  }
+  const allZeroStd = ['x', 'y', 'z'].every((a) => st[a].n > 0 && st[a].std !== null && st[a].std < 1e-9);
+  // 陀螺的"数据不更新"判据与 ap-judge 一致：三轴恒为 0 才算（恒定在非零值上按零偏判）；
+  // 加计 / 磁力计是"三轴 σ=0 即数据不更新"。
+  const constAll = st.frames >= 30 && (kind === 'gyro'
+    ? (allZeroStd && ['x', 'y', 'z'].every((a) => st[a].mean === 0))
+    : allZeroStd);
+
+  if (kind === 'gyro') {
+    if (maxAbs !== null && maxAbs >= th.gyroRail.value) {
+      return { ok: false, selfEvidence: true, metric: null, metricText: '', reason: '读数打端点' };
+    }
+    if (constAll) return { ok: false, selfEvidence: true, metric: null, metricText: '', reason: '整路恒定' };
+    const mt = maxBias === null ? '' : `零偏 ${(maxBias * 180 / Math.PI).toFixed(1)} dps`;
+    if (maxBias !== null && maxBias >= th.gyroBiasFail.value) {
+      return { ok: false, selfEvidence: false, metric: maxBias, metricText: mt, reason: '零偏超差' };
+    }
+    if (maxStd !== null && maxStd >= th.gyroNoiseFail.value) {
+      return { ok: false, selfEvidence: false, metric: maxStd,
+        metricText: `σ ${(maxStd * 180 / Math.PI).toFixed(1)} dps`, reason: '噪声超差' };
+    }
+    return { ok: true, selfEvidence: false, metric: maxBias, metricText: mt, reason: '' };
+  }
+
+  if (kind === 'accel') {
+    if (maxAbs !== null && maxAbs >= th.accelRail.value) {
+      return { ok: false, selfEvidence: true, metric: null, metricText: '', reason: '读数打端点' };
+    }
+    if (constAll) return { ok: false, selfEvidence: true, metric: null, metricText: '', reason: '整路恒定' };
+    if (maxBias !== null && maxBias > th.accelAxisMax.value) {
+      return { ok: false, selfEvidence: true, metric: null, metricText: '', reason: '单轴读数超过 1 g' };
+    }
+    const dev = norms.median === null ? null : Math.abs(norms.median - 9.80665);
+    const mt = dev === null ? '' : `|a| 偏离 1 g ${dev.toFixed(3)} m/s²`;
+    if (dev !== null && dev > th.accelFailTol.value) {
+      return { ok: false, selfEvidence: false, metric: dev, metricText: mt, reason: '模长超差' };
+    }
+    if (maxStd !== null && maxStd >= th.accelNoiseFail.value) {
+      return { ok: false, selfEvidence: false, metric: maxStd,
+        metricText: `σ ${maxStd.toFixed(3)} m/s²`, reason: '噪声超差' };
+    }
+    return { ok: true, selfEvidence: false, metric: dev, metricText: mt, reason: '' };
+  }
+
+  // 磁力计：|m| 逐颗硬磁偏置不同、不可跨实例比大小，这里只判"数据是否有效"
+  if (maxAbs !== null && maxAbs >= th.magRail.value) {
+    return { ok: false, selfEvidence: true, metric: null, metricText: '', reason: '读数打端点' };
+  }
+  if (constAll) return { ok: false, selfEvidence: true, metric: null, metricText: '', reason: '整路恒定' };
+  if (norms.median !== null && norms.median < th.magCollapseMin.value) {
+    return { ok: false, selfEvidence: true, metric: null, metricText: '', reason: '读数塌陷' };
+  }
+  return {
+    ok: true,
+    selfEvidence: false,
+    metric: null,
+    metricText: norms.median === null ? '' : `|m| ${norms.median.toFixed(4)} Ga`,
+    reason: '',
+  };
+}
+
+/**
+ * 同板互证：给每颗器件算出差模 / 共模归因。
+ * 共模只有在"其它实例也没有器件自证"时才成立——别路的硬故障解释不了本路的偏离。
+ */
+function apAttribute(rows) {
+  const out = new Map();
+  for (const r of rows) {
+    const peers = rows.filter((p) => p.inst !== r.inst);
+    const rel = peerRelation({ ok: r.ok }, peers.map((p) => ({ ok: p.ok })));
+    const peerSelfBad = peers.some((p) => !p.ok && p.selfEvidence);
+    let mode = rel.mode;
+    if (mode === PEER_MODE.COMMON && peerSelfBad) mode = PEER_MODE.MIXED;
+    const badLabels = peers.filter((p) => !p.ok).map((p) => `#${p.inst + 1}`);
+    out.set(r.inst, {
+      mode,
+      peerBad: rel.peerBad,
+      peerCount: rel.peerCount,
+      note: relationNote(mode, {
+        kindLabel: '同类器件',
+        selfLabel: `本路(#${r.inst + 1})`,
+        peerLabels: badLabels,
+      }),
+    });
+  }
+  return out;
+}
+
+/**
+ * 同板多路气压一致性：同一块板同一气腔，读数应当一致。
+ * 孤立的离群路 → 指向这一路；多路互差 → 板级/管路问题，不判器件。
+ */
+function apBaroCrossCheck(rows, th) {
+  const vals = rows.map((r) => ({ inst: r.inst, p: r.verdict?.metric }))
+    .filter((v) => Number.isFinite(v.p));
+  if (vals.length < 2) return null;
+  const tol = th.baroPeerMaxDiff.value;
+  const per = new Map();
+  if (vals.length === 2) {
+    // 两路无法用中位数定位离群：沿用 PX4 路线的参考路口径（实例 1 为基准），偏离的那一路判坏
+    const [a, b] = vals;
+    const diff = Math.abs(a.p - b.p);
+    const ref = a.inst <= b.inst ? a : b;
+    const other = ref === a ? b : a;
+    if (diff <= tol) {
+      per.set(a.inst, { mode: PEER_MODE.CONSISTENT, diff, note: `与同板另一路差 ${diff.toFixed(1)} Pa，一致` });
+      per.set(b.inst, { mode: PEER_MODE.CONSISTENT, diff, note: `与同板另一路差 ${diff.toFixed(1)} Pa，一致` });
+    } else {
+      per.set(ref.inst, { mode: PEER_MODE.PEERS_BAD, diff,
+        note: `同板另一路 #${other.inst + 1} 与参考路 #${ref.inst + 1} 差 ${diff.toFixed(1)} Pa`
+          + ` → 参考路按基准不判坏，偏离路另行判定` });
+      per.set(other.inst, { mode: PEER_MODE.OUTLIER, diff,
+        note: `差模：与同板参考路 #${ref.inst + 1} 差 ${diff.toFixed(1)} Pa`
+          + ` > ${tol.toFixed(0)} Pa → 指向本器件` });
+    }
+    return { consensus: (a.p + b.p) / 2, per };
+  }
+  // 三路及以上：多数一致者为共识值
+  const sorted = vals.map((v) => v.p).sort((x, y) => x - y);
+  const mid = sorted.length >> 1;
+  const consensus = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  for (const v of vals) {
+    const diff = Math.abs(v.p - consensus);
+    const others = vals.filter((x) => x.inst !== v.inst).map((x) => x.p);
+    const spread = others.length ? Math.max(...others) - Math.min(...others) : 0;
+    if (spread > tol) {
+      per.set(v.inst, { mode: PEER_MODE.COMMON, diff, note: `共模：同板其它路彼此就差 ${spread.toFixed(1)} Pa`
+        + `（>${tol.toFixed(0)} Pa）→ 指向板级/管路/气流，不判器件` });
+    } else if (diff > tol) {
+      per.set(v.inst, { mode: PEER_MODE.OUTLIER, diff,
+        note: `差模：与同板共识 ${consensus.toFixed(1)} Pa 差 ${diff.toFixed(1)} Pa`
+          + ` > ${tol.toFixed(0)} Pa → 指向本器件` });
+    } else {
+      per.set(v.inst, { mode: PEER_MODE.CONSISTENT, diff,
+        note: `与同板共识 ${consensus.toFixed(1)} Pa 差 ${diff.toFixed(1)} Pa，一致` });
+    }
+  }
+  return { consensus, per };
+}
+
+/**
+ * 统一的传感器项外壳：逐实例取证 → 同板互证 → 汇总。
+ *
+ * 一块板上同类型器件可能有多颗（外接 IMU、多个气压计）。判定按实例分开做：
+ *   - 每颗器件用自己的数据流与统计量下结论，不跨实例取平均；
+ *   - 器件自证（非有限值 / 打端点 / 整路恒定 / 量程外）只判这一颗；
+ *   - 超差但无自证的再看同板其它实例：只有这颗偏离 → 指向这颗；
+ *     多颗同向偏离 → 指向板级/环境/摆放，不判器件。
+ */
+async function runSensorItem(state, { name, kind, judge, waitMs }) {
   const t = telemetryOf(state);
   if (!t) return { name, status: SKIP, detail: '未建立 MAVLink 遥测通道' };
   const th = thresholdsOf(state);
+  const isBaro = kind === 'baro';
   await t.waitFor((x) => x.imu.length >= 5, waitMs);
   const win = t.window(AP_WINDOW_MS);
-  const picked = imuPick(t, win);
-  if (!picked) {
+  const insts = isBaro ? t.baroInstances(win) : t.imuInstances(win);
+  if (!insts.length) {
     return {
       name,
       status: SKIP,
-      detail: '未收到 RAW_IMU/SCALED_IMU/HIGHRES_IMU 数据——ArduPilot 未上报该数据流'
-        + '（不是器件故障，无法据此判坏）',
+      detail: isBaro
+        ? '未收到 SCALED_PRESSURE/HIGHRES_IMU 的气压数据——ArduPilot 未上报该数据流'
+          + '（不是器件故障，无法据此判坏）'
+        : '未收到 RAW_IMU/SCALED_IMU/HIGHRES_IMU 数据——ArduPilot 未上报该数据流'
+          + '（不是器件故障，无法据此判坏）',
       evidence: { frames: 0 },
     };
   }
-  const skip = gateSkip(picked.records, th, picked.src);
-  if (skip) return { name, ...skip };
-  const res = await judgeWithRecheck(t, win, (w) => {
-    const p = imuPick(t, w);
-    return judge(p ? p.records : [], th, picked.src);
-  }, { timeoutMs: recheckTimeoutOf(state) });
-  return { name, status: res.status, detail: res.detail, evidence: res.evidence };
+
+  const rows = [];
+  for (const inst of insts) {
+    const src = t.sourceFor(win, inst, kind);
+    const records = t.recordsFor(win, inst, kind);
+    if (!records.length) continue;
+    if (!isBaro) {
+      const skip = gateSkip(records, th, src);
+      if (skip) {
+        rows.push({ inst, src, status: SKIP, detail: skip.detail, evidence: skip.evidence, verdict: null });
+        continue;
+      }
+    }
+    const res = await judgeWithRecheck(t, win, (w) => judge(t.recordsFor(w, inst, kind), th, src),
+      { timeoutMs: recheckTimeoutOf(state) });
+    rows.push({
+      inst,
+      src,
+      status: res.status,
+      detail: res.detail,
+      evidence: res.evidence,
+      verdict: apInstanceVerdict(kind, records, th),
+    });
+  }
+  if (!rows.length) {
+    return { name, status: SKIP, detail: '窗口内没有可用采样（不是器件故障）', evidence: { frames: 0 } };
+  }
+
+  const attr = apAttribute(rows
+    .filter((r) => r.verdict)
+    .map((r) => ({ inst: r.inst, ok: !!r.verdict.ok, selfEvidence: !!r.verdict.selfEvidence })));
+  const cross = isBaro ? apBaroCrossCheck(rows, th) : null;
+  const finals = [];
+  for (const r of rows) {
+    const v = r.verdict;
+    const a = attr.get(r.inst);
+    const c = cross?.per.get(r.inst);
+    let status = r.status;
+    let detail = r.detail;
+    let extra = '';
+    if (c) {
+      if (c.mode === PEER_MODE.OUTLIER) {
+        status = FAIL;
+        detail = `同板气压互差超限：${c.note}`;
+      } else if (c.mode === PEER_MODE.COMMON) {
+        if (status === FAIL && v && !v.selfEvidence) status = WARN;
+        extra = c.note;
+      }
+    }
+    if (status === FAIL && v && !v.selfEvidence && a?.mode === PEER_MODE.COMMON) {
+      status = WARN;
+      detail = `${detail}；${a.note}——多颗器件同时同向偏离，指向板级/环境/摆放，不判这一颗器件`;
+    } else if (a && a.mode !== PEER_MODE.SINGLE) {
+      extra = extra ? `${extra}；${a.note}` : a.note;
+    }
+    finals.push({ inst: r.inst, src: r.src, status, detail, extra, verdict: v, evidence: r.evidence });
+  }
+
+  const order = { [FAIL]: 0, [WARN]: 1, [SKIP]: 2, [PASS]: 3 };
+  let itemStatus = PASS;
+  for (const f of finals) {
+    if (order[f.status] < order[itemStatus]) itemStatus = f.status;
+  }
+  const lines = finals.map((f) => {
+    const metric = f.verdict?.metricText ? `，${f.verdict.metricText}` : '';
+    const self = f.verdict?.selfEvidence ? '（器件自证）' : '';
+    const why = f.verdict?.reason ? `，${f.verdict.reason}` : '';
+    const extra = f.extra ? `；${f.extra}` : '';
+    return `实例#${f.inst + 1}（${f.src || '无来源'}）：${f.status}${metric}${why}${self}——${f.detail}${extra}`;
+  });
+  const head = finals.length > 1
+    ? `同板同类 ${finals.length} 路，逐实例判定：`
+    : `同类器件仅 1 路（无同板对照）：`;
+  const single = finals.length === 1 ? (finals[0].evidence || {}) : {};
+  return {
+    name,
+    status: itemStatus,
+    detail: `${head}${lines.join('；')}`,
+    evidence: {
+      ...single,
+      instances: finals.map((f) => ({
+        instance: f.inst + 1,
+        source: f.src,
+        status: f.status,
+        metric: f.verdict?.metricText || '',
+        reason: f.verdict?.reason || '',
+        selfEvidence: !!f.verdict?.selfEvidence,
+        peerMode: attr.get(f.inst)?.mode || '',
+        peerNote: f.extra || attr.get(f.inst)?.note || '',
+        frames: f.evidence?.frames ?? f.evidence?.n ?? null,
+      })),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------
@@ -292,8 +576,8 @@ export async function testApStillness(conn, state) {
 export async function testApGyro(conn, state) {
   return runSensorItem(state, {
     name: '陀螺仪',
+    kind: 'gyro',
     waitMs: waitMsOf(state),
-    pick: 'gyro',
     judge: (records, th, src) => judgeGyro(records, th, src),
   });
 }
@@ -301,8 +585,8 @@ export async function testApGyro(conn, state) {
 export async function testApAccel(conn, state) {
   return runSensorItem(state, {
     name: '加速度计',
+    kind: 'accel',
     waitMs: waitMsOf(state),
-    pick: 'accel',
     judge: (records, th, src) => judgeAccel(records, th, src),
   });
 }
@@ -310,35 +594,19 @@ export async function testApAccel(conn, state) {
 export async function testApMag(conn, state) {
   return runSensorItem(state, {
     name: '磁力计',
+    kind: 'mag',
     waitMs: waitMsOf(state),
-    pick: 'mag',
     judge: (records, th, src) => judgeMag(records, th, src),
   });
 }
 
 export async function testApBaro(conn, state) {
-  const name = '气压计';
-  const t = telemetryOf(state);
-  if (!t) return { name, status: SKIP, detail: '未建立 MAVLink 遥测通道' };
-  const th = thresholdsOf(state);
-  await t.waitFor((x) => x.imu.some((s) => Number.isFinite(s.press)), waitMsOf(state));
-  const win = t.window(AP_WINDOW_MS);
-  const pressed = win.imu.filter((s) => Number.isFinite(s.press));
-  if (!pressed.length) {
-    return {
-      name,
-      status: SKIP,
-      detail: '未收到 SCALED_PRESSURE/HIGHRES_IMU 的气压数据——ArduPilot 未上报该数据流'
-        + '（不是器件故障，无法据此判坏）',
-      evidence: { frames: 0 },
-    };
-  }
-  const res = await judgeWithRecheck(t, win, (w) => {
-    const recs = w.imu.filter((s) => Number.isFinite(s.press));
-    const src = recs.length ? recs[recs.length - 1].src : '';
-    return judgeBaro(recs, th, src);
-  }, { timeoutMs: recheckTimeoutOf(state) });
-  return { name, status: res.status, detail: res.detail, evidence: res.evidence };
+  return runSensorItem(state, {
+    name: '气压计',
+    kind: 'baro',
+    waitMs: waitMsOf(state),
+    judge: (records, th, src) => judgeBaro(records, th, src),
+  });
 }
 
 export async function testApTemp(conn, state) {

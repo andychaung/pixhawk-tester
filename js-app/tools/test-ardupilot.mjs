@@ -309,11 +309,11 @@ console.log('— 复读确认（首轮失败不复现 → 降为警告） —');
   // 假遥测：第一个窗口坏、第二个窗口好
   const bad = [];
   for (let i = 0; i < 40; i++) {
-    bad.push({ t: Date.now(), src: 'RAW_IMU', gyro: [0.3, 0, 0], accel: [0, 0, G], mag: [0, 0, 0.3], temp: 25, tempSrc: 'imu', press: null });
+    bad.push({ t: Date.now(), src: 'RAW_IMU', imuInst: 0, baroInst: null, gyro: [0.3, 0, 0], accel: [0, 0, G], mag: [0, 0, 0.3], temp: 25, tempSrc: 'imu', press: null });
   }
   const good = [];
   for (let i = 0; i < 40; i++) {
-    good.push({ t: Date.now(), src: 'RAW_IMU', gyro: [0.001, 0, 0], accel: [0, 0, G], mag: [0, 0, 0.3], temp: 25, tempSrc: 'imu', press: null });
+    good.push({ t: Date.now(), src: 'RAW_IMU', imuInst: 0, baroInst: null, gyro: [0.001, 0, 0], accel: [0, 0, G], mag: [0, 0, 0.3], temp: 25, tempSrc: 'imu', press: null });
   }
   let call = 0;
   const stub = {
@@ -326,6 +326,11 @@ console.log('— 复读确认（首轮失败不复现 → 降为警告） —');
     async waitFor() { return true; },
     pickImuSource() { return { id: MAV.RAW_IMU, name: 'RAW_IMU', n: 40 }; },
     records(win) { return win.imu; },
+    countOf(win, src) { return win.imu.filter((s) => s.src === src).length; },
+    imuInstances(win) { return [...new Set(win.imu.map((s) => s.imuInst).filter((v) => v !== null && v !== undefined))].sort(); },
+    baroInstances(win) { return []; },
+    sourceFor(win, inst) { return 'RAW_IMU'; },
+    recordsFor(win, inst, kind) { return kind === 'baro' ? [] : win.imu.filter((s) => s.imuInst === inst); },
   };
   const r = await testApGyro(mkConn(), mkState(stub));
   eq(r.status, WARN, `复读未复现 → 降为 WARN（${r.detail}）`);

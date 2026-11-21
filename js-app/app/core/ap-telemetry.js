@@ -30,11 +30,33 @@ export const HPA_TO_PA = 100;
 
 export const IMU_MSG_IDS = [MAV.RAW_IMU, MAV.SCALED_IMU, MAV.HIGHRES_IMU];
 
+/**
+ * 多实例 IMU / 多路气压的消息来源。
+ *
+ * ArduPilot 只有一套内置 IMU，额外实例由外接设备（如 CAN 罗盘、外置 IMU）以
+ * SCALED_IMU2 / SCALED_IMU3 上报；气压计同理：SCALED_PRESSURE 是主气压计，
+ * SCALED_PRESSURE2/3 是 BARO2/BARO3。每条采样都带实例号，逐实例判定时才不会混算。
+ */
+export const IMU_INSTANCE_SRC = {
+  0: ['RAW_IMU', 'SCALED_IMU', 'HIGHRES_IMU'],
+  1: ['SCALED_IMU2'],
+  2: ['SCALED_IMU3'],
+};
+export const BARO_INSTANCE_SRC = {
+  0: ['SCALED_PRESSURE', 'HIGHRES_IMU'],
+  1: ['SCALED_PRESSURE2'],
+  2: ['SCALED_PRESSURE3'],
+};
+
 const SRC_NAME = {
   [MAV.RAW_IMU]: 'RAW_IMU',
   [MAV.SCALED_IMU]: 'SCALED_IMU',
   [MAV.HIGHRES_IMU]: 'HIGHRES_IMU',
+  [MAV.SCALED_IMU2]: 'SCALED_IMU2',
+  [MAV.SCALED_IMU3]: 'SCALED_IMU3',
   [MAV.SCALED_PRESSURE]: 'SCALED_PRESSURE',
+  [MAV.SCALED_PRESSURE2]: 'SCALED_PRESSURE2',
+  [MAV.SCALED_PRESSURE3]: 'SCALED_PRESSURE3',
 };
 
 function num(v) {
@@ -83,6 +105,24 @@ export class ApTelemetry {
         this.imu.push({
           t: now,
           src: SRC_NAME[msg.id],
+          imuInst: 0,
+          baroInst: null,
+          gyro: axis3((k) => { const v = num(f[`${k}gyro`]); return v === null ? null : v * MRAD_TO_RAD; }),
+          accel: axis3((k) => { const v = num(f[`${k}acc`]); return v === null ? null : v * MG_TO_MS2; }),
+          mag: axis3((k) => { const v = num(f[`${k}mag`]); return v === null ? null : v * MGAUSS_TO_GA; }),
+          temp: f.temperature === undefined ? null : num(f.temperature) / 100,
+          tempSrc: 'imu',
+          press: null,
+        });
+        break;
+      case MAV.SCALED_IMU2:
+      case MAV.SCALED_IMU3:
+        // 外接 IMU 实例：与主 IMU 同单位（mG / mrad/s / mgauss / cdegC）
+        this.imu.push({
+          t: now,
+          src: SRC_NAME[msg.id],
+          imuInst: msg.id === MAV.SCALED_IMU2 ? 1 : 2,
+          baroInst: null,
           gyro: axis3((k) => { const v = num(f[`${k}gyro`]); return v === null ? null : v * MRAD_TO_RAD; }),
           accel: axis3((k) => { const v = num(f[`${k}acc`]); return v === null ? null : v * MG_TO_MS2; }),
           mag: axis3((k) => { const v = num(f[`${k}mag`]); return v === null ? null : v * MGAUSS_TO_GA; }),
@@ -95,6 +135,8 @@ export class ApTelemetry {
         this.imu.push({
           t: now,
           src: SRC_NAME[msg.id],
+          imuInst: 0,
+          baroInst: 0,
           gyro: axis3((k) => num(f[`${k}gyro`])),
           accel: axis3((k) => num(f[`${k}acc`])),
           mag: axis3((k) => num(f[`${k}mag`])),
@@ -104,9 +146,13 @@ export class ApTelemetry {
         });
         break;
       case MAV.SCALED_PRESSURE:
+      case MAV.SCALED_PRESSURE2:
+      case MAV.SCALED_PRESSURE3:
         this.imu.push({
           t: now,
           src: SRC_NAME[msg.id],
+          imuInst: null,
+          baroInst: msg.id === MAV.SCALED_PRESSURE ? 0 : (msg.id === MAV.SCALED_PRESSURE2 ? 1 : 2),
           gyro: null,
           accel: null,
           mag: null,
@@ -215,21 +261,67 @@ export class ApTelemetry {
   /**
    * 选出窗口内的 IMU 主来源：优先 RAW_IMU（未滤波原始值），其次 SCALED_IMU，
    * 最后 HIGHRES_IMU。三者是同一颗器件的不同编码，不混算。
+   *
+   * inst 参数指定实例：0 = 内置 IMU，1/2 = SCALED_IMU2/3 上报的外接 IMU。
    */
-  pickImuSource(win) {
-    const order = [MAV.RAW_IMU, MAV.SCALED_IMU, MAV.HIGHRES_IMU];
+  pickImuSource(win, inst = 0) {
+    const order = IMU_INSTANCE_SRC[inst] || [];
     let best = null;
-    for (const id of order) {
-      const name = SRC_NAME[id];
+    for (const name of order) {
       const n = this.countOf(win, name);
-      if (n && (!best || n > best.n)) best = { id, name, n };
+      if (n && (!best || n > best.n)) best = { id: name, name, n };
     }
     return best;
+  }
+
+  /** 窗口内出现过数据的 IMU 实例号（升序）。 */
+  imuInstances(win) {
+    const set = new Set();
+    for (const s of win.imu) {
+      if (s.imuInst === null || s.imuInst === undefined) continue;
+      set.add(s.imuInst);
+    }
+    return [...set].sort((a, b) => a - b);
+  }
+
+  /** 窗口内出现过有效气压的实例号（升序）。 */
+  baroInstances(win) {
+    const set = new Set();
+    for (const s of win.imu) {
+      if (s.baroInst === null || s.baroInst === undefined) continue;
+      if (!Number.isFinite(s.press)) continue;
+      set.add(s.baroInst);
+    }
+    return [...set].sort((a, b) => a - b);
   }
 
   /** 取某个来源的采样记录。 */
   records(win, src) {
     return win.imu.filter((s) => s.src === src);
+  }
+
+  /** 取某个实例的记录：kind = 'imu' | 'baro'。 */
+  recordsFor(win, inst, kind) {
+    if (kind === 'baro') {
+      return win.imu.filter((s) => s.baroInst === inst && Number.isFinite(s.press));
+    }
+    const src = this.pickImuSource(win, inst);
+    return src ? this.records(win, src.name) : [];
+  }
+
+  /** 某个实例的主来源名（没有数据时返回空串）。 */
+  sourceFor(win, inst, kind) {
+    if (kind === 'baro') {
+      const names = BARO_INSTANCE_SRC[inst] || [];
+      let best = null;
+      for (const name of names) {
+        const n = this.countOf(win, name);
+        if (n && (!best || n > best.n)) best = { name, n };
+      }
+      return best ? best.name : '';
+    }
+    const src = this.pickImuSource(win, inst);
+    return src ? src.name : '';
   }
 
   /** 最近窗口内的消息速率（Hz）。 */
@@ -297,6 +389,10 @@ export async function requestApStreams(conn) {
     [MAV.SCALED_IMU, 20000],
     [MAV.HIGHRES_IMU, 20000],
     [MAV.SCALED_PRESSURE, 200000],
+    [MAV.SCALED_PRESSURE2, 200000],
+    [MAV.SCALED_PRESSURE3, 200000],
+    [MAV.SCALED_IMU2, 20000],
+    [MAV.SCALED_IMU3, 20000],
     [MAV.BATTERY_STATUS, 500000],
     [MAV.VIBRATION, 500000],
     [MAV.CAN_FRAME, 500000],
