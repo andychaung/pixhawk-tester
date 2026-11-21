@@ -1,47 +1,59 @@
 'use strict';
 
+import { MAVLINK_DEFS } from './mavlink-defs.js';
+
 /**
- * 最小可用的 MAVLink v2 编解码器（同时兼容 v1 收帧）。
+ * MAVLink v2 编解码器（同时兼容 v1 收帧）。
  *
- * 只实现本工具真正用到的消息：HEARTBEAT / SERIAL_CONTROL / COMMAND_LONG /
- * COMMAND_ACK / PARAM_REQUEST_READ / PARAM_SET / PARAM_VALUE / REQUEST_DATA_STREAM /
- * MESSAGE_INTERVAL / STATUSTEXT(+ 高级测试用的 HIGHRES_IMU、ATTITUDE、RC_CHANNELS)。
- * 字段布局与 CRC_EXTRA 依据 pymavlink 生成代码，逐条核对，未做猜测。
+ * 消息 ID / CRC_EXTRA / 字段线序布局全部来自官方定义表 mavlink-defs.js
+ * （由 tools/gen-mavlink-defs.py 用 pymavlink 官方生成器解析官方 XML 生成），
+ * 代码里不再手写任何 CRC 或字段偏移，避免与官方定义漂移。
  */
+
+const DEFS = MAVLINK_DEFS;
 
 export const MAV = {
   HEARTBEAT: 0,
-  SERIAL_CONTROL: 126,
+  SYS_STATUS: 1,
+  SYSTEM_TIME: 2,
+  PARAM_REQUEST_READ: 20,
+  PARAM_REQUEST_LIST: 21,
+  PARAM_VALUE: 22,
+  PARAM_SET: 23,
+  GPS_RAW_INT: 24,
+  GPS_STATUS: 25,
+  SCALED_IMU: 26,
+  RAW_IMU: 27,
+  RAW_PRESSURE: 28,
+  SCALED_PRESSURE: 29,
+  ATTITUDE: 30,
+  GLOBAL_POSITION_INT: 33,
+  RC_CHANNELS_RAW: 35,
+  RC_CHANNELS: 65,
+  REQUEST_DATA_STREAM: 66,
+  VFR_HUD: 74,
   COMMAND_LONG: 76,
   COMMAND_ACK: 77,
-  PARAM_REQUEST_READ: 20,
-  PARAM_SET: 23,
-  PARAM_VALUE: 22,
-  REQUEST_DATA_STREAM: 66,
-  MESSAGE_INTERVAL: 178,
-  STATUSTEXT: 253,
   HIGHRES_IMU: 105,
-  ATTITUDE: 30,
-  RC_CHANNELS: 65,
-  GPS_RAW_INT: 24,
+  TIMESYNC: 111,
+  BATTERY_STATUS: 147,
+  AUTOPILOT_VERSION: 148,
+  DISTANCE_SENSOR: 132,
+  SERIAL_CONTROL: 126,
+  MESSAGE_INTERVAL: 244,
+  VIBRATION: 241,
+  HOME_POSITION: 242,
+  EXTENDED_SYS_STATE: 245,
+  NAMED_VALUE_FLOAT: 251,
+  NAMED_VALUE_INT: 252,
+  STATUSTEXT: 253,
 };
 
-const CRC_EXTRA = {
-  [MAV.HEARTBEAT]: 50,
-  [MAV.SERIAL_CONTROL]: 220,
-  [MAV.COMMAND_LONG]: 152,
-  [MAV.COMMAND_ACK]: 143,
-  [MAV.PARAM_REQUEST_READ]: 214,
-  [MAV.PARAM_SET]: 168,
-  [MAV.PARAM_VALUE]: 220,
-  [MAV.REQUEST_DATA_STREAM]: 148,
-  [MAV.MESSAGE_INTERVAL]: 47,
-  [MAV.STATUSTEXT]: 83,
-  [MAV.HIGHRES_IMU]: 93,
-  [MAV.ATTITUDE]: 39,
-  [MAV.RC_CHANNELS]: 118,
-  [MAV.GPS_RAW_INT]: 24,
-};
+/** 消息 ID → 官方名称（未知消息返回空串）。 */
+export function mavMessageName(id) {
+  const d = DEFS[id];
+  return d ? d.name : '';
+}
 
 export const SERIAL_CONTROL_DEV_SHELL = 10;
 export const SERIAL_CONTROL_FLAG_RESPOND = 2;
@@ -49,6 +61,8 @@ export const SERIAL_CONTROL_FLAG_EXCLUSIVE = 4;
 
 export const MAV_CMD_PREFLIGHT_REBOOT_SHUTDOWN = 246;
 export const MAV_CMD_PREFLIGHT_CALIBRATION = 241;
+export const MAV_CMD_REQUEST_MESSAGE = 512;
+export const MAV_CMD_COMPONENT_ARM_DISARM = 400;
 
 export const MAV_RESULT = {
   0: 'ACCEPTED',
@@ -58,6 +72,14 @@ export const MAV_RESULT = {
   4: 'FAILED',
   5: 'IN_PROGRESS',
   6: 'CANCELLED',
+};
+
+export const MAV_AUTOPILOT = {
+  0: 'GENERIC',
+  3: 'ARDUPILOT',
+  8: 'INVALID',
+  12: 'PX4',
+  22: 'BETAFLIGHT',
 };
 
 const textEncoder = new TextEncoder();
@@ -89,6 +111,46 @@ function trimPayload(payload) {
   return payload.subarray(0, n);
 }
 
+export { trimPayload };
+
+function readScalar(dv, off, t) {
+  switch (t) {
+    case 'u8': return dv.getUint8(off);
+    case 'i8': return dv.getInt8(off);
+    case 'u16': return dv.getUint16(off, true);
+    case 'i16': return dv.getInt16(off, true);
+    case 'u32': return dv.getUint32(off, true);
+    case 'i32': return dv.getInt32(off, true);
+    case 'u64': return Number(dv.getBigUint64(off, true));
+    case 'i64': return Number(dv.getBigInt64(off, true));
+    case 'f32': return dv.getFloat32(off, true);
+    case 'f64': return dv.getFloat64(off, true);
+    default: return 0;
+  }
+}
+
+/** 按官方字段表把载荷解成普通对象（缺失的扩展字段直接不出现）。 */
+export function decodeFields(id, payload) {
+  const def = DEFS[id];
+  const out = {};
+  if (!def || !payload || !payload.length) return out;
+  const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  for (const f of def.fields) {
+    if (f.o + f.l > payload.length) break; // 扩展字段没发
+    if (f.t === 'char') {
+      out[f.n] = textDecoder.decode(payload.subarray(f.o, f.o + f.l)).replace(/\0.*$/, '');
+    } else if (f.a > 1) {
+      const arr = new Array(f.a);
+      const size = f.l / f.a;
+      for (let i = 0; i < f.a; i++) arr[i] = readScalar(dv, f.o + i * size, f.t);
+      out[f.n] = arr;
+    } else {
+      out[f.n] = readScalar(dv, f.o, f.t);
+    }
+  }
+  return out;
+}
+
 export class MavlinkCodec {
   constructor({ sysid = 255, compid = 190 } = {}) {
     this.sysid = sysid;
@@ -96,16 +158,19 @@ export class MavlinkCodec {
     this.seq = 0;
     this.rxBuffer = new Uint8Array(0);
     this.dropped = 0;
+    this.unknown = 0;
   }
 
   reset() {
     this.rxBuffer = new Uint8Array(0);
     this.dropped = 0;
+    this.unknown = 0;
     this.seq = 0;
   }
 
   encode(msgid, payload, { sysid = this.sysid, compid = this.compid } = {}) {
-    const body = trimPayload(payload);
+    // MAVLink 载荷长度固定，不能裁掉尾部 0（接收端按固定长度校验）
+    const body = payload;
     const frame = new Uint8Array(10 + body.length + 2);
     frame[0] = 0xfd;
     frame[1] = body.length;
@@ -118,7 +183,8 @@ export class MavlinkCodec {
     frame[8] = (msgid >> 8) & 0xff;
     frame[9] = (msgid >> 16) & 0xff;
     frame.set(body, 10);
-    const crc = crcCompute(frame.subarray(1, 10 + body.length), CRC_EXTRA[msgid] ?? 0);
+    const def = DEFS[msgid];
+    const crc = crcCompute(frame.subarray(1, 10 + body.length), def ? def.crcExtra : 0);
     frame[frame.length - 2] = crc & 0xff;
     frame[frame.length - 1] = (crc >> 8) & 0xff;
     this.seq = (this.seq + 1) & 0xff;
@@ -145,15 +211,15 @@ export class MavlinkCodec {
         const total = 8 + len + 2;
         if (buf.length - offset < total) break;
         const msgid = buf[offset + 5];
-        const extra = CRC_EXTRA[msgid];
-        if (extra !== undefined) {
-          const crc = crcCompute(buf.subarray(offset + 1, offset + 6 + len), extra);
+        const def = DEFS[msgid];
+        if (def) {
+          const crc = crcCompute(buf.subarray(offset + 1, offset + 6 + len), def.crcExtra);
           const got = buf[offset + 6 + len] | (buf[offset + 7 + len] << 8);
           if (crc === got) {
             messages.push(this._decode(msgid, buf.subarray(offset + 6, offset + 6 + len),
               buf[offset + 3], buf[offset + 4], buf[offset + 2], 1));
           } else this.dropped++;
-        }
+        } else this.unknown++;
         offset += total;
         continue;
       }
@@ -164,15 +230,15 @@ export class MavlinkCodec {
       const total = 12 + len + (signed ? 13 : 0);
       if (buf.length - offset < total) break;
       const msgid = buf[offset + 7] | (buf[offset + 8] << 8) | (buf[offset + 9] << 16);
-      const extra = CRC_EXTRA[msgid];
-      if (extra !== undefined) {
-        const crc = crcCompute(buf.subarray(offset + 1, offset + 10 + len), extra);
+      const def = DEFS[msgid];
+      if (def) {
+        const crc = crcCompute(buf.subarray(offset + 1, offset + 10 + len), def.crcExtra);
         const got = buf[offset + 10 + len] | (buf[offset + 11 + len] << 8);
         if (crc === got) {
           messages.push(this._decode(msgid, buf.subarray(offset + 10, offset + 10 + len),
             buf[offset + 5], buf[offset + 6], buf[offset + 4], 2));
         } else this.dropped++;
-      }
+      } else this.unknown++;
       offset += total;
     }
     this.rxBuffer = buf.subarray(offset);
@@ -181,107 +247,35 @@ export class MavlinkCodec {
   }
 
   _decode(id, payload, sysid, compid, seq, version) {
-    const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
-    const msg = { id, sysid, compid, seq, version, payload, fields: {} };
-    const f = msg.fields;
-    try {
-      switch (id) {
-        case MAV.HEARTBEAT:
-          if (payload.length >= 9) {
-            f.customMode = dv.getUint32(0, true);
-            f.type = dv.getUint8(4);
-            f.autopilot = dv.getUint8(5);
-            f.baseMode = dv.getUint8(6);
-            f.systemStatus = dv.getUint8(7);
-            f.mavlinkVersion = dv.getUint8(8);
-          }
-          break;
-        case MAV.SERIAL_CONTROL:
-          if (payload.length >= 9) {
-            f.baudrate = dv.getUint32(0, true);
-            f.timeout = dv.getUint16(4, true);
-            f.device = dv.getUint8(6);
-            f.flags = dv.getUint8(7);
-            f.count = dv.getUint8(8);
-            f.data = payload.slice(9, 9 + Math.min(f.count, 70));
-            f.text = textDecoder.decode(f.data);
-          }
-          break;
-        case MAV.COMMAND_ACK:
-          if (payload.length >= 3) {
-            f.command = dv.getUint16(0, true);
-            f.result = dv.getUint8(2);
-          }
-          break;
-        case MAV.PARAM_VALUE:
-          if (payload.length >= 25) {
-            f.paramValue = dv.getFloat32(0, true);
-            f.paramCount = dv.getUint16(4, true);
-            f.paramIndex = dv.getUint16(6, true);
-            f.paramId = textDecoder.decode(payload.slice(8, 24)).replace(/\0.*$/, '');
-            f.paramType = dv.getUint8(24);
-          }
-          break;
-        case MAV.STATUSTEXT:
-          if (payload.length >= 1) {
-            f.severity = dv.getUint8(0);
-            f.text = textDecoder.decode(payload.slice(1, 51)).replace(/\0.*$/, '');
-          }
-          break;
-        case MAV.HIGHRES_IMU:
-          if (payload.length >= 62) {
-            f.timeUsec = Number(dv.getBigUint64(0, true));
-            f.xacc = dv.getFloat32(8, true); f.yacc = dv.getFloat32(12, true); f.zacc = dv.getFloat32(16, true);
-            f.xgyro = dv.getFloat32(20, true); f.ygyro = dv.getFloat32(24, true); f.zgyro = dv.getFloat32(28, true);
-            f.xmag = dv.getFloat32(32, true); f.ymag = dv.getFloat32(36, true); f.zmag = dv.getFloat32(40, true);
-            f.absPressure = dv.getFloat32(44, true);
-            f.diffPressure = dv.getFloat32(48, true);
-            f.pressureAlt = dv.getFloat32(52, true);
-            f.temperature = dv.getFloat32(56, true);
-            f.fieldsUpdated = dv.getUint16(60, true);
-            f.id = payload.length >= 63 ? dv.getUint8(62) : 0;
-          }
-          break;
-        case MAV.ATTITUDE:
-          if (payload.length >= 28) {
-            f.timeBootMs = dv.getUint32(0, true);
-            f.roll = dv.getFloat32(4, true);
-            f.pitch = dv.getFloat32(8, true);
-            f.yaw = dv.getFloat32(12, true);
-            f.rollspeed = dv.getFloat32(16, true);
-            f.pitchspeed = dv.getFloat32(20, true);
-            f.yawspeed = dv.getFloat32(24, true);
-          }
-          break;
-        case MAV.RC_CHANNELS:
-          if (payload.length >= 42) {
-            f.chancount = dv.getUint8(0);
-            f.chan1 = dv.getUint16(4, true);
-            f.chan2 = dv.getUint16(6, true);
-            f.chan3 = dv.getUint16(8, true);
-            f.chan4 = dv.getUint16(10, true);
-            f.rssi = dv.getUint8(40);
-          }
-          break;
-        default:
-          break;
-      }
-    } catch (err) {
-      msg.decodeError = String(err);
+    const msg = {
+      id,
+      name: DEFS[id] ? DEFS[id].name : `MSG_${id}`,
+      sysid,
+      compid,
+      seq,
+      version,
+      payload,
+      fields: decodeFields(id, payload),
+    };
+    // SERIAL_CONTROL 的 data 是 uint8_t[70]，NSH 通道按文本用
+    if (id === MAV.SERIAL_CONTROL && msg.fields.data) {
+      const bytes = new Uint8Array(msg.fields.data);
+      msg.fields.text = textDecoder.decode(bytes).replace(/\0.*$/, '');
     }
     return msg;
   }
 
   // ---- 编码快捷方法 ----
   heartbeat() {
+    // 官方线序：custom_mode u32@0, type@4, autopilot@5, base_mode@6, system_status@7, mavlink_version@8
     const p = new Uint8Array(9);
     const dv = new DataView(p.buffer);
-    dv.setUint32(0, 0, true);
+    dv.setUint32(0, 0, true); // custom_mode
     p[4] = 6;   // MAV_TYPE_GCS
     p[5] = 8;   // MAV_AUTOPILOT_INVALID
-    p[6] = 0;
+    p[6] = 0;   // base_mode
     p[7] = 4;   // MAV_STATE_ACTIVE
-    p[8] = 3;
+    p[8] = 3;   // mavlink_version
     return this.encode(MAV.HEARTBEAT, p);
   }
 
@@ -316,24 +310,27 @@ export class MavlinkCodec {
   }
 
   requestDataStream(streamId, rateHz, start = 1, targetSystem = 1, targetComponent = 1) {
+    // 官方线序：req_message_rate u16@0, target_system@2, target_component@3, req_stream_id@4, start_stop@5
     const p = new Uint8Array(6);
-    p[0] = targetSystem;
-    p[1] = targetComponent;
-    p[2] = streamId;
-    new DataView(p.buffer).setUint16(3, rateHz, true);
+    new DataView(p.buffer).setUint16(0, rateHz, true);
+    p[2] = targetSystem;
+    p[3] = targetComponent;
+    p[4] = streamId;
     p[5] = start;
     return this.encode(MAV.REQUEST_DATA_STREAM, p);
   }
 
   messageInterval(messageId, intervalUs) {
+    // 官方线序：interval_us i32@0, message_id u16@4
     const p = new Uint8Array(6);
     const dv = new DataView(p.buffer);
-    dv.setUint16(0, messageId, true);
-    dv.setInt32(2, intervalUs, true);
+    dv.setInt32(0, intervalUs, true);
+    dv.setUint16(4, messageId, true);
     return this.encode(MAV.MESSAGE_INTERVAL, p);
   }
 
   paramRequestRead(paramId, paramIndex = -1, targetSystem = 1, targetComponent = 1) {
+    // 官方线序：param_index i16@0, target_system@2, target_component@3, param_id char[16]@4
     const p = new Uint8Array(20);
     const dv = new DataView(p.buffer);
     dv.setInt16(0, paramIndex, true);
@@ -344,11 +341,12 @@ export class MavlinkCodec {
   }
 
   paramSet(paramId, value, paramType = 9, targetSystem = 1, targetComponent = 1) {
+    // 官方线序：param_value f32@0, target_system@4, target_component@5, param_id char[16]@6, param_type@22
     const p = new Uint8Array(23);
-    p[0] = targetSystem;
-    p[1] = targetComponent;
-    p.set(fixedString(paramId, 16), 2);
-    new DataView(p.buffer).setFloat32(18, value, true);
+    new DataView(p.buffer).setFloat32(0, value, true);
+    p[4] = targetSystem;
+    p[5] = targetComponent;
+    p.set(fixedString(paramId, 16), 6);
     p[22] = paramType;
     return this.encode(MAV.PARAM_SET, p);
   }

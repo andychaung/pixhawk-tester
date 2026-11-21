@@ -239,7 +239,7 @@ export class PixhawkLink {
     if (msg.id === MAV.PARAM_VALUE) {
       for (let i = this.paramResolvers.length - 1; i >= 0; i--) {
         const r = this.paramResolvers[i];
-        if (r.id === msg.fields.paramId) {
+        if (r.id === msg.fields.param_id) {
           this.paramResolvers.splice(i, 1);
           r.resolve(msg);
         }
@@ -432,7 +432,7 @@ export class PixhawkLink {
         }, timeout);
         this.paramResolvers.push(entry);
       });
-      if (msg) return msg.fields.paramValue;
+      if (msg) return msg.fields.param_value;
     }
     return null;
   }
