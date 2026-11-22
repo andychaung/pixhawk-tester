@@ -1,6 +1,9 @@
 // 离线断言：速率判据按器件型号查表后，V6X 其它修订版不再逐条 WARN。
 // 用法：node tools/test-rate-models.mjs
 import { judgeVecSensor, testBaro, clearSensorCache } from '../app/core/sensors.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 let n = 0;
 const ok = (c, m) => {
@@ -172,6 +175,40 @@ function makeState(hwVersion, rates) {
   const st = makeState(null, { sensor_gyro: { 0: 400 } });
   const r = await judgeVecSensor(conn, st, '陀螺 #1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
   ok(r.status === 'WARN' && r.detail.includes('器件型号未识别'), '型号识别不出仍 WARN');
+}
+
+// --- 按板子实际速率判定：IMU_GYRO_RATEMAX 是多少就按多少判，不改板子参数 ---
+{
+  const conn = makeConn(DMESG_REV1, {
+    sensor_gyro: gyroBlock(0, '0x22', 'SPI', 3) + gyroBlock(1, '0x26', 'SPI', 2) + gyroBlock(2, '0x2a', 'SPI', 1),
+  });
+  const st = makeState('0x001', { sensor_gyro: { 0: 200, 1: 397, 2: 402 } });
+  st.imuGyroRateMax = 200;                       // 板子实际就配成 200 Hz
+  const g = await judgeVecSensor(conn, st, '陀螺 #1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  ok(g.status === 'PASS' && g.detail.includes('IMU_GYRO_RATEMAX 200 Hz'),
+    '板子实际 200Hz → 按 200Hz 判 PASS（不按 400Hz 判）');
+  const slow = makeState('0x001', { sensor_gyro: { 0: 100, 1: 397, 2: 402 } });
+  slow.imuGyroRateMax = 200;
+  const f = await judgeVecSensor(conn, slow, '陀螺 #1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  ok(f.status === 'FAIL' && f.detail.includes('标称 200 Hz'),
+    '板子实际 200Hz 却只发 100Hz → 仍 FAIL（按实际速率的下限）');
+}
+
+// --- 代码里不再改写飞控的速率参数 ---
+{
+  const root = path.resolve(fileURLToPath(new URL('../app/', import.meta.url)));
+  const files = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.js')) files.push(p);
+    }
+  };
+  walk(root);
+  const hits = files.filter((f) => /param\s+set\s+IMU_GYRO_RATEMAX/.test(fs.readFileSync(f, 'utf8')));
+  ok(hits.length === 0, '代码里不再写 IMU_GYRO_RATEMAX（不改板子实际速率）');
+  ok(!fs.existsSync(path.join(root, 'core', 'rate-config.js')), '速率统一模块已删除');
 }
 
 console.log(`${n} assertions, exit=${process.exitCode || 0}`);

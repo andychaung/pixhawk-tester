@@ -856,6 +856,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (notes.length) msg += `；${notes.join('；')}`;
   if (basis === 'param' && scale !== null && scale !== 1) {
     msg += `；该路按 IMU_GYRO_RATEMAX ${Math.round(configured)} Hz × ${scale} 发布`;
+  } else if (basis === 'param' && configured) {
+    // 不改板子速率，按板子当前实际速率判定，结论里写明依据
+    msg += `；按 IMU_GYRO_RATEMAX ${Math.round(configured)} Hz 实际速率判定`;
   }
   return { name, status: PASS, device: devModel, detail: msg, evidence };
 }

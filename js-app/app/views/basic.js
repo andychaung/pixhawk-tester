@@ -8,7 +8,6 @@ import { detectTopology, defaultTopology, topologySummary } from '../core/topolo
 import { ensureApTelemetry, detectApTopology, apJudgeSummary, thresholdSummary, resolveThresholds, AP_JUDGE_VERSION } from '../core/ardupilot.js';
 import { restoreFirmwareDefaults, FactoryResetError } from '../core/factory-reset.js';
 import { matrixText } from '../core/instances.js';
-import { ensureTestRate, RateConfigError, TEST_IMU_RATE_HZ } from '../core/rate-config.js';
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
 import { toast, confirmDialog, showModal } from '../ui/overlay.js';
 
@@ -722,15 +721,6 @@ export function createBasicView(root) {
     }
   }
 
-  function confirmRateChange({ current, target }) {
-    return confirmDialog({
-      title: '统一测试发布速率',
-      body: `当前 IMU_GYRO_RATEMAX = ${current} Hz，测试要求 ${target} Hz。\n\n`
-        + '将修改参数并保存，重启飞控生效后自动开始检测（约 15 秒）。',
-      okText: `改为 ${target} Hz 并重启`,
-    });
-  }
-
   async function startRun() {
     if (running) return;
     if (maintenance) { toast('正在恢复默认配置，请等待完成', 'warn'); return; }
@@ -746,42 +736,8 @@ export function createBasicView(root) {
       if (!ids.length) { toast('请至少勾选一个测试项目', 'warn'); return; }
     }
 
-    // 测试前统一发布速率：PX4 才有该参数；驱动只在启动时读取一次，
-    // 所以改完必须重启，重连后由自动开测继续本轮检测。
-    const isPx4 = ctx.state?.firmwareType === 'px4' || ctx.conn?.heartbeatInfo?.autopilot === 12;
-    if (isPx4 && ids.some((id) => /^(gyro|accel):/.test(id))) {
-      let pre;
-      try {
-        pre = await ensureTestRate(ctx.conn, {
-          targetHz: TEST_IMU_RATE_HZ,
-          log: (level, message) => ctx.log(level, message),
-          confirm: confirmRateChange,
-        });
-      } catch (err) {
-        const msg = err instanceof RateConfigError ? err.message : `意外异常：${err?.message || err}`;
-        ctx.log('err', `发布速率配置失败：${msg}`);
-        ctx.status('发布速率配置失败，未开始检测', 'err');
-        showModal({
-          title: '发布速率配置失败',
-          body: `${msg}\n\n飞控未重启，检测未开始。`,
-        });
-        return;
-      }
-      if (pre.needsReboot) {
-        ctx.log('warn', '发 reboot：IMU 驱动只在启动时读取 IMU_GYRO_RATEMAX');
-        ctx.status('发布速率已配置，重启飞控使其生效…', 'busy');
-        // 先暂停自动连接，等 USB 重新枚举（reboot 期间误连会按旧速率开测）
-        blockAutoConnect(15000);
-        try {
-          await ctx.conn.sendNshCommand('reboot', { timeout: 6.0, maxRetries: 0, idleTimeout: 1.0 });
-        } catch (err) {
-          ctx.log('info', `reboot 后链路断开（预期）：${err?.name || 'Error'}`);
-        }
-        try { await ctx.disconnect({ quiet: true }); } catch (_) { /* noop */ }
-        ctx.status('飞控重启中，重连后自动开始检测…', 'busy');
-        return;
-      }
-    }
+    // 不改飞控的发布速率参数：按板子当前实际速率判定。
+    // 速率下限在 sensors.js 里按 IMU_GYRO_RATEMAX 的实测值折算（见 rateMinFor）。
 
     results = [];
     selectedResultId = null;
@@ -1051,7 +1007,7 @@ export function createBasicView(root) {
       lines.push(`硬件拓扑：${topologySummary(ctx.state.topology)}${ctx.state.topology.note ? `；${ctx.state.topology.note}` : ''}`);
     }
     if (Number.isFinite(ctx.state?.imuGyroRateMax)) {
-      lines.push(`测试发布速率：IMU_GYRO_RATEMAX = ${ctx.state.imuGyroRateMax} Hz（测试前统一）`);
+      lines.push(`实际发布速率：IMU_GYRO_RATEMAX = ${ctx.state.imuGyroRateMax} Hz（按实测速率判定，未修改飞控参数）`);
     }
     if (isApFirmware()) {
       lines.push(`判据口径：${apJudgeSummary()}`);
