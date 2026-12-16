@@ -323,8 +323,7 @@ export async function testSdCard(conn) {
   if (listing.includes(base)) {
     return { name, status: WARN, detail: `读写正常但测试文件删除未确认，请手工清理 ${file}` };
   }
-  if (capGiB < 7.0) {
-    return { name, status: WARN, detail: `读写删除正常，但 ${capTxt}，低于规格下限 7.0 GiB，请核对卡规格` };
-  }
+  // PX4/NuttX 对 SD 卡只有 32GB 上限（SD Spec v2.0），没有最小容量要求，
+  // 这里不再做容量下限判断，读写删除全通过即 PASS。
   return { name, status: PASS, detail: `新建写/覆盖写/读回/删除全通过（${capTxt}）` };
 }

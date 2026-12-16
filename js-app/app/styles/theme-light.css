@@ -70,6 +70,8 @@ html[data-theme="light"] .select,
 html[data-theme="light"] textarea.input { background: #ffffff; border-color: #cbd6e4; }
 html[data-theme="light"] .select option { background: #ffffff; color: #14202f; }
 html[data-theme="light"] .check input { background: #ffffff; border-color: #b9c8da; }
+/* 勾选态必须压过上面的白底：否则浅色主题下勾了也看着像没勾（蓝底白勾） */
+html[data-theme="light"] .check input:checked { background: var(--accent); border-color: var(--accent); }
 html[data-theme="light"] .check input::after { border-left-color: #ffffff; border-bottom-color: #ffffff; }
 html[data-theme="light"] .check:hover input:not(:disabled) { border-color: #7d8ca0; }
 html[data-theme="light"] .link-btn:hover { color: #0284c7; }

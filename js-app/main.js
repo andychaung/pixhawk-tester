@@ -923,6 +923,201 @@ function registerIpc() {
     return { ok: code === 0 || verified, verified, ran, code, output: text };
   });
 
+  // ST-LINK 烧录子进程引用：渲染层「中止」时直接杀掉当前 CLI
+  let stlinkChild = null;
+
+  // 枚举 ST-LINK（SWD 调试器）。注意：`-l usb` 只列 DFU，ST-LINK 出现在
+  // 裸 `-l` 的「STLink Interface」段里，格式是 `ST-Link Probe N :` + `ST-LINK SN :`，
+  // 与 DFU 的 `Device Index` 块完全不同，必须按这个格式解析。
+  ipcMain.handle('cube:stlink-list', async () => {
+    const cli = findCubeCli();
+    if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
+    const output = await new Promise((resolve) => {
+      let out = '';
+      let child;
+      try {
+        child = spawn(cli, ['-l'], { windowsHide: true });
+      } catch (err) {
+        resolve({ error: `启动 CLI 失败：${err.message || err}`, output: '' });
+        return;
+      }
+      const timer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
+        try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) { /* noop */ }
+        resolve({ error: '探测 ST-LINK 超时（CLI 没有返回）', output: out });
+      }, 20000);
+      child.stdout.on('data', (b) => { out += b.toString('utf8'); });
+      child.stderr.on('data', (b) => { out += b.toString('utf8'); });
+      child.on('error', (err) => { clearTimeout(timer); resolve({ error: `CLI 错误：${err.message || err}`, output: out }); });
+      child.on('close', () => { clearTimeout(timer); resolve({ output: out }); });
+    });
+    if (output.error) return { ok: false, error: output.error, output: output.output };
+    const devices = [];
+    // 按 `ST-Link Probe N :` 切块，块内取 SN / FW；没有 SN 的块视为解析失败丢弃
+    for (const block of String(output.output).split(/^ST-Link Probe\s*\d+\s*:\s*$/m).slice(1)) {
+      const field = (name) => {
+        // 只吃行内空格，别让 \s 跨行把下一段的分隔线当值抓进来
+        const m = new RegExp(`${name}[ \\t]*:[ \\t]*([^\\r\\n]*)`).exec(block);
+        return m ? m[1].trim() : '';
+      };
+      const serial = field('ST-LINK\\s+SN');
+      if (!serial) continue;
+      devices.push({
+        index: `Probe ${devices.length}`,
+        productId: 'ST-LINK',
+        serial,
+        fwVersion: field('ST-LINK\\s+FW'),
+        boardName: field('Board Name'),
+      });
+    }
+    return { ok: true, devices, output: output.output };
+  });
+
+  // ST-LINK（SWD）烧录：逐段 `-c port=SWD mode=UR -w <file> <addr> [-v] [-g]`。
+  // 与 DFU 路径的区别只在连接方式；第一段按需 `-e all` 全片擦除（SWD 下可靠），
+  // 段按地址从小到大依次写入，进度按「已完成字节 + 当前段百分比」折算成总进度。
+  ipcMain.handle('cube:flash-stlink', async (event, { segments, erase = true, verify = true, run = true, serial = '', runAddress = null } = {}) => {
+    const cli = findCubeCli();
+    if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
+    if (!Array.isArray(segments) || !segments.length) return { ok: false, error: '没有可写入的固件段' };
+    const segs = segments.filter((s) => s && s.data && s.data.length);
+    const total = segs.reduce((n, s) => n + s.data.length, 0);
+    if (!total) return { ok: false, error: '固件数据为空' };
+
+    const addrHex = (a) => `0x${(Number(a) >>> 0).toString(16).padStart(8, '0')}`;
+    const send = (payload) => { try { event.sender.send('cube:progress', payload); } catch (_) { /* 渲染进程可能已关闭 */ } };
+    const logs = [];
+    let doneBytes = 0;
+
+    const runOne = async (tmp, args, segLen) => {
+      let pending = '';
+      let phase = '连接';
+      let lastPct = -1;
+      const emitLine = (raw) => {
+        const line = raw.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/[\x00-\x08\x0b-\x1f]/g, '').trimEnd();
+        if (!line.trim()) return;
+        logs.push(line);
+        send({ line });
+      };
+      const onText = (chunk) => {
+        const marks = [
+          [/Opening and parsing/i, '准备'],
+          [/Mass erase|Erasing|Erase /i, '擦除'],
+          [/Download in Progress|Writing/i, '写入'],
+          [/Verifying|Read progress/i, '校验'],
+        ];
+        for (const [re, name] of marks) if (re.test(chunk)) phase = name;
+        const hits = chunk.match(/\d{1,3}\s*%/g) || [];
+        for (const hit of hits) {
+          const v = Number.parseInt(hit, 10);
+          if (!Number.isFinite(v) || v > 100 || v <= lastPct) continue;
+          lastPct = v;
+          const overall = Math.min(99, Math.round(((doneBytes + (segLen * v) / 100) / total) * 100));
+          send({ pct: overall, phase });
+        }
+        const parts = (pending + chunk).split(/[\r\n]+/);
+        pending = parts.pop() ?? '';
+        for (const raw of parts) emitLine(raw);
+      };
+      const flush = () => { if (pending) { const p = pending; pending = ''; emitLine(p); } };
+      const code = await new Promise((res) => {
+        let settled = false;
+        const done = (v) => { if (!settled) { settled = true; res(v); } };
+        let child;
+        try {
+          child = spawn(cli, args, { windowsHide: true });
+        } catch (err) {
+          onText(`启动 CLI 失败：${err.message || err}`);
+          done(-1);
+          return;
+        }
+        stlinkChild = child;
+        const killTree = () => {
+          try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
+          try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) { /* noop */ }
+        };
+        const killTimer = setTimeout(() => {
+          onText(`CLI 超时（240 s，卡在「${phase}」），终止。检查 ST-LINK 接线后重试`);
+          flush();
+          killTree();
+          setTimeout(() => done(-2), 3000);
+        }, 240000);
+        let lastDataAt = Date.now();
+        let stallWarned = false;
+        const stallTimer = setInterval(() => {
+          if (!stallWarned && Date.now() - lastDataAt > 90000) {
+            stallWarned = true;
+            onText(`CLI 已 90 s 无输出，可能卡在「${phase}」（接线/供电问题）。建议检查后重试`);
+            flush();
+          }
+        }, 5000);
+        const stopTimers = () => { clearInterval(stallTimer); clearTimeout(killTimer); };
+        child.stdout.on('data', (b) => { lastDataAt = Date.now(); onText(b.toString('utf8')); });
+        child.stderr.on('data', (b) => { lastDataAt = Date.now(); onText(b.toString('utf8')); });
+        child.on('error', (err) => { stopTimers(); flush(); onText(`CLI 错误：${err.message || err}`); done(-1); });
+        child.on('close', (c) => { stopTimers(); flush(); if (stlinkChild === child) stlinkChild = null; done(c); });
+      });
+      // CLI 退出后再删临时文件：spawn 后立刻删会让 CLI 打不开 -w 的输入
+      try { fs.unlinkSync(tmp); } catch (_) { /* noop */ }
+      return code;
+    };
+
+    const sn = String(serial || '').trim();
+    let verified = false;
+    let ran = false;
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      const tmp = path.join(app.getPath('temp'), `px4-stlink-${process.pid}-${Date.now()}-${i}.bin`);
+      try {
+        fs.writeFileSync(tmp, Buffer.from(seg.data));
+      } catch (err) {
+        return { ok: false, error: `写临时文件失败：${err.message || err}`, output: logs.join('\n') };
+      }
+      const args = ['-c', 'port=SWD', 'mode=UR'];
+      if (sn) args.push(`sn=${sn}`);
+      // 只在第一段擦一次：-e all 是全片擦除，多段各擦一遍纯属浪费且第二段会白写
+      if (i === 0 && erase) args.push('-e', 'all');
+      args.push('-w', tmp, addrHex(seg.address));
+      if (verify) args.push('-v');
+      // -g 让芯片写完直接从 Flash 启动；只有最后一段（全部写完）才加。
+      // 跳转地址由渲染层按「有 bootloader 段就跳 bootloader」给出：
+      // 跳 0x08000000 是已验证可用的路径，bootloader 起来后再自己拉起应用。
+      if (run && i === segs.length - 1) {
+        args.push('-g', addrHex(runAddress ?? segs[segs.length - 1].address));
+      }
+      const logStart = logs.length;
+      const code = await runOne(tmp, args, seg.data.length);
+      doneBytes += seg.data.length;
+      // 只看本次调用新增的日志：用累积日志会让第 1 段的「校验成功」掩盖第 2 段的失败
+      const text = logs.slice(logStart).join('\n');
+      const segVerified = /Download verified successfully|Verified successfully/i.test(text);
+      const segRan = /(RUNNING Program|Run program|Running program|运行程序|Automatic program start|自动程序启动|Start operation achieved)/i.test(text);
+      verified = verified || segVerified;
+      ran = ran || segRan;
+      // 写完跑 -g 时设备复位会把 CLI 的退出码带成非 0（与 DFU 路径同款），以输出为准
+      const segOk = code === 0 || segVerified || (run && i === segs.length - 1 && segRan);
+      if (!segOk) {
+        return {
+          ok: false,
+          code,
+          error: code === -2 ? 'CLI 超时被终止' : `第 ${i + 1} 段写入失败（退出码 ${code}）`,
+          output: text,
+        };
+      }
+    }
+    send({ pct: 100, phase: '完成' });
+    return { ok: true, verified, ran, code: 0, output: logs.join('\n') };
+  });
+
+  // 中止当前 ST-LINK 烧录：杀掉正在跑的 CLI，渲染层按「已中止」收尾
+  ipcMain.handle('cube:stlink-abort', () => {
+    const child = stlinkChild;
+    if (!child) return { ok: false, error: '没有正在进行的 ST-LINK 烧录' };
+    try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
+    try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) { /* noop */ }
+    return { ok: true };
+  });
+
   // 烧录流程中需要自动等待 bootloader 串口。requestPort 必须带用户手势，
   // 这里由主进程以 userGesture=true 代调用；select-serial-port 会自动选中 PX4 端口。
   // 进程重启后本地服务端口会变（origin 变化），WebUSB 授权会丢失。

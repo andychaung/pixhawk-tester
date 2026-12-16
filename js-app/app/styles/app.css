@@ -677,7 +677,23 @@ table.results td.c-detail { white-space: nowrap; overflow: hidden; text-overflow
 .mode-seg button { height: 28px; padding: 0 16px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 700; }
 .mode-seg button.active { background: rgba(56, 189, 248, .16); color: #bae6fd; box-shadow: inset 0 0 0 1px rgba(56, 189, 248, .35); }
 .flash-grid { display: grid; grid-template-columns: 1.02fr 1.18fr 1.02fr; gap: 10px; margin-bottom: 10px; }
+.flash-grid.cols-2 { grid-template-columns: 1fr 1fr; }
+.flash-view .part-head { display: flex; align-items: center; gap: 10px; margin: 16px 2px 9px; }
+.flash-view .part-head h2 { font-size: 13.5px; font-weight: 800; letter-spacing: .4px; white-space: nowrap; }
+.flash-view .part-head::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
+.lane-sub { font-size: 11px; font-weight: 800; color: var(--muted); letter-spacing: .6px; margin: 9px 0 6px; }
+.lane-sub:first-child { margin-top: 0; }
+/* 通道内嵌日志：比系统日志矮一截，只放本通道的烧录输出 */
+.lane-log { height: 116px; font-size: 10.5px; margin-top: 8px; }
 .flash-card { display: flex; flex-direction: column; min-width: 0; }
+/* 通道列的分段容器：init 后由 alignLaneSections() 给三列同段设等高 min-height，
+   使「设备 / 固件 / 烧录选项」的标题与分隔线在三列间横向成行 */
+.flash-card .lane-sec { display: flex; flex-direction: column; }
+.flash-card .lane-sec + .lane-sec { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+/* 通道日志吃掉卡片剩余高度：三张卡等高时日志底边对齐 */
+.flash-card .lane-log { flex: 1 1 auto; height: auto; min-height: 116px; }
+/* 选择器里的地址字段单独一行时占满宽度，不留半截空白 */
+.flash-card .picker .form-grid { grid-template-columns: 1fr; }
 .flash-card .card-head { padding: 11px 13px; }
 .flash-card .card-body { display: flex; flex-direction: column; gap: 11px; flex: 1; }
 .official-card { margin-bottom: 10px; }
@@ -716,7 +732,7 @@ table.results td.c-detail { white-space: nowrap; overflow: hidden; text-overflow
 .device-box .db-top b { font-size: 12px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-box .db-line { font: 10px/1.5 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-empty { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 8px; min-height: 60px; justify-content: center; text-align: center; }
-.option-list { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: #0a1321; }
+.option-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; padding: 9px 10px; border: 1px solid var(--line-soft); border-radius: 8px; background: #0a1321; }
 .option-list .check { justify-content: flex-start; }
 .option-list .check small { color: var(--muted-2); font-size: 9.5px; margin-left: 2px; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

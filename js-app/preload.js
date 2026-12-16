@@ -35,6 +35,9 @@ contextBridge.exposeInMainWorld('native', {
   cubeCliInfo: () => ipcRenderer.invoke('cube:info'),
   probeDfuDevices: () => ipcRenderer.invoke('cube:probe-dfu'),
   flashBootloaderCli: (payload) => ipcRenderer.invoke('cube:flash-bootloader', payload),
+  stlinkList: () => ipcRenderer.invoke('cube:stlink-list'),
+  flashStlink: (payload) => ipcRenderer.invoke('cube:flash-stlink', payload),
+  abortStlink: () => ipcRenderer.invoke('cube:stlink-abort'),
   onCubeCliProgress: (cb) => {
     const fn = (_e, line) => cb(line);
     ipcRenderer.on('cube:progress', fn);

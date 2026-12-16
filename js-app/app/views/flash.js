@@ -21,18 +21,26 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function createFlashView(root) {
   let mode = 'auto';                 // auto | manual
-  let manualChannel = 'dfu';         // dfu | serial
   let dfuDevice = null;
   let dfuInfo = null;
   let otherDfu = [];                 // 已授权但不是 PX4/STM32 的 DFU 设备
   let autoDetect = true;
   let detectTimer = null;
-  let bootFile = null;               // { name, path, size, sha256, parsed }
-  let px4File = null;
+  let bootFile = null;               // { name, path, size, sha256, parsed }（Bootloader 只有 DFU 列一份）
+  let px4File = null;                // 流程用的应用固件（开始烧录时按通道从 laneFiles 取）
+  // 每条通道独立的应用固件选择：DFU 与串口各选各的，互不影响；
+  // ST-LINK 是单文件通道（仅 .bin / .hex），不参与 px4 流程
+  const laneFiles = {
+    dfu: { app: null },
+    serial: { app: null },
+    stlink: { entry: null, address: 0x08000000 },
+  };
   let bootAddress = 0x08000000;
   let appAddress = 0x08020000;
   let blLink = null;                 // SerialLink（bootloader 裸流）
   let blPortLabel = '';
+  let blIdentifyTask = null;         // 后台识别任务：烧录前必须等它结束
+  let blWarn = '';                   // 串口已打开但无 bootloader 应答的提示
   // 插入 Bootloader 后的只读识别：GET_SYNC + GET_DEVICE，不擦不写。
   let autoIdentify = true;
   let idTimer = null;
@@ -60,13 +68,12 @@ export function createFlashView(root) {
   // DFU 检测失败的日志节流：每 2.5 s 轮询一次，不节流会把日志刷满
   let lastDetectErr = { msg: '', at: 0 };
   let dfuEnumTimeoutAt = 0;  // 最近一次 WebUSB 枚举超时的时间（卡片上要显式提示）
+  let stlinkDevices = [];    // CubeProgrammer 枚举出的 ST-LINK（SWD 通道）
 
-  const opts = {
-    erase: true,
-    verify: true,
-    runAfter: true,
-    fullVerify: false,
-    usbDesc: false,
+  const laneOpts = {
+    dfu: { erase: true, verify: true, runAfter: true, fullVerify: false },
+    serial: { erase: true, verify: true, runAfter: true },
+    stlink: { erase: true, verify: true, runAfter: true },
   };
 
   // ---------------------------------------------------------------------
@@ -83,7 +90,7 @@ export function createFlashView(root) {
   const hero = h('div', { class: 'flash-hero' },
     h('div', {},
       h('h2', {}, '生产烧录 ', h('em', { text: 'Bootloader / PX4 / ArduPilot' })),
-      h('p', { text: 'USB DFU 或串口 Bootloader；自动模式检测到设备即开始，请先核对固件。' })),
+      h('p', { text: '自动模式检测到设备即开始烧录。' })),
     h('div', { class: 'spacer' }),
     modeSeg,
   );
@@ -96,68 +103,188 @@ export function createFlashView(root) {
   const chooseDfuBtn = h('button', { class: 'btn sm primary', text: '选择 DFU 设备' });
   const dropDfuBtn = h('button', { class: 'btn sm ghost', text: '取消选择' });
 
-  const dfuCard = h('div', { class: 'card flash-card' },
-    h('div', { class: 'card-head' },
-      h('div', { class: 'fc-title' },
-        h('span', { class: 'num', text: '1' }),
-        h('h3', { text: 'USB DFU 设备' }),
-        h('div', { class: 'spacer' }),
-        h('label', { class: 'check' }, detectCheck, '自动检测'))),
-    h('div', { class: 'card-body' },
-      dfuDeviceBox,
-      h('div', { class: 'row' }, detectBtn, chooseDfuBtn, h('div', { class: 'spacer' }), dropDfuBtn),
-      h('div', { class: 'flash-note' },
-        'DFU 需 WinUSB 驱动（Zadig）；看不到设备时改用串口 Bootloader。'),
-    ),
-  );
+  // DFU 设备控件（在 dfuLaneCard 里组装）
 
-  // ---- Bootloader 固件卡片 --------------------------------------------
+  // ---- 固件选择器：同一份文件状态，每条烧录通道列各显示一份（避免选错通道） ----
+  const bootPickers = [];
+  const px4Pickers = [];
 
-  const bootPath = h('input', { class: 'input', readonly: true, placeholder: 'bootloader.px4 / .bin / .hex / .dfu' });
-  const bootSummary = h('div', { class: 'file-summary', text: '未选择文件' });
-  const bootAddrInput = h('input', { class: 'input mono', value: hex(0x08000000) });
-  const bootClearBtn = h('button', { class: 'link-btn muted', text: '清除' });
-  const bootBrowseBtn = h('button', { class: 'btn sm primary', text: '浏览…' });
-
-  const optErase = h('input', { type: 'checkbox', checked: true });
-  const optVerify = h('input', { type: 'checkbox', checked: true });
-  const optRun = h('input', { type: 'checkbox', checked: true });
-  const optFull = h('input', { type: 'checkbox' });
-  const optUsbDesc = h('input', { type: 'checkbox', disabled: true });
-
-  const bootCard = h('div', { class: 'card flash-card' },
-    h('div', { class: 'card-head' },
-      h('div', { class: 'fc-title' },
-        h('span', { class: 'num', text: '2' }),
-        h('h3', { text: 'Bootloader 固件' }),
-        h('div', { class: 'spacer' }),
-        bootClearBtn)),
-    h('div', { class: 'card-body' },
-      h('div', { class: 'file-row' }, bootPath, bootBrowseBtn),
-      bootSummary,
+  function makeBootPicker() {
+    const path = h('input', { class: 'input', readonly: true, placeholder: 'bootloader.px4 / .bin / .hex / .dfu' });
+    const summary = h('div', { class: 'file-summary', text: '未选择文件' });
+    const addr = h('input', { class: 'input mono', value: hex(bootAddress) });
+    const clearBtn = h('button', { class: 'link-btn muted', text: '清除' });
+    const browseBtn = h('button', { class: 'btn sm primary', text: '浏览…' });
+    const p = { path, summary, addr, clearBtn, browseBtn };
+    bootPickers.push(p);
+    browseBtn.addEventListener('click', () => pickFirmware('boot'));
+    clearBtn.addEventListener('click', () => clearFile('boot'));
+    addr.addEventListener('change', () => {
+      const v = parseHexAddress(addr.value);
+      if (v === null) { addr.value = hex(bootAddress); toast('起始地址格式无效（示例 0x08000000）', 'warn'); return; }
+      bootAddress = v;
+      refreshBootUi();
+    });
+    return h('div', { class: 'picker' },
+      h('div', { class: 'file-row' }, path, browseBtn, clearBtn),
+      summary,
       h('div', { class: 'form-grid' },
         h('div', { class: 'field' },
           h('label', { text: '起始地址（裸 BIN）' }),
-          bootAddrInput)),
-      h('div', { class: 'option-list' },
-        h('label', { class: 'check', title: '勾选后先擦除再写入；取消则只写不擦，仅空白区可用' }, optErase, '烧录前擦除 FLASH', h('small', { text: '（按 128 KB 扇区）' })),
-        h('label', { class: 'check' }, optVerify, '校验写入内容'),
-        h('label', { class: 'check' }, optRun, '烧录后运行'),
-        h('label', { class: 'check', title: '串口路径用 GET_CRC 校验整片；DFU 回读并非所有实现都支持' }, optFull, '全片校验', h('small', { text: '（串口 CRC / DFU 尽力回读）' })),
-        h('label', { class: 'check', title: 'DfuSe 标准不支持写 USB 描述符，需要厂商专用工具' }, optUsbDesc, '写入 USB 描述符', h('small', { text: '（需专用工具，暂不可用）' })),
-      ),
-      h('div', { class: 'hint-line' },
-        '都选时：先写 bootloader 并自动启动，再写应用。'),
-    ),
-  );
+          addr)));
+  }
 
-  // ---- 应用固件卡片 ----------------------------------------------------
+  function makePx4Picker(lane) {
+    const path = h('input', { class: 'input', readonly: true, placeholder: 'px4_*.px4 / *.apj / .bin' });
+    const summary = h('div', { class: 'file-summary', text: '未选择文件' });
+    const addr = h('input', { class: 'input mono', value: hex(appAddress) });
+    const clearBtn = h('button', { class: 'link-btn muted', text: '清除' });
+    const browseBtn = h('button', { class: 'btn sm primary', text: '浏览…' });
+    const p = { lane, path, summary, addr, clearBtn, browseBtn };
+    px4Pickers.push(p);
+    browseBtn.addEventListener('click', () => pickFirmware('px4', lane));
+    clearBtn.addEventListener('click', () => clearFile('px4', lane));
+    addr.addEventListener('change', () => {
+      const v = parseHexAddress(addr.value);
+      if (v === null) { addr.value = hex(appAddress); toast('应用地址格式无效（示例 0x08020000）', 'warn'); return; }
+      appAddress = v;
+      refreshPx4Ui();
+    });
+    return h('div', { class: 'picker' },
+      h('div', { class: 'file-row' }, path, browseBtn, clearBtn),
+      summary,
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field' },
+          h('label', { text: '应用起始地址（默认 0x08020000）' }),
+          addr)));
+  }
 
-  const px4Path = h('input', { class: 'input', readonly: true, placeholder: 'px4_*.px4 / *.apj / .bin' });
-  const px4Summary = h('div', { class: 'file-summary', text: '未选择文件' });
-  const px4AddrInput = h('input', { class: 'input mono', value: hex(0x08020000) });
-  const px4ClearBtn = h('button', { class: 'link-btn muted', text: '清除' });
-  const px4BrowseBtn = h('button', { class: 'btn sm primary', text: '浏览…' });
+  function refreshBootUi() {
+    for (const p of bootPickers) {
+      p.path.value = bootFile ? (bootFile.path || bootFile.name) : '';
+      if (bootFile) renderFileSummary(p.summary, bootFile, 'boot');
+      else { clear(p.summary); p.summary.classList.remove('ok'); p.summary.textContent = '未选择文件'; }
+      p.addr.value = hex(bootAddress);
+      p.browseBtn.disabled = flashing;
+      p.clearBtn.disabled = flashing;
+    }
+  }
+
+  function refreshPx4Ui() {
+    for (const p of px4Pickers) {
+      // 每列显示自己通道的文件，不再共用一份
+      const file = laneFiles[p.lane]?.app || null;
+      p.path.value = file ? (file.path || file.name) : '';
+      if (file) renderFileSummary(p.summary, file, 'px4');
+      else { clear(p.summary); p.summary.classList.remove('ok'); p.summary.textContent = '未选择文件'; }
+      p.addr.value = hex(appAddress);
+      p.browseBtn.disabled = flashing;
+      p.clearBtn.disabled = flashing;
+    }
+    renderStlinkPicker();
+  }
+
+  function refreshFileUi() { refreshBootUi(); refreshPx4Ui(); }
+
+  // ---- ST-LINK 单文件选择：只收 .bin / .hex，不接受 .px4 / .apj ----
+  let stlinkPicker = null;
+
+  function makeStlinkPicker() {
+    const path = h('input', { class: 'input', readonly: true, placeholder: '仅支持 .bin / .hex' });
+    const summary = h('div', { class: 'file-summary', text: '未选择文件' });
+    const addr = h('input', { class: 'input mono', value: hex(laneFiles.stlink.address) });
+    const clearBtn = h('button', { class: 'link-btn muted', text: '清除' });
+    const browseBtn = h('button', { class: 'btn sm primary', text: '浏览…' });
+    stlinkPicker = { path, summary, addr, clearBtn, browseBtn };
+    browseBtn.addEventListener('click', pickStlinkFirmware);
+    clearBtn.addEventListener('click', () => {
+      if (flashing) return;
+      laneFiles.stlink.entry = null;
+      renderStlinkPicker();
+    });
+    addr.addEventListener('change', () => {
+      const v = parseHexAddress(addr.value);
+      if (v === null) { addr.value = hex(laneFiles.stlink.address); toast('烧录地址格式无效（示例 0x08000000）', 'warn'); return; }
+      laneFiles.stlink.address = v;
+      addr.value = hex(v);
+    });
+    return h('div', { class: 'picker' },
+      h('div', { class: 'file-row' }, path, browseBtn, clearBtn),
+      summary,
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field' },
+          h('label', { text: '烧录地址（.bin 使用，.hex 忽略）' }),
+          addr)));
+  }
+
+  async function pickStlinkFirmware() {
+    try {
+      const p = await window.native.pickFile({
+        title: '选择 ST-LINK 固件（仅 .bin / .hex）',
+        filters: [{ name: 'ST-LINK 固件', extensions: ['bin', 'hex'] }],
+      });
+      if (!p) return;
+      const file = await window.native.readFile(p);
+      const lower = (file.name || '').toLowerCase();
+      if (!lower.endsWith('.bin') && !lower.endsWith('.hex') && !lower.endsWith('.ihex')) {
+        toast('ST-LINK 只支持 .bin 或 .hex', 'err');
+        return;
+      }
+      const parsed = await parseFirmware(file);
+      if (parsed.format !== 'bin' && parsed.format !== 'hex') {
+        toast('ST-LINK 只支持 .bin 或 .hex（不接受 .px4 / .apj）', 'err');
+        return;
+      }
+      laneFiles.stlink.entry = { ...file, parsed };
+      renderStlinkPicker();
+      log('info', `ST-LINK 选择：${file.name}（${fmtBytes(file.size)}）`);
+    } catch (err) {
+      toast(err.message || String(err), 'err', 5200);
+      log('err', err.message || String(err));
+    }
+  }
+
+  function renderStlinkPicker() {
+    const p = stlinkPicker;
+    if (!p) return;
+    const e = laneFiles.stlink.entry;
+    p.path.value = e ? (e.path || e.name) : '';
+    if (e) renderFileSummary(p.summary, e, 'stlink');
+    else { clear(p.summary); p.summary.classList.remove('ok'); p.summary.textContent = '未选择文件'; }
+    p.addr.value = hex(laneFiles.stlink.address);
+    p.browseBtn.disabled = flashing;
+    p.clearBtn.disabled = flashing;
+  }
+
+  // ST-LINK 写入段：.hex 用文件自带地址；.bin 用界面输入的烧录地址
+  function stlinkSegments() {
+    const e = laneFiles.stlink.entry;
+    if (!e) return [];
+    if (e.parsed.format === 'hex') {
+      return e.parsed.segments.map((s) => ({ address: s.address, data: s.data }));
+    }
+    const seg = e.parsed.segments?.[0];
+    if (!seg) return [];
+    return [{ address: laneFiles.stlink.address, data: seg.data }];
+  }
+
+  // 每条通道自己的烧录选项（三列各一份勾选框，互不影响）
+  function makeOptions(lane) {
+    const o = laneOpts[lane];
+    const mk = (key, text, title) => {
+      const cb = h('input', { type: 'checkbox', checked: o[key] });
+      cb.addEventListener('change', () => { o[key] = cb.checked; });
+      return h('label', { class: 'check', ...(title ? { title } : {}) }, cb, text);
+    };
+    const items = [
+      mk('erase', '烧录前擦除 FLASH', '先擦除再写入；取消则只写不擦'),
+      mk('verify', '校验写入内容'),
+      mk('runAfter', '烧录后运行'),
+    ];
+    if (lane === 'dfu') items.push(mk('fullVerify', '全片校验', '写入后额外做整片校验'));
+    return h('div', { class: 'option-list' }, items);
+  }
+
   const rebootBlBtn = h('button', { class: 'btn sm', text: '重启进入 Bootloader' });
   const openBlBtn = h('button', { class: 'btn sm', text: '连接 Bootloader 串口' });
   const closeBlBtn = h('button', { class: 'btn sm ghost', text: '断开' });
@@ -167,28 +294,6 @@ export function createFlashView(root) {
     title: '插入设备后自动识别板型并进入 Bootloader；选版本后自动下载烧录',
   }, autoIdCheck, '插入自动识别');
   const blStatus = h('div', { class: 'file-summary', text: 'Bootloader 串口未连接' });
-
-  const px4Card = h('div', { class: 'card flash-card' },
-    h('div', { class: 'card-head' },
-      h('div', { class: 'fc-title' },
-        h('span', { class: 'num', text: '3' }),
-        h('h3', { text: '应用固件' }),
-        h('div', { class: 'spacer' }),
-        px4ClearBtn)),
-    h('div', { class: 'card-body' },
-      h('div', { class: 'file-row' }, px4Path, px4BrowseBtn),
-      px4Summary,
-      h('div', { class: 'form-grid' },
-        h('div', { class: 'field' },
-          h('label', { text: '应用起始地址（裸 BIN，FMUv6X 默认 0x08020000）' }),
-          px4AddrInput)),
-      h('div', { class: 'divider' }),
-      h('div', { class: 'row' }, rebootBlBtn, openBlBtn, closeBlBtn, autoIdLabel),
-      blStatus,
-      h('div', { class: 'hint-line' },
-        '插入设备自动识别并进入 Bootloader；选好版本即自动下载、擦除、烧录。'),
-    ),
-  );
 
   // ---- 官方固件卡片（PX4 / ArduPilot） ---------------------------------
 
@@ -263,8 +368,6 @@ export function createFlashView(root) {
         h('div', { class: 'progress-track' }, fwBar),
         fwPct),
       h('div', { class: 'row' }, fwStatus),
-      h('div', { class: 'hint-line' },
-        'PX4 与 QGC 同源；ArduPilot 用 firmware.ardupilot.org。'),
     ),
   );
 
@@ -272,34 +375,129 @@ export function createFlashView(root) {
   // 运行卡片
   // ---------------------------------------------------------------------
 
-  const channelSelect = h('select', { class: 'select', style: 'width:150px' },
-    h('option', { value: 'dfu', text: 'USB DFU' }),
-    h('option', { value: 'serial', text: '串口 Bootloader' }));
-  const channelRow = h('div', { class: 'row hidden', style: 'gap:8px' },
-    h('span', { class: 'hint-line', text: '烧录通道' }), channelSelect,
-    h('span', { class: 'hint-line', text: '手动模式可指定通道；自动模式优先 DFU' }));
-  const startBtn = h('button', { class: 'btn green lg', text: '⇩ 开始烧录（自动顺序）' });
-  const stopBtn = h('button', { class: 'btn danger', text: '中止', disabled: true });
+  // 三条烧录通道列：每列自带「设备 → 固件 → 选项 → 开始 → 进度」，
+  // 用户在哪个通道烧，就在哪个通道下面选固件和选项，不会串。
+  // ---------------------------------------------------------------------
+
+  const stlinkDetectBtn = h('button', { class: 'btn sm', text: '检测 ST-LINK' });
+  const stlinkStatus = h('div', { class: 'file-summary', text: 'ST-LINK 未检测' });
   const clearLogBtn = h('button', { class: 'btn sm ghost', text: '清空日志' });
-  const pctNode = h('div', { class: 'pct', text: '0%' });
-  const progressBar = h('div', { class: 'progress-bar' });
-  const stageNode = h('div', { class: 'fp-label', text: '就绪' });
-  const progressWrap = h('div', { class: 'flash-progress' },
-    h('div', { class: 'fp-top' }, stageNode, pctNode),
-    h('div', { class: 'progress-track' }, progressBar));
+
+  function makeProgress() {
+    const pct = h('div', { class: 'pct', text: '0%' });
+    const bar = h('div', { class: 'progress-bar' });
+    const stage = h('div', { class: 'fp-label', text: '就绪' });
+    const wrap = h('div', { class: 'flash-progress' },
+      h('div', { class: 'fp-top' }, stage, pct),
+      h('div', { class: 'progress-track' }, bar));
+    return { wrap, bar, pct, stage };
+  }
+
+  // 主通道（DFU / 串口）互斥共用一条烧录流程：进度渲染到发起烧录的那一列
+  const laneProgress = { dfu: makeProgress(), serial: makeProgress(), stlink: makeProgress() };
+  let progressLane = 'dfu';
+
+  // 每条通道自己的日志框；烧录流程期间 logLane 指向该通道，平时为 null（进系统日志）
+  const laneLogNodes = {
+    dfu: h('div', { class: 'flash-log lane-log' }),
+    serial: h('div', { class: 'flash-log lane-log' }),
+    stlink: h('div', { class: 'flash-log lane-log' }),
+  };
+  let logLane = null;
+
+  const dfuStartBtn = h('button', { class: 'btn green lg', text: '开始烧录' });
+  const dfuStopBtn = h('button', { class: 'btn danger', text: '中止', disabled: true });
+  const serialStartBtn = h('button', { class: 'btn green lg', text: '开始烧录' });
+  const serialStopBtn = h('button', { class: 'btn danger', text: '中止', disabled: true });
+  // ST-LINK 是并行通道：独立启停，可与主通道同时烧第二块板
+  const stlinkStartBtn = h('button', { class: 'btn green lg', text: '烧录 ST-LINK' });
+  const stlinkStopBtn = h('button', { class: 'btn danger', text: '中止', disabled: true });
+
+  const dfuLaneCard = h('div', { class: 'card flash-card' },
+    h('div', { class: 'card-head' },
+      h('div', { class: 'fc-title' },
+        h('h3', { text: 'USB DFU', title: 'DFU 需 WinUSB 驱动（Zadig）；看不到设备时改用串口 Bootloader' }))),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'lane-sec lane-dev' },
+        h('div', { class: 'lane-sub', text: '设备' }),
+        dfuDeviceBox,
+        h('div', { class: 'row' }, detectBtn, chooseDfuBtn, h('div', { class: 'spacer' }), dropDfuBtn),
+        h('div', { class: 'row' }, h('label', { class: 'check' }, detectCheck, '自动检测')),
+      ),
+      h('div', { class: 'lane-sec lane-fw' },
+        h('div', { class: 'lane-sub', text: '固件' }),
+        makeBootPicker(),
+        makePx4Picker('dfu'),
+      ),
+      h('div', { class: 'lane-sec lane-opt' },
+        h('div', { class: 'lane-sub', text: '烧录选项' }),
+        makeOptions('dfu'),
+      ),
+      h('div', { class: 'row' }, h('div', { class: 'spacer' }), dfuStopBtn, dfuStartBtn),
+      laneProgress.dfu.wrap,
+      laneLogNodes.dfu,
+    ),
+  );
+
+  const serialLaneCard = h('div', { class: 'card flash-card' },
+    h('div', { class: 'card-head' },
+      h('div', { class: 'fc-title' },
+        h('h3', { text: '串口 Bootloader', title: '板子进入 Bootloader 后通过串口按 QGC 协议写应用' }))),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'lane-sec lane-dev' },
+        h('div', { class: 'lane-sub', text: '设备' }),
+        h('div', { class: 'row' }, rebootBlBtn, openBlBtn, closeBlBtn),
+        h('div', { class: 'row' }, autoIdLabel),
+        blStatus,
+      ),
+      h('div', { class: 'lane-sec lane-fw' },
+        h('div', { class: 'lane-sub', text: '固件（串口只写应用）' }),
+        makePx4Picker('serial'),
+      ),
+      h('div', { class: 'lane-sec lane-opt' },
+        h('div', { class: 'lane-sub', text: '烧录选项' }),
+        makeOptions('serial'),
+      ),
+      h('div', { class: 'row' }, h('div', { class: 'spacer' }), serialStopBtn, serialStartBtn),
+      laneProgress.serial.wrap,
+      laneLogNodes.serial,
+    ),
+  );
+
+  const stlinkLaneCard = h('div', { class: 'card flash-card' },
+    h('div', { class: 'card-head' },
+      h('div', { class: 'fc-title' },
+        h('h3', { text: 'ST-LINK (SWD)', title: '用 ST-Link 调试器直接写 Flash，可与其它通道并行烧第二块板' }))),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'lane-sec lane-dev' },
+        h('div', { class: 'lane-sub', text: '设备' }),
+        h('div', { class: 'row' }, stlinkDetectBtn),
+        stlinkStatus,
+      ),
+      h('div', { class: 'lane-sec lane-fw' },
+        h('div', { class: 'lane-sub', text: '固件（仅 .bin / .hex，单文件）' }),
+        makeStlinkPicker(),
+      ),
+      h('div', { class: 'lane-sec lane-opt' },
+        h('div', { class: 'lane-sub', text: '烧录选项' }),
+        makeOptions('stlink'),
+      ),
+      h('div', { class: 'row' }, h('div', { class: 'spacer' }), stlinkStopBtn, stlinkStartBtn),
+      laneProgress.stlink.wrap,
+      laneLogNodes.stlink,
+    ),
+  );
+
   const logNode = h('div', { class: 'flash-log' });
   const planLine = h('div', { class: 'hint-line', style: 'margin-top:7px' });
 
-  function buildRunCard() {
+  function buildLogCard() {
     return h('div', { class: 'card flash-run' },
       h('div', { class: 'flash-run-head' },
         h('div', { class: 'fc-title' },
-          h('span', { class: 'num', text: '4' }),
-          h('h3', { text: '执行烧录' })),
+          h('h3', { text: '系统日志', title: '启动、设备检测、固件下载等；烧录过程日志在各通道自己的日志框里' })),
         h('div', { class: 'spacer' }),
-        clearLogBtn, stopBtn, startBtn),
-      channelRow,
-      progressWrap,
+        clearLogBtn),
       planLine,
       logNode);
   }
@@ -308,43 +506,60 @@ export function createFlashView(root) {
   // 日志 / 进度
   // ---------------------------------------------------------------------
 
-  function log(level, message) {
+  function log(level, message, lane = logLane) {
     const cls = level === 'ok' ? 'l-ok' : level === 'warn' ? 'l-warn' : level === 'err' ? 'l-err' : level === 'debug' ? 'l-dim' : 'l-info';
     const t = new Date();
     const p = (n) => String(n).padStart(2, '0');
     const line = h('div', { class: cls, text: `[${p(t.getHours())}:${p(t.getMinutes())}:${p(t.getSeconds())}] ${message}` });
-    logNode.append(line);
-    logLines++;
-    while (logNode.childElementCount > 500) logNode.firstChild.remove();
-    logNode.scrollTop = logNode.scrollHeight;
+    // 烧录流程期间写进对应通道的日志框；平时写系统日志
+    const node = (lane && laneLogNodes[lane]) || logNode;
+    node.append(line);
+    if (node === logNode) {
+      logLines++;
+      while (logNode.childElementCount > 500) logNode.firstChild.remove();
+    } else {
+      while (node.childElementCount > 200) node.firstChild.remove();
+    }
+    node.scrollTop = node.scrollHeight;
+  }
+
+  function renderProgress(pr, pct, label) {
+    const v = Math.max(0, Math.min(100, Math.round(pct)));
+    pr.bar.style.width = `${v}%`;
+    pr.pct.textContent = `${v}%`;
+    if (label) pr.stage.textContent = label;
   }
 
   function setProgress(written, total, label) {
     const pct = total > 0 ? Math.min(100, Math.round((written / total) * 100)) : 0;
-    progressBar.style.width = `${pct}%`;
-    pctNode.textContent = `${pct}%`;
-    if (label) stageNode.textContent = label;
+    renderProgress(laneProgress[progressLane], pct, label);
+  }
+
+  function setStage(text) {
+    laneProgress[progressLane].stage.textContent = text;
   }
 
   function setProgressState(state) {
-    progressWrap.classList.toggle('done', state === 'done');
-    progressWrap.classList.toggle('failed', state === 'failed');
+    const wrap = laneProgress[progressLane].wrap;
+    wrap.classList.toggle('done', state === 'done');
+    wrap.classList.toggle('failed', state === 'failed');
   }
 
   function setFlashing(on) {
     flashing = on;
     window.__flashBusy = on;
-    startBtn.disabled = on;
-    stopBtn.disabled = !on;
-    bootBrowseBtn.disabled = on;
-    px4BrowseBtn.disabled = on;
+    dfuStartBtn.disabled = on;
+    serialStartBtn.disabled = on;
+    dfuStopBtn.disabled = !on;
+    serialStopBtn.disabled = !on;
+    dfuStartBtn.textContent = on ? '烧录中…' : '开始烧录';
+    serialStartBtn.textContent = on ? '烧录中…' : '开始烧录';
     rebootBlBtn.disabled = on;
     openBlBtn.disabled = on;
     closeBlBtn.disabled = on;
     chooseDfuBtn.disabled = on;
     detectBtn.disabled = on;
-    channelSelect.disabled = on;
-    startBtn.textContent = on ? '烧录中…' : '⇩ 开始烧录（自动顺序）';
+    refreshFileUi();
     syncFwButtons();
   }
 
@@ -372,7 +587,7 @@ export function createFlashView(root) {
   }
 
   /** 解析并安装固件到对应的卡片（本地文件与在线下载共用）。 */
-  async function installFirmwareEntry(kind, file) {
+  async function installFirmwareEntry(kind, file, lane = null) {
     let parsed;
     try {
       parsed = await parseFirmware(file);
@@ -387,7 +602,7 @@ export function createFlashView(root) {
       }
       if (bytes > 0x20000) {
         throw new Error(`这个文件有 ${fmtBytes(bytes)}，超过 bootloader 区 128 KB；`
-          + '看起来是应用固件，请放到第 3 张卡片');
+          + '看起来是应用固件，请放到串口通道的「固件」里');
       }
       const first = segs[0].address;
       const lastSeg = segs[segs.length - 1];
@@ -397,13 +612,18 @@ export function createFlashView(root) {
           + `${hex(bootAddress)}–${hex(bootAddress + 0x1ffff)}；请确认选的是 bootloader 专用文件、起始地址正确`);
       }
       bootFile = { ...file, parsed, segments: segs };
-      bootPath.value = file.path || file.name;
-      renderFileSummary(bootSummary, bootFile, 'boot');
+      refreshBootUi();
       log('info', `已载入 bootloader：${file.name}（${fmtBytes(file.size)}，${segs.length} 段 / ${fmtBytes(bytes)}）`);
     } else {
       px4File = { ...file, parsed };
-      px4Path.value = file.path || file.name;
-      renderFileSummary(px4Summary, px4File, 'px4');
+      if (lane) {
+        laneFiles[lane].app = px4File;      // 手动选择：只放进点选的那一列
+      } else {
+        // 官方固件下载 / 引导流程：两条通道各放一份，哪条都能烧
+        laneFiles.dfu.app = px4File;
+        laneFiles.serial.app = px4File;
+      }
+      refreshPx4Ui();
       const fam = parsed.format === 'apj' ? 'ArduPilot' : 'PX4';
       log('info', `已载入 ${fam} 固件：${file.name}（${fmtBytes(file.size)}）`);
     }
@@ -412,13 +632,13 @@ export function createFlashView(root) {
     return kind === 'boot' ? bootFile : px4File;
   }
 
-  async function pickFirmware(kind) {
+  async function pickFirmware(kind, lane = null) {
     try {
       const title = kind === 'boot' ? '选择 Bootloader 固件' : '选择应用固件（PX4 .px4 / ArduPilot .apj）';
       const path = await window.native.pickFile({ title, filters: DFU_FILTERS });
       if (!path) return;
       const file = await window.native.readFile(path);
-      await installFirmwareEntry(kind, file);
+      await installFirmwareEntry(kind, file, lane);
     } catch (err) {
       toast(err.message || String(err), 'err', 5200);
       log('err', err.message || String(err));
@@ -437,40 +657,25 @@ export function createFlashView(root) {
     if (kind === 'px4' && (fmt === 'px4' || fmt === 'apj')) {
       const bid = entry.parsed.meta?.board_id;
       if (bid !== undefined) {
-        const fam = fmt === 'apj' ? 'ArduPilot' : 'PX4';
-        node.append(h('div', { text: `board_id=${bid}（串口烧录前会与 ${fam} bootloader 核对）` }));
+        node.append(h('div', { text: `board_id=${bid}` }));
       }
     }
   }
 
-  function clearFile(kind) {
+  function clearFile(kind, lane = null) {
     if (flashing) return;
     if (kind === 'boot') {
-      bootFile = null; bootPath.value = ''; bootSummary.classList.remove('ok'); bootSummary.textContent = '未选择文件';
+      bootFile = null;
+      refreshBootUi();
     } else {
-      px4File = null; px4Path.value = ''; px4Summary.classList.remove('ok'); px4Summary.textContent = '未选择文件';
+      if (lane) laneFiles[lane].app = null;
+      else { laneFiles.dfu.app = null; laneFiles.serial.app = null; }
+      px4File = laneFiles.dfu.app || laneFiles.serial.app || null;
+      refreshPx4Ui();
     }
     updatePlan();
     lastFirmwareChangeAt = Date.now();
   }
-
-  bootBrowseBtn.addEventListener('click', () => pickFirmware('boot'));
-  px4BrowseBtn.addEventListener('click', () => pickFirmware('px4'));
-  bootClearBtn.addEventListener('click', () => clearFile('boot'));
-  px4ClearBtn.addEventListener('click', () => clearFile('px4'));
-
-  bootAddrInput.addEventListener('change', () => {
-    const v = parseHexAddress(bootAddrInput.value);
-    if (v === null) { bootAddrInput.value = hex(bootAddress); toast('起始地址格式无效（示例 0x08000000）', 'warn'); return; }
-    bootAddress = v;
-    bootAddrInput.value = hex(v);
-  });
-  px4AddrInput.addEventListener('change', () => {
-    const v = parseHexAddress(px4AddrInput.value);
-    if (v === null) { px4AddrInput.value = hex(appAddress); toast('应用地址格式无效（示例 0x08020000）', 'warn'); return; }
-    appAddress = v;
-    px4AddrInput.value = hex(v);
-  });
 
   // ---------------------------------------------------------------------
   // DFU 设备
@@ -712,8 +917,11 @@ export function createFlashView(root) {
 
   function renderBlStatus() {
     clear(blStatus);
-    blStatus.classList.toggle('ok', !!blLink?.isOpen);
-    if (blLink?.isOpen) {
+    const open = !!blLink?.isOpen;
+    blStatus.classList.toggle('ok', open && !blWarn);
+    if (open && blWarn) {
+      blStatus.textContent = blWarn;
+    } else if (open) {
       const tag = idState.info?.label ? ` · ${idState.info.label}` : '';
       blStatus.textContent = `已连接 ${blPortLabel || '串口'} @ 115200${tag}`;
     } else {
@@ -736,13 +944,21 @@ export function createFlashView(root) {
       const link = new SerialLink((level, msg) => log(level === 'info' ? 'debug' : level, msg));
       await link.open(port, 115200);
       blLink = link;
+      blWarn = '';
       log('ok', `Bootloader 串口已打开：${blPortLabel} @ 115200`);
       renderBlStatus();
-      toast('Bootloader 串口已连接，可开始烧录', 'ok');
-      // 手动连接也算授权：读一次身份，自动切到对应厂商和板型
-      identifyAdoptedLink(port).catch((err) => {
-        log('debug', `设备识别失败：${err.message || err}`);
-      });
+      // 手动连接也读一次身份：成功才提示可烧录，失败当场说清楚，
+      // 不再后台静默跑（否则识别未结束就点烧录，两个实例会互相抢应答）。
+      try {
+        await identifyAdoptedLink(port);
+        toast('Bootloader 串口已连接', 'ok');
+      } catch (err) {
+        blWarn = '串口已打开，但无 bootloader 应答';
+        renderBlStatus();
+        log('warn', `bootloader 无应答（${err.message || err}）：板子可能仍在运行固件，`
+          + '请点「重启进入 Bootloader」后重连');
+        toast('无 bootloader 应答：请先让板子进入 Bootloader', 'warn', 5200);
+      }
     } catch (err) {
       log('err', `打开 Bootloader 串口失败：${err.message || err}`);
       toast(`打开失败：${err.message || err}`, 'err', 5200);
@@ -907,16 +1123,31 @@ export function createFlashView(root) {
     }
   }
 
+  /**
+   * 读一次设备身份（GET_SYNC + GET_DEVICE）。同一串口同一时间只允许一个
+   * Px4Bootloader 实例：识别还在后台跑时就烧录，两个实例会互相吃掉应答字节，
+   * 识别结束时 stop() 还会把串口切回 MAVLink 模式，烧录就报「无法同步」。
+   * 所以这里把任务登记下来，烧录前必须先等它结束。
+   */
   async function identifyAdoptedLink(port) {
     if (!blLink?.isOpen) return;
-    const bl = new Px4Bootloader(blLink, () => {});
-    bl.start();
-    let info;
+    const run = (async () => {
+      const bl = new Px4Bootloader(blLink, () => {});
+      bl.start();
+      let info;
+      try {
+        await bl.sync(2);
+        info = await bl.getDevice();
+      } finally { bl.stop(); }
+      blWarn = '';
+      await applyDeviceInfo(port, info);
+    })();
+    blIdentifyTask = run;
     try {
-      await bl.sync(2);
-      info = await bl.getDevice();
-    } finally { bl.stop(); }
-    await applyDeviceInfo(port, info);
+      await run;
+    } finally {
+      if (blIdentifyTask === run) blIdentifyTask = null;
+    }
   }
 
   async function applyDeviceInfo(port, info) {
@@ -1139,6 +1370,7 @@ export function createFlashView(root) {
   function adoptBootloaderLink(link, port) {
     blLink = link;
     blPortLabel = describePort(port);
+    blWarn = '';
     renderBlStatus();
     log('ok', `Bootloader 串口已连接：${blPortLabel} @ 115200`);
     return link;
@@ -1349,7 +1581,7 @@ export function createFlashView(root) {
     if (fwState.loading) return;
     fwState.loading = true;
     syncFwButtons();
-    setFwStatus('正在查询 PX4 构建服务器（与 QGC 同源）…');
+    setFwStatus('正在查询 PX4 构建服务器…');
     try {
       const res = await window.native.listFirmwareReleases({ force });
       fwState.channels = Array.isArray(res?.channels) ? res.channels : [];
@@ -1359,7 +1591,7 @@ export function createFlashView(root) {
         if (!res?.ok) {
           setFwStatus(res?.error || 'PX4 构建服务器不可达', 'err');
         } else {
-          setFwStatus('已连接 PX4 构建服务器：下载地址与 QGroundControl 相同', 'ok');
+          setFwStatus('已连接 PX4 构建服务器', 'ok');
         }
       }
     } catch (err) {
@@ -1427,7 +1659,8 @@ export function createFlashView(root) {
     if (!board) { toast('请填写或选择板型（如 Pixhawk6X）', 'warn'); return; }
 
     fwState.busy = true;
-    startBtn.disabled = true;
+    dfuStartBtn.disabled = true;
+    serialStartBtn.disabled = true;
     syncFwButtons();
     setFwProgress(0, '');
     const t0 = Date.now();
@@ -1450,7 +1683,7 @@ export function createFlashView(root) {
       const secs = ((Date.now() - t0) / 1000).toFixed(1);
       setFwStatus(`已就绪：${board} ${version || '.apj'} · 用时 ${secs} s`, 'ok');
       if (!flash) {
-        toast('ArduPilot 固件已填入第 3 张卡片', 'ok', 3600);
+        toast('ArduPilot 固件已填入应用固件选择框', 'ok', 3600);
         return;
       }
       if (!blLink?.isOpen) {
@@ -1475,7 +1708,8 @@ export function createFlashView(root) {
       toast(`失败：${err.message || err}`, 'err', 6000);
     } finally {
       fwState.busy = false;
-      startBtn.disabled = flashing;
+      dfuStartBtn.disabled = flashing;
+      serialStartBtn.disabled = flashing;
       syncFwButtons();
     }
   }
@@ -1488,7 +1722,8 @@ export function createFlashView(root) {
     const name = channelLabel();
 
     fwState.busy = true;
-    startBtn.disabled = true;
+    dfuStartBtn.disabled = true;
+    serialStartBtn.disabled = true;
     syncFwButtons();
     setFwProgress(0, '');
     const t0 = Date.now();
@@ -1499,7 +1734,7 @@ export function createFlashView(root) {
       if (!appFile) throw new Error(`构建服务器的 ${channel} 通道没有 px4_fmu-v6x_default.px4`);
       const appEntry = await installFirmwareEntry('px4', appFile);
       const version = appEntry.parsed?.meta?.git_identity || '';
-      log('ok', `官方应用固件已填入第 3 张卡片${version ? `（${version}）` : ''}`);
+      log('ok', `官方应用固件已填入应用固件选择框${version ? `（${version}）` : ''}`);
 
       // 串口 bootloader 只能写应用区；Bootloader 本身要走 DFU/CubeProgrammer
       const serialMode = Boolean(blLink?.isOpen) && !dfuDevice;
@@ -1536,7 +1771,7 @@ export function createFlashView(root) {
         setFwStatus('固件已就绪：未检测到 DFU 设备或 Bootloader 串口', 'warn');
         toast('未检测到设备，连接后点「开始烧录」', 'warn', 5200);
         log('warn', '固件已就绪，等待设备');
-        dfuCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        dfuLaneCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
         return;
       }
       log('info', `烧录通道：${target === 'dfu' ? 'USB DFU' : '串口 Bootloader'}（${name}）`);
@@ -1549,7 +1784,8 @@ export function createFlashView(root) {
       toast(`失败：${err.message || err}`, 'err', 6000);
     } finally {
       fwState.busy = false;
-      startBtn.disabled = flashing;
+      dfuStartBtn.disabled = flashing;
+      serialStartBtn.disabled = flashing;
       syncFwButtons();
     }
   }
@@ -1626,12 +1862,42 @@ export function createFlashView(root) {
     if (next === 'manual') autoFlashArmed = false;
     modeButtons.auto.classList.toggle('active', next === 'auto');
     modeButtons.manual.classList.toggle('active', next === 'manual');
-    channelRow.classList.toggle('hidden', next !== 'manual');
     updatePlan();
   }
   modeButtons.auto.addEventListener('click', () => setMode('auto'));
   modeButtons.manual.addEventListener('click', () => setMode('manual'));
-  channelSelect.addEventListener('change', () => { manualChannel = channelSelect.value; updatePlan(); });
+  stlinkDetectBtn.addEventListener('click', () => detectStlink());
+
+  function renderStlink() {
+    if (stlinkDevices.length === 1) {
+      const d = stlinkDevices[0];
+      stlinkStatus.textContent = `已检测 ${d.productId || 'ST-LINK'}${d.serial ? ` · sn=${d.serial}` : ''}`;
+    } else if (stlinkDevices.length > 1) {
+      stlinkStatus.textContent = `检测到 ${stlinkDevices.length} 个 ST-LINK，请只保留一块`;
+    } else {
+      stlinkStatus.textContent = '未检测到 ST-LINK（检查接线、驱动与供电）';
+    }
+  }
+
+  async function detectStlink() {
+    if (typeof window.native?.stlinkList !== 'function') {
+      stlinkDevices = [];
+      renderStlink();
+      return;
+    }
+    stlinkStatus.textContent = '检测中…';
+    try {
+      const r = await window.native.stlinkList();
+      stlinkDevices = r?.ok ? (r.devices || []) : [];
+      if (!r?.ok) log('warn', `ST-LINK 检测失败：${r?.error || '未知原因'}`);
+      else if (!stlinkDevices.length) log('info', 'CubeProgrammer 没有看到 ST-LINK');
+    } catch (err) {
+      stlinkDevices = [];
+      log('warn', `ST-LINK 检测失败：${err.message || err}`);
+    }
+    renderStlink();
+    updatePlan();
+  }
 
   function appFormat() {
     return px4File?.parsed?.format || '';
@@ -1642,26 +1908,24 @@ export function createFlashView(root) {
     return { id: 'px4', name: 'PX4' };
   }
 
-  function currentChannel() {
+  // 自动流程该走哪条主通道（手动模式下点哪列就烧哪列，不走这里）
+  function autoChannel() {
     if (appFormat() === 'apj') return 'serial';   // .apj 只能走串口 Bootloader
-    if (mode === 'manual') return manualChannel;
     if (dfuDevice) return 'dfu';
     if (blLink?.isOpen) return 'serial';
-    return dfuDevice ? 'dfu' : 'serial';
+    return 'serial';
   }
 
   function updatePlan() {
-    const ch = currentChannel();
-    const autoIdle = mode === 'auto' && !dfuDevice && !blLink?.isOpen && appFormat() !== 'apj';
-    const chName = autoIdle ? '自动（优先 DFU，否则串口 Bootloader）'
-      : `${ch === 'dfu' ? 'USB DFU' : '串口 Bootloader'}${mode === 'auto' ? '（自动）' : '（手动）'}`;
-    const parts = [`通道：${chName}`];
-    if (ch === 'dfu') parts.push(dfuDevice ? `设备 ${dfuInfo?.name || 'DFU'}` : '未选择 DFU 设备');
-    else parts.push(blLink?.isOpen ? `串口 ${blPortLabel}` : 'Bootloader 串口未连接');
-    parts.push(bootFile ? `Bootloader ${bootFile.name}` : 'Bootloader 未选');
-    const fam = appFamily();
-    parts.push(px4File ? `${fam.name} ${px4File.name}` : '应用固件未选');
-    planLine.textContent = parts.join(' · ');
+    if (mode === 'auto') {
+      const autoIdle = !dfuDevice && !blLink?.isOpen && appFormat() !== 'apj';
+      planLine.textContent = autoIdle
+        ? '自动模式：检测到 DFU 设备立即烧录；没有 DFU 时等串口 Bootloader 连接后烧应用。'
+        : '自动模式：检测到设备自动开始烧录（优先 DFU）。';
+    } else {
+      planLine.textContent = '手动模式：在对应通道列点「开始烧录」；ST-LINK 列可与其它通道同时烧第二块板。';
+    }
+    scheduleAlign();   // 状态文本变化可能改变段高，重新对齐三列
   }
 
   // ---------------------------------------------------------------------
@@ -1845,7 +2109,7 @@ export function createFlashView(root) {
           phase = ev.phase || phase;
           const pct = Math.max(0, Math.min(99, Number(ev.pct)));
           setProgress(pct, 100, `CubeProgrammer · ${phase} bootloader ${Number(ev.pct)}%`);
-          stageNode.textContent = `CubeProgrammer · ${phase} bootloader`;
+          setStage(`CubeProgrammer · ${phase} bootloader`);
           return;
         }
         if (typeof ev.line !== 'string') return;
@@ -1869,7 +2133,7 @@ export function createFlashView(root) {
       }
     });
     setProgress(0, 100, 'CubeProgrammer · 全片擦除 + 写 bootloader（请勿断电）');
-    stageNode.textContent = 'CubeProgrammer · 擦除 bootloader';
+    setStage('CubeProgrammer · 擦除 bootloader');
 
     // 不能先用 WebUSB 打开设备再交给 CLI：句柄释放要时间，CLI 会报
     // “Target device not found”。设备刚重枚举时也给它多一次机会。
@@ -1929,7 +2193,7 @@ export function createFlashView(root) {
     log('ok', `bootloader 已写入（${fmtBytes(bin.length)}）`);
     setProgress(100, 100, 'bootloader 写入完成');
 
-    stageNode.textContent = '启动 bootloader';
+    setStage('启动 bootloader');
     // CLI 的 -g 就是 GUI 的「烧录后运行」；只有它没报告运行时才用 DETACH 兜底。
     let detached = false;
     if (res?.ran) {
@@ -1953,7 +2217,7 @@ export function createFlashView(root) {
     }
 
     setProgress(0, image.length, '等待 bootloader 串口…');
-    stageNode.textContent = '等待 bootloader 串口';
+    setStage('等待 bootloader 串口');
     // 现场可能同时挂着别的飞控串口（ArduPilot 0x1209 也算 PX4 系）：等 bootloader 时
     // 按这块板的厂商号 0x3162 直选，避免弹选择框把自动流程卡住。
     try { await window.native?.preferSerialVendor?.(0x3162); } catch (_) { /* noop */ }
@@ -1968,15 +2232,15 @@ export function createFlashView(root) {
         + (stillDfu ? '板子仍在 DFU，请松开 BOOT 后拔插 USB' : '请拔插一次 USB 后重试'));
     }
     adoptBootloaderLink(found.link, found.port);
-    stageNode.textContent = '串口 · 擦除并写入 PX4 应用';
+    setStage('串口 · 擦除并写入 PX4 应用');
 
     // bootloader 的写指针初值是 fw_size，PROG_MULTI 之前必须先 CHIP_ERASE（否则一律回 INVALID），
     // QGC 的 px_uploader 也是每次都擦。这里擦的是应用区，不会碰刚写好的 bootloader。
     setProgress(0, image.length, '擦除应用区…');
     const r = await flashPx4(found.link, image, {
       expectedBoardId,
-      verify: opts.verify,
-      runAfter: opts.runAfter,
+      verify: laneOpts.dfu.verify,
+      runAfter: laneOpts.dfu.runAfter,
       erase: true,
       onProgress: (w) => setProgress(w, image.length,
         `串口 · 写入 PX4 应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
@@ -1988,9 +2252,120 @@ export function createFlashView(root) {
     log('ok', `烧录完成：应用 ${r.bytes} B，耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
     toast('Bootloader + PX4 应用烧录完成', 'ok', 4500);
     ctx.status('烧录完成，等待飞控重启', 'ok');
-    if (opts.runAfter) {
+    if (laneOpts.dfu.runAfter) {
       await sleep(800);
       await closeBootloaderSerial();
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // ST-LINK（SWD）并行通道：独立于主通道的进度与启停，可与串口同时烧两块板
+  // ---------------------------------------------------------------------
+
+  let stlinkFlashing = false;
+  let stlinkAborted = false;
+
+  function setStlinkFlashing(on) {
+    stlinkFlashing = on;
+    stlinkStartBtn.disabled = on;
+    stlinkStopBtn.disabled = !on;
+    stlinkStartBtn.textContent = on ? '烧录中…' : '烧录 ST-LINK';
+  }
+
+  function setStlinkProgress(pct, label) {
+    renderProgress(laneProgress.stlink, pct, label);
+  }
+
+  function setStlinkProgressState(state) {
+    const wrap = laneProgress.stlink.wrap;
+    wrap.classList.toggle('done', state === 'done');
+    wrap.classList.toggle('failed', state === 'failed');
+  }
+
+  stlinkStartBtn.addEventListener('click', () => startStlinkFlash());
+  stlinkStopBtn.addEventListener('click', async () => {
+    stlinkAborted = true;
+    try { await window.native.abortStlink?.(); } catch (_) { /* noop */ }
+    setStlinkProgressState('failed');
+    setStlinkProgress(0, 'ST-LINK · 正在停止…');
+    log('warn', 'ST-LINK 烧录：已请求中止', 'stlink');
+  });
+
+  async function startStlinkFlash() {
+    if (stlinkFlashing) return;
+    if (!laneFiles.stlink.entry) { toast('请选择 .bin 或 .hex 固件', 'err'); return; }
+    if (!(await cubeCliAvailable())) { toast('ST-LINK 烧录需要安装 STM32CubeProgrammer', 'err'); return; }
+    if (!stlinkDevices.length) await detectStlink();
+    if (stlinkDevices.length > 1) { toast(`检测到 ${stlinkDevices.length} 个 ST-LINK，请只保留一块`, 'err'); return; }
+    if (!stlinkDevices.length) { toast('未检测到 ST-LINK：检查接线、驱动与供电', 'err'); return; }
+    const segs = stlinkSegments();
+    if (!segs.length) { toast('没有可写入的段', 'err'); return; }
+    stlinkAborted = false;
+    setStlinkFlashing(true);
+    setStlinkProgressState('');
+    try {
+      await flashStlinkFlow(segs, Date.now());
+    } finally {
+      setStlinkFlashing(false);
+    }
+  }
+
+  async function flashStlinkFlow(segs, started) {
+    const total = segs.reduce((n, s) => n + s.data.length, 0);
+    log('warn', `===== ST-LINK 烧录（${segs.length} 段 / ${fmtBytes(total)}）=====`, 'stlink');
+    setStlinkProgress(0, 'ST-LINK · 连接中…');
+    const off = window.native.onCubeCliProgress((ev) => {
+      if (!ev || typeof ev !== 'object') return;
+      if (ev.pct !== undefined && ev.pct !== null) {
+        const pct = Math.max(0, Math.min(100, Number(ev.pct)));
+        setStlinkProgress(pct, `ST-LINK · ${ev.phase || '烧录'} ${pct}%`);
+        return;
+      }
+      if (typeof ev.line !== 'string' || !ev.line.trim()) return;
+      // 只保留结果/警告/错误行；设备信息表和进度条对操作员没意义
+      if (/(error|fail|warning|verified|complete|success|timeout|not found|refused)/i.test(ev.line)) {
+        log(/error|fail|timeout|refused/i.test(ev.line) ? 'err' : 'info', `[ST-LINK] ${ev.line}`, 'stlink');
+      }
+    });
+    try {
+      const res = await window.native.flashStlink({
+        segments: segs.map((s) => ({ address: s.address, data: s.data })),
+        erase: laneOpts.stlink.erase,
+        verify: laneOpts.stlink.verify,
+        run: laneOpts.stlink.runAfter,
+        serial: stlinkDevices[0]?.serial || '',
+        // 写 bootloader 区（0x08000000）就跳 bootloader，否则直接跳写入地址
+        runAddress: segs[0].address,
+      });
+      if (stlinkAborted) {
+        setStlinkProgressState('failed');
+        setStlinkProgress(0, 'ST-LINK · 已中止');
+        log('warn', 'ST-LINK 烧录已中止', 'stlink');
+        return;
+      }
+      if (!res?.ok) {
+        // 失败原因多半被上面的过滤器挡住了，把 CLI 最后几行原样补进日志
+        const tail = String(res?.output || '').split('\n').filter(Boolean).slice(-8);
+        for (const line of tail) log('err', `[ST-LINK] ${line}`, 'stlink');
+        setStlinkProgressState('failed');
+        setStlinkProgress(100, 'ST-LINK · 烧录失败');
+        log('err', `ST-LINK 烧录失败：${res?.error || `退出码 ${res?.code ?? '?'}`}`, 'stlink');
+        ctx.status('ST-LINK 烧录失败', 'bad');
+        return;
+      }
+      setStlinkProgress(100, 'ST-LINK · 烧录完成');
+      setStlinkProgressState('done');
+      const secs = ((Date.now() - started) / 1000).toFixed(1);
+      log('ok', `ST-LINK 烧录完成${res.verified ? '，校验通过' : ''}（${secs} s）`, 'stlink');
+      toast('ST-LINK 烧录完成', 'ok', 4500);
+      ctx.status('ST-LINK 烧录完成', 'ok');
+    } catch (err) {
+      setStlinkProgressState('failed');
+      setStlinkProgress(100, 'ST-LINK · 烧录失败');
+      log('err', `ST-LINK 烧录失败：${err.message || err}`, 'stlink');
+      ctx.status('ST-LINK 烧录失败', 'bad');
+    } finally {
+      off();
     }
   }
 
@@ -1998,10 +2373,19 @@ export function createFlashView(root) {
   // 开始烧录
   // ---------------------------------------------------------------------
 
-  async function startFlash({ auto = false } = {}) {
+  async function startFlash({ auto = false, channel = null } = {}) {
     if (flashing) return;
     if (fwState.busy) { toast('官方固件还在下载，请稍候再开始烧录', 'warn'); return; }
-    const ch = currentChannel();
+    const ch = channel || autoChannel();
+    // 按通道取该列自己选的应用固件（各列分开选择，互不同步）。
+    // 自动流程（没指定通道）允许回退到任一列有文件的那份，避免"另一列没选"卡住自动烧录
+    px4File = ch === 'serial' ? laneFiles.serial.app : laneFiles.dfu.app;
+    if (!channel && !px4File) px4File = laneFiles.serial.app || laneFiles.dfu.app;
+    progressLane = ch;   // 进度渲染到发起烧录的那一列
+    if (ch === 'dfu' && px4File && appFormat() === 'apj') {
+      toast('APJ 固件只能走串口烧录', 'err');
+      return;
+    }
     const fam = appFamily();
 
     if (!bootFile && !px4File) { toast('请先选择 Bootloader 或应用固件', 'warn'); return; }
@@ -2052,7 +2436,9 @@ export function createFlashView(root) {
     }
 
     // 不再弹确认框：点击「开始烧录」或自动模式检测到 DFU 后立即写入。
-    log('warn', `===== 开始烧录（${auto ? '自动' : '手动'} · ${ch === 'dfu' ? 'USB DFU' : '串口 Bootloader'}）=====`);
+    const chLabel = ch === 'dfu' ? 'USB DFU' : '串口 Bootloader';
+    logLane = ch;   // 本次流程的日志写进该通道自己的日志框
+    log('warn', `===== 开始烧录（${auto ? '自动' : '手动'} · ${chLabel}）=====`, ch);
     log('info', `Bootloader ${bootFile ? bootFile.name : '—'} / ${fam.name} ${px4File ? px4File.name : '—'}`);
 
     aborted = false;
@@ -2082,10 +2468,10 @@ export function createFlashView(root) {
           startAddress: bootAddress,
           // H7 的全片擦除在部分 ROM 版本上并不可靠，统一按 128 KB 扇区擦除，
           // 覆盖所选文件实际占用的地址范围（只选应用时不会碰 bootloader 区）。
-          eraseMode: opts.erase ? 'pages' : 'none',
+          eraseMode: laneOpts.dfu.erase ? 'pages' : 'none',
           pageSize: 0x20000,
-          verify: opts.verify || opts.fullVerify,
-          runAfter: opts.runAfter,
+          verify: laneOpts.dfu.verify || laneOpts.dfu.fullVerify,
+          runAfter: laneOpts.dfu.runAfter,
           onProgress: (w) => setProgress(w, dfuBytes,
             `${label}（${fmtBytes(w)} / ${fmtBytes(dfuBytes)}）`),
           log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
@@ -2096,8 +2482,10 @@ export function createFlashView(root) {
         log('ok', `DFU 烧录完成（${((Date.now() - started) / 1000).toFixed(1)} s）`);
         toast('DFU 烧录完成', 'ok', 4500);
         ctx.status('DFU 烧录完成', 'ok');
-        if (opts.runAfter) setTimeout(() => detectDfu(), 1800);
+        if (laneOpts.dfu.runAfter) setTimeout(() => detectDfu(), 1800);
       } else {
+        // 后台识别若还没结束，先等它：避免与烧录抢同一个串口的应答
+        if (blIdentifyTask) await blIdentifyTask.catch(() => {});
         const image = serialImage();
         if (!image) throw new Error('当前文件不能走串口 bootloader（只支持 .px4 / .apj / .bin）');
         const fmt = px4File?.parsed?.format;
@@ -2107,8 +2495,8 @@ export function createFlashView(root) {
         const res = await flashPx4(blLink, image, {
           expectedBoardId,
           family: fam.id,
-          verify: opts.verify,
-          runAfter: opts.runAfter,
+          verify: laneOpts.serial.verify,
+          runAfter: laneOpts.serial.runAfter,
           onProgress: (w) => setProgress(w, image.length,
             `串口 · 写入${fam.name}应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
           log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
@@ -2119,7 +2507,7 @@ export function createFlashView(root) {
         log('ok', `完成：应用 ${res.bytes} B，耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
         toast(`${fam.name} 固件烧录完成`, 'ok', 4500);
         ctx.status(`${fam.name} 烧录完成`, 'ok');
-        if (opts.runAfter) {
+        if (laneOpts.serial.runAfter) {
           await sleep(800);
           await closeBootloaderSerial();
         }
@@ -2129,12 +2517,12 @@ export function createFlashView(root) {
       // 失败/中止时保留中断处的百分比：进度条停在哪里，操作员就知道写到了哪里。
       setProgressState('failed');
       if (aborted) {
-        stageNode.textContent = '已中止（Flash 可能半写）';
+        setStage('已中止（Flash 可能半写）');
         log('warn', '已中止，请重新完整烧录');
         toast('已中止烧录，请重新完整烧录', 'warn', 5200);
         ctx.status('烧录中止（可能半写）', 'err');
       } else {
-        stageNode.textContent = '烧录失败';
+        setStage('烧录失败');
         log('err', `烧录失败：${err.message || err}`);
         if (ch === 'dfu' && /DFU|errVENDOR|transfer error/i.test(String(err.message || err))) {
           log('warn', 'DFU 无响应，请按住 BOOT 重新上电后再试');
@@ -2144,6 +2532,7 @@ export function createFlashView(root) {
       }
     } finally {
       setFlashing(false);
+      logLane = null;   // 流程结束，后续日志回到系统日志
       // 烧完先冷却：若板子又回到 DFU（比如 BOOT 键没松），不要在下一轮轮询里
       // 立刻再写一遍；重新插拔才会再次自动烧录。
       autoFlashArmed = false;
@@ -2157,31 +2546,58 @@ export function createFlashView(root) {
     }
   }
 
-  startBtn.addEventListener('click', () => startFlash());
-  stopBtn.addEventListener('click', () => {
+  dfuStartBtn.addEventListener('click', () => startFlash({ channel: 'dfu' }));
+  serialStartBtn.addEventListener('click', () => startFlash({ channel: 'serial' }));
+  function requestMainAbort() {
     if (!flashing) return;
     aborted = true;
     log('warn', '操作员点击中止…（等待当前块结束）');
-    stopBtn.disabled = true;
+    dfuStopBtn.disabled = true;
+    serialStopBtn.disabled = true;
+  }
+  dfuStopBtn.addEventListener('click', requestMainAbort);
+  serialStopBtn.addEventListener('click', requestMainAbort);
+  clearLogBtn.addEventListener('click', () => {
+    clear(logNode);
+    logLines = 0;
+    for (const key of Object.keys(laneLogNodes)) clear(laneLogNodes[key]);
   });
-  clearLogBtn.addEventListener('click', () => { clear(logNode); logLines = 0; });
-
-  // 选项绑定
-  optErase.addEventListener('change', () => { opts.erase = optErase.checked; });
-  optVerify.addEventListener('change', () => { opts.verify = optVerify.checked; });
-  optRun.addEventListener('change', () => { opts.runAfter = optRun.checked; });
-  optFull.addEventListener('change', () => { opts.fullVerify = optFull.checked; });
-  optUsbDesc.addEventListener('change', () => { opts.usbDesc = optUsbDesc.checked; });
 
   // ---------------------------------------------------------------------
   // 初始化
   // ---------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------
+  // 初始化：三条烧录通道列（设备→固件→选项→开始→进度 各自对应）+ 日志
+  // ---------------------------------------------------------------------
+
+  // 三列的「设备 / 固件 / 选项」三段等高对齐：取三列同段的最高值做 min-height，
+  // 让小标题、分隔线、按钮行、进度条在三列之间横向成行
+  let alignQueued = false;
+  function alignLaneSections() {
+    for (const cls of ['lane-dev', 'lane-fw', 'lane-opt']) {
+      const els = [...root.querySelectorAll(`.${cls}`)];
+      if (!els.length) continue;
+      els.forEach((e) => { e.style.minHeight = ''; });
+      const max = Math.max(...els.map((e) => e.offsetHeight));
+      els.forEach((e) => { e.style.minHeight = `${max}px`; });
+    }
+  }
+  function scheduleAlign() {
+    if (alignQueued) return;
+    alignQueued = true;
+    requestAnimationFrame(() => { alignQueued = false; alignLaneSections(); });
+  }
+  window.addEventListener('resize', scheduleAlign);
+
+  const partHead = (text) => h('div', { class: 'part-head' }, h('h2', { text }));
+
   root.append(h('div', { class: 'flash-view' },
     hero,
+    h('div', { class: 'flash-grid' }, dfuLaneCard, serialLaneCard, stlinkLaneCard),
+    buildLogCard(),
+    partHead('官方固件'),
     officialCard,
-    h('div', { class: 'flash-grid' }, dfuCard, bootCard, px4Card),
-    buildRunCard(),
   ));
 
   updateFwInfo();
@@ -2193,6 +2609,11 @@ export function createFlashView(root) {
   cubeCliAvailable().then((ok) => {
     if (ok) log('ok', 'CubeProgrammer 可用');
   });
+  // 启动即探一次 ST-LINK，设备状态在分区一常驻可见
+  detectStlink();
+  // 渲染完成后与检测结果回来后再各对齐一次
+  scheduleAlign();
+  setTimeout(scheduleAlign, 500);
 
   return {
     element: root,
