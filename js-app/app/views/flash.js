@@ -11,6 +11,7 @@ import { AP_BOARD_MAP } from '../core/ap-boardmap.js';
 import { SerialLink, PixhawkLink } from '../core/link.js';
 import { h, clear, fmtBytes, hex, parseHexAddress } from '../ui/dom.js';
 import { toast, confirmDialog } from '../ui/overlay.js';
+import { listProfiles, evaluateFlashGate } from '../profiles/index.js';
 
 const DFU_FILTERS = [
   { name: '固件文件', extensions: ['bin', 'hex', 'ihex', 'dfu', 'px4', 'apj'] },
@@ -61,6 +62,10 @@ export function createFlashView(root) {
   let autoFlashDismissed = false;
   // 多个 0483:DF11 同时在线时的签名：只提示一次，别每 2.5 s 刷屏
   let multiDfuSig = '';
+  // V2.0.1 工单预期型号（原则①：型号选择与型号识别分离）。
+  // 这里只是"操作员/工单的预期"，设备实际身份一律由 identify 从 boardId 得出；
+  // 两者不一致即阻止烧录，绝不允许"选了 A 就把设备当成 A"。
+  let expectedProfileId = null;   // null = 不限定（工程模式）
   let multiDfuList = [];   // 同时在线的可信 DFU 设备（>1 时要求按 SN 指定）
   let pinnedSn = '';       // 操作员指定的序列号：CLI 与 DETACH 都只认它
   // CubeProgrammer 只读预检结果（-l usb）：WebUSB 看不出降级态，只有 CLI 能看出
@@ -413,6 +418,23 @@ export function createFlashView(root) {
   const stlinkStartBtn = h('button', { class: 'btn green lg', text: '烧录 ST-LINK' });
   const stlinkStopBtn = h('button', { class: 'btn danger', text: '中止', disabled: true });
 
+  // —— V2.0.1 工单预期型号（原则①：选择≠识别；识别结论只来自设备 boardId）——
+  const expectedSel = h('select', {
+    title: '工单要求的生产型号；设备实际识别结果与它不符、或身份未知/冲突时，烧录会被阻止',
+  });
+  expectedSel.append(h('option', { value: '', text: '不限定（工程模式）' }));
+  for (const p of listProfiles()) {
+    expectedSel.append(h('option', { value: p.id, text: `${p.displayName}（${p.profileVersion}）` }));
+  }
+  expectedSel.addEventListener('change', () => {
+    expectedProfileId = expectedSel.value || null;
+    log('info', expectedProfileId
+      ? `工单预期型号：${listProfiles().find((p) => p.id === expectedProfileId)?.displayName || expectedProfileId}`
+      : '已取消工单型号限定（未知/冲突身份仍会阻止烧录）');
+  });
+  const expectedRow = h('div', { class: 'row' },
+    h('label', { text: '预期型号（工单）' }), expectedSel);
+
   const dfuLaneCard = h('div', { class: 'card flash-card' },
     h('div', { class: 'card-head' },
       h('div', { class: 'fc-title' },
@@ -423,6 +445,7 @@ export function createFlashView(root) {
         dfuDeviceBox,
         h('div', { class: 'row' }, detectBtn, chooseDfuBtn, h('div', { class: 'spacer' }), dropDfuBtn),
         h('div', { class: 'row' }, h('label', { class: 'check' }, detectCheck, '自动检测')),
+        expectedRow,
       ),
       h('div', { class: 'lane-sec lane-fw' },
         h('div', { class: 'lane-sub', text: '固件' }),
@@ -883,6 +906,17 @@ export function createFlashView(root) {
     if (appFormat() === 'apj') return;  // .apj 只能串口上传，不在 DFU 侧自动开烧
     // 刚选完文件先等 4 s，给操作员留出再选另一个文件（boot + 应用）的时间。
     if (Date.now() - lastFirmwareChangeAt < 4000) return;
+    // V2.0.1 身份门禁（验收 12）：未知/冲突身份不得进入自动烧录流程。
+    // 入口只做芯片级校验（ROM DFU 无法定型号），识别与工单对照在 bootloader 阶段完成。
+    const gate = evaluateFlashGate({
+      stage: 'dfu-rom', expectedProfileId, observed: { vidPid: dfuInfo?.vidPid },
+    });
+    if (!gate.allow) {
+      autoFlashArmed = false;
+      log('err', `自动烧录已阻止：${gate.message}`);
+      toast(gate.message, 'err', 6000);
+      return;
+    }
     autoFlashArmed = false;
     log('info', '自动烧录开始');
     toast('自动烧录已开始', 'info', 2600);
@@ -2232,6 +2266,16 @@ export function createFlashView(root) {
         + (stillDfu ? '板子仍在 DFU，请松开 BOOT 后拔插 USB' : '请拔插一次 USB 后重试'));
     }
     adoptBootloaderLink(found.link, found.port);
+    // V2.0.1 身份门禁（验收 12）：cube 产线流程在写应用前同样要过身份关——
+    // 等识别出 boardId，未知/冲突/与工单不符即中止，不让问题板混进产线。
+    if (blIdentifyTask) await blIdentifyTask.catch(() => {});
+    else await identifyAdoptedLink(found.port);
+    const idGate = evaluateFlashGate({
+      stage: 'bootloader', expectedProfileId,
+      observed: { boardId: idState.info?.boardId },
+    });
+    if (!idGate.allow) throw new Error(idGate.message);
+    log('info', `身份门禁：${idGate.message}`);
     setStage('串口 · 擦除并写入 PX4 应用');
 
     // bootloader 的写指针初值是 fw_size，PROG_MULTI 之前必须先 CHIP_ERASE（否则一律回 INVALID），
@@ -2403,10 +2447,37 @@ export function createFlashView(root) {
       if (bootFile) {
         log('warn', '串口路径只写应用，忽略 bootloader 文件');
       }
+      // V2.0.1 身份门禁（验收 12）：先等识别出 boardId，再对照工单预期；
+      // 未知型号 / 冲突身份 / 工单不符，一律不进入烧录流程。
+      if (blIdentifyTask) await blIdentifyTask.catch(() => {});
+      const gate = evaluateFlashGate({
+        stage: 'bootloader', expectedProfileId,
+        observed: { boardId: idState.info?.boardId },
+      });
+      if (!gate.allow) {
+        log('err', `烧录已阻止：${gate.message}`);
+        toast(gate.message, 'err', 6000);
+        return;
+      }
+      log('info', `身份门禁：${gate.message}`);
     }
 
     if (ch === 'dfu' && dfuInfo && !dfuInfo.trusted) {
       log('warn', '厂商未知，按当前选择写入');
+    }
+
+    // V2.0.1 身份门禁（验收 12）：DFU 入口做芯片级校验——陌生枚举一律不进烧录；
+    // 型号识别在 bootloader 阶段由 boardId 完成，入口绝不因工单选择而"认定"型号。
+    if (ch === 'dfu') {
+      const gate = evaluateFlashGate({
+        stage: 'dfu-rom', expectedProfileId, observed: { vidPid: dfuInfo?.vidPid },
+      });
+      if (!gate.allow) {
+        log('err', `烧录已阻止：${gate.message}`);
+        toast(gate.message, 'err', 6000);
+        return;
+      }
+      log('info', `身份门禁（DFU 入口）：${gate.message}`);
     }
 
     let segs = [];

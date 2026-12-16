@@ -1,6 +1,6 @@
 {
   "name": "pixhawk-tester-js",
-  "version": "1.0.0-r14",
+  "version": "2.0.1",
   "description": "PIXhawk 6X 产线检测工具 - JavaScript/Electron 重写版（基础测试 + 高级动态测试 + 固件烧录）",
   "author": "PIXhawk Tester",
   "main": "main.js",
