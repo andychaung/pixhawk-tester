@@ -91,21 +91,38 @@ function judge(c1, c2) {
     .map(([p, d]) => `CAN${p}: ΔRX=${d.rx}, ΔTX=${d.tx}, ΔIO错误=${d.err}`).join('; ');
   const txPorts = Object.entries(perPort).filter(([, d]) => d.tx > 0).map(([p]) => p);
   const rxPorts = Object.entries(perPort).filter(([, d]) => d.rx > 0).map(([p]) => p);
+  // P0-06 修复（计划 7）：方向矩阵验证——每个端口都必须"有发送且收到对端帧"，
+  // 单发一收只是单向环通，绝不判"双向正常"。
+  const ports = Object.keys(perPort);
+  const allTx = ports.length > 0 && ports.every((p) => perPort[p].tx > 0);
+  const allRx = ports.length > 0 && ports.every((p) => perPort[p].rx > 0);
   return {
     perPort, valid, detail, totalRx, totalTx, totalErr, txPorts, rxPorts,
-    fullyOk: txPorts.length > 0 && rxPorts.length >= txPorts.length,
+    fullyOk: ports.length >= 2 && allTx && allRx,
   };
 }
 
 function verdict(v, note = '') {
   if (v.fullyOk) {
     const hint = v.totalErr > 0 ? `；存在错误计数 ${v.totalErr}（冗余发送相位重叠，不作判据）` : '';
-    return { name: CAN_RESULT_NAME, status: PASS, detail: `双向环回正常：${v.txPorts.length} 个发送口全部收到对端帧${hint} (${v.detail})${note}` };
+    return { name: CAN_RESULT_NAME, status: PASS,
+      detail: `双向环回正常：每个端口都有发送且收到对端帧（方向矩阵全覆盖）${hint} (${v.detail})${note}` };
   }
   if (v.totalRx > 0) {
-    const dead = v.txPorts.filter((p) => !v.rxPorts.includes(p)).map((p) => `CAN${p}`);
-    return { name: CAN_RESULT_NAME, status: FAIL, detail: `仅单向可达：${dead.join('、')} 未收到任何帧`
-      + `（该路收发器接收通路或另一路发送通路异常）(${v.detail})${note}` };
+    // P0-06：单向/部分方向环通必须判失败并给出方向矩阵，不得用单向回环判通过（计划 7）
+    const oneWay = v.txPorts.length === 1 && v.rxPorts.length === 1 && v.txPorts[0] !== v.rxPorts[0];
+    const parts = [];
+    if (oneWay) {
+      parts.push(`单向环通：CAN${v.txPorts[0]}→CAN${v.rxPorts[0]} 已通，反向 CAN${v.rxPorts[0]}→CAN${v.txPorts[0]} 未验证`);
+    } else {
+      const noTx = Object.entries(v.perPort).filter(([, d]) => d.tx === 0).map(([p]) => `CAN${p}`);
+      const noRx = v.txPorts.filter((p) => !v.rxPorts.includes(p)).map((p) => `CAN${p}`);
+      if (noTx.length) parts.push(`${noTx.join('、')} 无发送（该方向未验证）`);
+      if (noRx.length) parts.push(`${noRx.join('、')} 未收到帧（接收通路或对端发送通路异常）`);
+      if (!parts.length) parts.push('方向矩阵未全覆盖');
+    }
+    return { name: CAN_RESULT_NAME, status: FAIL,
+      detail: `仅部分方向可达：${parts.join('；')}——必须每个端口都"有发送且收到对端帧"才判通过 (${v.detail})${note}` };
   }
   if (v.totalTx > 0) {
     const noAck = (v.totalRx === 0 && v.totalErr >= 0.8 * v.totalTx) ? '；IO错误数≈发送帧数，总线上无节点应答（ACK 缺失）' : '';
@@ -114,6 +131,9 @@ function verdict(v, note = '') {
   }
   return { name: CAN_RESULT_NAME, status: FAIL, detail: `采样窗口内无收发活动（uavcan 未周期发布？）(${v.detail})${note}` };
 }
+
+// 单元测试出口：增量计算与方向裁决为纯函数（P0-06 回归用）
+export { judge as judgeCanDelta, verdict as verdictCan };
 
 export async function testCanLoopback(conn, state) {
   const name = CAN_RESULT_NAME;

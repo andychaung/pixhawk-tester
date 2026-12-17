@@ -6,13 +6,17 @@ import { buildPlan, defaultSelection, runSelected } from '../core/registry.js';
 import { detectFirmware, boardFromShell, FW } from '../core/fwdetect.js';
 import { detectTopology, defaultTopology, topologySummary } from '../core/topology.js';
 import { ensureApTelemetry, detectApTopology, apJudgeSummary, thresholdSummary, resolveThresholds, AP_JUDGE_VERSION } from '../core/ardupilot.js';
+import { aggregateOverall } from '../core/judgment-engine.js';
 import { restoreFirmwareDefaults, FactoryResetError } from '../core/factory-reset.js';
 import { matrixText } from '../core/instances.js';
 import { h, clear, statusText, fmtDuration, fmtStamp } from '../ui/dom.js';
 import { toast, confirmDialog, showModal } from '../ui/overlay.js';
+import { renderTestDetail } from './test-detail.js';
+import { createSession, endSession } from '../core/test-session.js';
+import { attemptsOf } from '../core/recheck-policy.js';
 
-const RULE_STAMP = 'R16-2026.11.21';
-const AP_RULE_STAMP = `${AP_JUDGE_VERSION}-2026.11.21`;
+export const RULE_STAMP = 'R16-2026.11.21';
+export const AP_RULE_STAMP = `${AP_JUDGE_VERSION}-2026.11.21`;
 
 /** 本轮用的是哪套判据：PX4 走 R16（NSH 通路），ArduPilot 走 R17（MAVLink 通路）。 */
 function isApFirmware() {
@@ -38,6 +42,7 @@ export function createBasicView(root) {
   const itemNodes = new Map();
   const groupNodes = new Map();
   let results = [];
+  let ranOnce = false;   // 是否跑过至少一轮（未执行项展示的前提）
   let running = false;
   let aborted = false;
   let currentId = null;
@@ -154,6 +159,7 @@ export function createBasicView(root) {
     warn: h('button', { class: 'filter-chip', text: '警告', onclick: () => setFilter('warn') }),
   };
   const resultCount = h('span', { class: 'muted', style: 'font-size:10.5px', text: '0 项' });
+  const invBanner = h('div', { class: 'inv-banner hidden' });   // 设备缺失提示（13.2-4）
   const tbody = h('tbody');
   const resultsCard = h('div', { class: 'card results-card' },
     h('div', { class: 'results-head' },
@@ -161,6 +167,7 @@ export function createBasicView(root) {
       resultCount,
       h('div', { class: 'spacer' }),
       filterChips.all, filterChips.fail, filterChips.warn),
+    invBanner,
     h('div', { class: 'table-wrap' },
       h('table', { class: 'results' },
         h('thead', {}, h('tr', {},
@@ -250,17 +257,18 @@ export function createBasicView(root) {
       if (t) await t.waitFor((x) => !!x.sys, 2500);
       topo = detectApTopology(t);
     } else {
-      topo = await detectTopology(ctx.conn, ctx.state, { firmwareType: fw.type });
-    }
-    ctx.state.topology = topo;
-    if (fw.board) ctx.state.board = fw.board;
-    if (fw.type === FW.PX4) {
-      if (!fw.board) {
-        // 板型名（px4_fmu-v6x 之类）只在 NSH `ver all` 里：心跳判出 PX4 时没顺带取
+      if (fw.type === FW.PX4 && !fw.board) {
+        // 板型名（px4_fmu-v6x 之类）只在 NSH `ver all` 里：心跳判出 PX4 时没顺带取。
+        // 必须在拓扑探测前拿到——Profile 按板型解析，晚拿会漏挂 Profile（计划 4.3）。
         const shell = await ctx.conn.sendNshCommand('ver all', { timeout: 4.0, maxRetries: 0 }).catch(() => '');
         const b = boardFromShell(shell);
         if (b) { fw.board = b; fw.evidence.push(`板型标识：${b}`); }
       }
+      topo = await detectTopology(ctx.conn, ctx.state, { firmwareType: fw.type, boardModel: fw.board || '' });
+    }
+    ctx.state.topology = topo;
+    if (fw.board) ctx.state.board = fw.board;
+    if (fw.type === FW.PX4) {
       const hw = await ctx.conn.getHwVersion().catch(() => null);
       if (hw) ctx.state.hwVersion = hw;
     }
@@ -334,11 +342,12 @@ export function createBasicView(root) {
       overall.textContent = 'READY';
       return;
     }
-    const failed = results.filter((r) => r.status === 'FAIL').length;
-    const warned = results.filter((r) => r.status === 'WARN').length;
-    const skipped = results.filter((r) => r.status === 'SKIP').length;
-    if (failed) { overall.className = 'overall fail'; overall.textContent = 'FAIL'; }
-    else if (warned || skipped) { overall.className = 'overall warn'; overall.textContent = 'WARN'; }
+    // 统一聚合（计划 6.3）：FAIL 优先；ERROR/必需 SKIP/必需未执行 → INCOMPLETE
+    // （不得映射 PASS）；WARN 保留不升级；可选 SKIP 不阻断通过但如实展示。
+    const agg = aggregateOverall(results, { planItems: plan?.items || [] });
+    if (agg.overall === 'FAIL') { overall.className = 'overall fail'; overall.textContent = 'FAIL'; }
+    else if (agg.overall === 'INCOMPLETE') { overall.className = 'overall warn'; overall.textContent = 'INCOMPLETE'; }
+    else if (agg.overall === 'WARN') { overall.className = 'overall warn'; overall.textContent = 'WARN'; }
     else { overall.className = 'overall pass'; overall.textContent = 'PASS'; }
   }
 
@@ -351,6 +360,13 @@ export function createBasicView(root) {
     resultCount.textContent = `${results.length} 项`;
   }
 
+  /** 名称单元格：必需/可选视觉区分（13.2-3）——可选项带「可选」标，未执行必需项带「必需」标。 */
+  function nameCell(text, tag, tagClass = 'opt-tag') {
+    const td = h('td', { class: 'c-name', title: text }, h('span', { text }));
+    if (tag) td.append(h('span', { class: tagClass, text: tag }));
+    return td;
+  }
+
   function rowFor(result) {
     const tr = h('tr', { dataset: { id: result.id } });
     tr.classList.add(`row-${String(result.status).toLowerCase()}`);
@@ -358,7 +374,7 @@ export function createBasicView(root) {
     tr.append(
       h('td', { class: 'c-status' }, h('span', { class: `status-pill ${String(result.status).toLowerCase()}`, text: statusText(result.status) })),
       h('td', { class: 'c-group', text: result.groupLabel || '' }),
-      h('td', { class: 'c-name', title: resultTitle(result), text: resultTitle(result) }),
+      nameCell(resultTitle(result), result.required === false ? '可选' : null),
       h('td', { class: 'c-time', text: result.duration !== undefined ? fmtDuration(result.duration) : '—' }),
       h('td', { class: 'c-detail', title: result.detail || '', text: result.detail || '' }),
     );
@@ -373,19 +389,56 @@ export function createBasicView(root) {
   function renderResults() {
     clear(tbody);
     let list = results;
-    if (filter === 'fail') list = results.filter((r) => r.status === 'FAIL');
+    if (filter === 'fail') list = results.filter((r) => r.status === 'FAIL' || r.status === 'ERROR');
     else if (filter === 'warn') list = results.filter((r) => r.status === 'WARN');
-    if (!list.length) {
+    // 不把未执行项目隐藏起来（13.2-5）：跑过一轮后，计划里没有结果的项一律列出
+    const unrun = ranOnce ? (plan?.items || []).filter((it) => !results.some((r) => r.id === it.id)) : [];
+    if (!list.length && !(filter === 'all' && unrun.length)) {
       tbody.append(h('tr', {}, h('td', { colspan: 5, class: 'empty-row' },
         results.length ? '当前筛选下没有项目' : '尚未运行测试 — 勾选项目后点击「运行选中」')));
     } else {
       for (const r of list) tbody.append(rowFor(r));
+      if (filter === 'all') for (const it of unrun) tbody.append(unrunRow(it));
     }
+    updateInventoryBanner();
+    resultCount.textContent = results.length
+      ? `${results.length} 项${unrun.length ? `，未执行 ${unrun.length}` : ''}`
+      : '0 项';
     updateStats();
     updateOverall();
     updateProblemBadge();
     if (activeDetail === 'problem') renderProblem();
     if (activeDetail === 'item') renderSelectedDetail();
+  }
+
+  /** 设备缺失提示（13.2-4）：显示缺失设备名称与预期位置，来自 Profile 预期清单。 */
+  function updateInventoryBanner() {
+    const miss = ctx.state?.inventoryDiff?.missing || [];
+    if (miss.length) {
+      invBanner.classList.remove('hidden');
+      invBanner.textContent = `预期设备缺失 ${miss.length}：`
+        + `${miss.map((m) => `${m.type}#${m.instance + 1}`).join('、')}`
+        + ' —— 来自硬件 Profile 预期清单（如实展示，不隐藏）';
+    } else {
+      invBanner.classList.add('hidden');
+      invBanner.textContent = '';
+    }
+  }
+
+  /** 未执行项行：与 SKIP（检测不适用）明确区分——未执行是"没测"，不是"测不了"。 */
+  function unrunRow(item) {
+    const tr = h('tr', { dataset: { id: item.id }, class: 'row-unrun' });
+    tr.append(
+      h('td', { class: 'c-status' }, h('span', { class: 'status-pill unrun', text: '未执行' })),
+      h('td', { class: 'c-group', text: item.groupLabel || '' }),
+      nameCell(item.label, item.required ? '必需' : '可选', item.required ? 'req-tag' : 'opt-tag'),
+      h('td', { class: 'c-time', text: '—' }),
+      h('td', { class: 'c-detail', text: item.required === false
+        ? '本轮未勾选（可选项——如实展示，不阻断通过）'
+        : '本轮未执行（未勾选或已停止）——必需项未执行时总体判 INCOMPLETE，不得宣称全部通过' }),
+    );
+    tr.addEventListener('click', () => { selectedResultId = item.id; setDetailTab('item'); renderResults(); });
+    return tr;
   }
 
   function updateProblemBadge() {
@@ -422,16 +475,48 @@ export function createBasicView(root) {
   }
 
   function renderSelectedDetail() {
-    clear(detailBody);
     const r = results.find((x) => x.id === selectedResultId);
     if (!r) {
-      detailBody.append(h('div', { class: 'empty-note', text: '在结果表中点击一行查看完整信息。' }));
+      const it = plan?.items?.find((x) => x.id === selectedResultId);
+      renderTestDetail(detailBody, null, {
+        unexecutedNote: it
+          ? `未执行：${it.label}（${it.required === false ? '可选' : '必需'}）\n`
+            + '本轮未产生结果——不隐藏未执行项；必需项未执行时总体判 INCOMPLETE。'
+          : null,
+      });
       return;
     }
-    detailBody.append(h('div', { class: 'hint-line', style: 'margin-bottom:8px' },
-      `测试项目：${resultTitle(r)}\n状态：${statusText(r.status)}    分组：${r.groupLabel || ''}`
-      + `    耗时：${r.duration !== undefined ? fmtDuration(r.duration) : '—'}`));
-    detailBody.append(h('pre', { text: r.detail || '（无详细信息）' }));
+    // 单项详情走统一组件（13.3/13.6-2）：阈值、实测统计、数据质量、复测记录、复测入口
+    const attempts = ctx.state.resultHistory ? attemptsOf(ctx.state.resultHistory, r.id) : [];
+    renderTestDetail(detailBody, r, { attempts, onRecheck: recheckOne });
+  }
+
+  /** 单项复测（13.3）：只重跑本项；初次结果与他人证据保留在复测历史中（不覆盖）。 */
+  async function recheckOne(id) {
+    if (running) { toast('测试进行中，完成后可复测', 'warn'); return; }
+    if (!ctx.connected) { toast('请先连接飞控', 'warn'); return; }
+    if (!planReady) { toast('请先运行一轮以识别硬件', 'warn'); return; }
+    ctx.log('info', `单项复测：${id}（初次结果保留，不覆盖）`);
+    try {
+      await runSelected(ctx.conn, ctx.state, [id], {
+        plan,
+        onStart(item) { markItem(item.id, 'RUNNING'); ctx.status(`复测：${item.label}`, 'busy'); },
+        onResult(nr) {
+          const i = results.findIndex((x) => x.id === id);
+          if (i >= 0) results[i] = nr; else results.push(nr);
+          markItem(nr.id, nr.status);
+          ctx.log(nr.status === 'PASS' ? 'info' : (nr.status === 'FAIL' || nr.status === 'ERROR') ? 'err' : 'warn',
+            `复测 ${resultTitle(nr)}：${nr.status} — ${nr.detail}`);
+          renderResults();
+        },
+        onLog(level, message) { ctx.log(level, message); },
+        isAborted() { return aborted || !ctx.connected; },
+      });
+      ctx.status('复测完成', 'ok');
+    } catch (err) {
+      ctx.log('err', `复测异常：${err?.message || err}`);
+      toast(`复测异常：${err?.message || err}`, 'err');
+    }
   }
 
   function renderLog() {
@@ -740,8 +825,12 @@ export function createBasicView(root) {
     // 速率下限在 sensors.js 里按 IMU_GYRO_RATEMAX 的实测值折算（见 rateMinFor）。
 
     results = [];
+    ranOnce = true;
     selectedResultId = null;
     aborted = false;
+    // 检测会话（报告追溯，计划 12.2）：开跑建档，结束收口
+    ctx.state.reportSession = createSession({ port: ctx.portLabel, baud: ctx.baud });
+    ctx.state.lastPlan = plan;
     setRunningUI(true);
     setFilter('all');
     renderResults();
@@ -767,7 +856,7 @@ export function createBasicView(root) {
           markItem(result.id, result.status);
           progressBar.style.width = `${Math.round((done / ids.length) * 100)}%`;
           progressText.textContent = `${done} / ${ids.length}`;
-          ctx.log(result.status === 'PASS' ? 'info' : result.status === 'FAIL' ? 'err' : 'warn',
+          ctx.log(result.status === 'PASS' ? 'info' : (result.status === 'FAIL' || result.status === 'ERROR') ? 'err' : 'warn',
             `${result.groupLabel} / ${resultTitle(result)}：${result.status} — ${result.detail}`);
           renderResults();
         },
@@ -783,6 +872,7 @@ export function createBasicView(root) {
       toast(`测试执行异常：${err?.message || err}`, 'err', 5200);
     } finally {
       currentId = null;
+      endSession(ctx.state.reportSession);
       setRunningUI(false);
       progressBar.style.width = `${Math.round((done / Math.max(ids.length, 1)) * 100)}%`;
       progressText.textContent = `${done} / ${ids.length}`;

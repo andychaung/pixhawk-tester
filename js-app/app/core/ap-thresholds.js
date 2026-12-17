@@ -237,4 +237,124 @@ export function thresholdSummary(th = resolveThresholds()) {
     .join('；');
 }
 
+// ---------------------------------------------------------------------------
+// 计划 6.4：统一阈值结构（metric/unit/warning/failure/sampleRequirements/
+// conditions/source/validationStatus/profileVersion），与报告和检测矩阵共用。
+// ---------------------------------------------------------------------------
+
+/** 成对阈值：可疑线 → warning，判坏线 → failure。 */
+export const THRESHOLD_PAIRS = Object.freeze({
+  gyroBias: ['gyroBiasSuspect', 'gyroBiasFail'],
+  gyroNoise: ['gyroNoiseSuspect', 'gyroNoiseFail'],
+  accel: ['accelSuspectTol', 'accelFailTol'],
+  accelNoise: ['accelNoiseSuspect', 'accelNoiseFail'],
+  magNoise: ['magNoiseSuspect', 'magNoiseFail'],
+  baroNoise: ['baroNoiseSuspect', 'baroNoiseFail'],
+});
+
+/** 低于阈值才算越界的方向键（其余默认高于阈值越界）。 */
+const LOWER_BOUND_KEYS = new Set([
+  'magMin', 'magCollapseMin', 'baroMin', 'tempMin', 'cellMin', 'packMin',
+  'gpsMinSats', 'imuRateMin', 'imuRateRatio',
+]);
+
+/** 前置条件类（静止门）：不作为数值判线参与 PASS/FAIL。 */
+const CONDITION_KEYS = new Set(['stillGyroMean', 'stillGyroStd', 'stillAccelNormTol', 'stillAccelStd']);
+
+/** 明示"只提示复测/不判器件"的单线键 → warning 角色；其余单线键默认 failure 角色。 */
+const WARNING_ONLY_KEYS = new Set(['magMin', 'magMax', 'gpsMinSats', 'imuRateMin', 'imuRateRatio', 'battCrossTol']);
+
+function lineOf(key, th) {
+  const t = th[key];
+  if (!t) return null;
+  return {
+    key,
+    operator: LOWER_BOUND_KEYS.has(key) ? '<' : '>',
+    value: t.value,
+    unit: t.unit,
+    basis: t.basis,
+    source: t.source,
+  };
+}
+
+/**
+ * 取统一阈值结构（计划 6.4）。
+ * @param {string} key 阈值键（如 gyroBiasSuspect）或成对指标名（如 gyroBias）
+ * @param {object} [baseline] 良品基线（resolveThresholds 只收紧规则照常生效）
+ * @returns {object|null}
+ */
+export function thresholdSpec(key, baseline = AP_BASELINE) {
+  const th = resolveThresholds(baseline);
+  const pair = THRESHOLD_PAIRS[key];
+  if (pair) {
+    const warning = lineOf(pair[0], th);
+    const failure = lineOf(pair[1], th);
+    if (!warning && !failure) return null;
+    return {
+      metric: key,
+      unit: failure?.unit ?? warning?.unit ?? '',
+      warning,
+      failure,
+      sampleRequirements: null,   // 当前平台未统一声明；由调用方检测项按场景补充
+      conditions: null,
+      source: [warning?.source, failure?.source].filter(Boolean).join('；'),
+      validationStatus: 'UNVERIFIED',
+      profileVersion: AP_JUDGE_VERSION,
+    };
+  }
+  const single = th[key];
+  if (!single) return null;
+  const isCondition = CONDITION_KEYS.has(key);
+  const line = lineOf(key, th);
+  // 角色：静止门 → conditions；"可疑/Suspect"线或明示只提示复测 → warning；其余（含判坏/Fail 线）→ failure
+  const role = isCondition
+    ? null
+    : (WARNING_ONLY_KEYS.has(key) || key.includes('Suspect') ? 'warning' : 'failure');
+  return {
+    metric: key,
+    unit: single.unit,
+    warning: role === 'warning' ? line : null,
+    failure: role === 'failure' ? line : null,
+    sampleRequirements: null,
+    conditions: isCondition ? [line] : null,
+    source: single.source,
+    validationStatus: 'UNVERIFIED',
+    profileVersion: AP_JUDGE_VERSION,
+  };
+}
+
+/**
+ * 按统一阈值结构求值（计划 6.4）。
+ * @returns {{status:'PASS'|'WARN'|'FAIL'|'UNKNOWN', line:object|null, detail:string}}
+ *   UNKNOWN = 无有效数值或该键是前置条件——不得当作 PASS。
+ */
+export function evalThreshold(spec, value) {
+  if (!spec) return { status: 'UNKNOWN', line: null, detail: '阈值不存在（不裁决）' };
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) {
+    return { status: 'UNKNOWN', line: null, detail: `${spec.metric} 无有效数值（${String(value)}），不得判 PASS` };
+  }
+  const hit = (ln) => ln && (ln.operator === '<' ? num < ln.value : num > ln.value);
+  if (hit(spec.failure)) {
+    return {
+      status: 'FAIL',
+      line: spec.failure,
+      detail: `${spec.metric}=${num}${spec.unit ? ` ${spec.unit}` : ''} 越过判坏线 ${spec.failure.operator}${spec.failure.value}`
+        + `——${spec.failure.source}`,
+    };
+  }
+  if (hit(spec.warning)) {
+    return {
+      status: 'WARN',
+      line: spec.warning,
+      detail: `${spec.metric}=${num}${spec.unit ? ` ${spec.unit}` : ''} 越过可疑线 ${spec.warning.operator}${spec.warning.value}`
+        + `——${spec.warning.source}`,
+    };
+  }
+  if (!spec.failure && !spec.warning) {
+    return { status: 'UNKNOWN', line: null, detail: `${spec.metric} 是前置条件而非数值判线（不按数值裁决）` };
+  }
+  return { status: 'PASS', line: null, detail: `${spec.metric}=${num} 在判线内` };
+}
+
 export { AP_BASELINE, baselineAvailable, baselineSummary };

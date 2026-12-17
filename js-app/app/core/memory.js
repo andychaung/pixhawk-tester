@@ -88,7 +88,7 @@ export async function testFramRead(conn) {
       + '无 FRAM 读通路可测（参数区可读性项另行判定）' };
   }
   const out = probe.output;
-  if (!out || !out.trim()) return { name, status: FAIL, detail: 'mtd readtest 无输出（链路或 shell 异常）' };
+  if (!out || !out.trim()) return { name, status: SKIP, detail: 'mtd readtest 无输出（链路或 shell 异常）——无法判定，待复测（不判硬件故障）' };
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
   const fail = commonFail(low, 0);
@@ -114,7 +114,7 @@ async function mtdReadtest(conn, instance, name) {
       + '无可测项（不是器件故障）' };
   }
   const out = probe.output;
-  if (!out) return { name, status: FAIL, detail: 'mtd readtest 无输出' };
+  if (!out) return { name, status: SKIP, detail: 'mtd readtest 无输出（链路或 shell 异常）——无法判定，待复测（不判硬件故障）' };
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
   const fail = commonFail(low, instance);
@@ -190,7 +190,7 @@ export async function testParamStoreReadable(conn, state) {
       + '无可测的参数区（不是器件故障）' };
   }
   const t = await bsondumpTrace(conn, PARAM_FILE);
-  if (t.noOutput) return { name, status: FAIL, detail: 'bsondump 无输出（链路或 shell 异常）' };
+  if (t.noOutput) return { name, status: SKIP, detail: 'bsondump 无输出（链路或 shell 异常）——无法判定参数包，待复测（不判硬件故障）' };
   if (!t.available) return { name, status: WARN, detail: '本固件没有 bsondump 命令，参数包可读性无法判定' };
   if (!t.opened) {
     return { name, status: FAIL, detail: `${PARAM_FILE} 打不开（FRAM 未被固件挂载：器件未焊/供电异常/`

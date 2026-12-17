@@ -7,6 +7,7 @@ import { pickerDialog, confirmDialog, toast, showModal } from './ui/overlay.js';
 import { createBasicView } from './views/basic.js';
 import { createAdvancedView } from './views/advanced.js';
 import { createFlashView } from './views/flash.js';
+import { createReportView } from './views/report.js';
 
 const navTabs = document.getElementById('navTabs');
 const themeToggle = document.getElementById('themeToggle');
@@ -26,6 +27,7 @@ let appInfo = null;
 function mountViews() {
   views.basic = createBasicView(document.getElementById('view-basic'));
   views.advanced = createAdvancedView(document.getElementById('view-advanced'));
+  views.report = createReportView(document.getElementById('view-report'));
   views.flash = createFlashView(document.getElementById('view-flash'));
 }
 

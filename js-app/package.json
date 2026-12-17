@@ -9,7 +9,12 @@
     "start": "electron .",
     "dev": "electron . --dev",
     "build": "node build.js",
-    "dist": "electron-builder --win nsis --x64"
+    "dist": "electron-builder --win nsis --x64",
+    "test": "node tools/run-tests.mjs",
+    "test:unit": "node tools/run-tests.mjs --group unit",
+    "test:integration": "node tools/run-tests.mjs --group integration",
+    "test:regression": "node tools/run-tests.mjs --group regression",
+    "test:hardware": "node tools/run-tests.mjs --group hardware"
   },
   "devDependencies": {
     "electron": "45.2.3",

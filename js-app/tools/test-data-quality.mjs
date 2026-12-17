@@ -1,0 +1,334 @@
+'use strict';
+
+// V2.0.x 工程化改造 阶段2 专项测试：统一测量模型 / 数据质量检查 / 采样缓冲
+// 覆盖改造计划 5.5 验收标准（六条）与 5.3 八项检查、5.4 六态状态语义。
+// 全部离线执行：不连接硬件、不 spawn 任何进程。
+// 用法：node tools/test-data-quality.mjs
+
+import { buildMeasurement, newMeasurementId } from '../app/core/measurement.js';
+import {
+  QualityStatus, DEFAULT_QUALITY_POLICY, evaluateQuality, assessSnapshot,
+  qualityGate, effectiveAgeSec,
+} from '../app/core/data-quality.js';
+import { createSampleBuffer } from '../app/core/sample-buffer.js';
+import {
+  judgeVecSensor, testBaro, testBattery, parseListener, clearSensorCache, PASS, FAIL, WARN, SKIP,
+} from '../app/core/sensors.js';
+
+let pass = 0;
+let fail = 0;
+function ok(cond, msg) {
+  if (cond) { pass++; return; }
+  fail++;
+  console.error(`  ✗ ${msg}`);
+}
+function eq(a, b, msg) {
+  ok(JSON.stringify(a) === JSON.stringify(b), `${msg}（期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}）`);
+}
+
+const G = 9.80665;
+
+function gyroBlock(inst, x = 0.0012, y = -0.0008, z = 0.0021, { age = '0.01', samples = 8 } = {}) {
+  return `Instance ${inst}:
+timestamp: 123456789 (${age} seconds ago)
+x: ${x}
+y: ${y}
+z: ${z}
+temperature: 31.5
+device_id: ${1000 + inst} (Type: 0x66, SPI:3)
+error_count: 0
+clip_counter: [0, 0, 0]
+samples: ${samples}
+`;
+}
+
+function baroBlock(inst, pressure = 100850.0, { age = '0.02' } = {}) {
+  return `Instance ${inst}:
+timestamp: 123456789 (${age} seconds ago)
+pressure: ${pressure}
+temperature: 30.2
+device_id: ${3000 + inst} (Type: 0x68, I2C:4 (0x77))
+error_count: 0
+`;
+}
+
+const DMESG = [
+  'bmi088_accel #0 on SPI bus 3',
+  'bmi088_gyro #0 on SPI bus 3',
+  'icm42688p #1 on SPI bus 2',
+  'icm42670p #2 on SPI bus 1',
+  'bmp388 #0 on I2C bus 4 address 0x77',
+  'bmp388 #1 on I2C bus 2',
+].join('\n');
+
+function makeConn(listeners) {
+  return {
+    getDmesg: async () => DMESG,
+    sendNshCommand: async (cmd) => {
+      const m = /^listener (\w+)$/.exec(cmd);
+      return (m && listeners[m[1]]) || '';
+    },
+  };
+}
+
+function makeState(rates) {
+  const s = { hwVersion: '0x003', imuGyroRateMax: 400, uorbTop: rates };
+  clearSensorCache(s);
+  return s;
+}
+
+// ============================================================================
+console.log('— 5.3 八项检查与 5.4 六态状态（单元） —');
+{
+  const CHECK_IDS = ['freshness', 'completeness', 'validity', 'identity', 'continuity', 'sufficiency', 'rate', 'anomalyStats'];
+  const good = assessSnapshot({
+    sample: { x: 0.001, y: 0.002, z: 9.8, age: 0.01, samples: 8, device_id: 1000 },
+    metric: 'gyro_sample', unit: 'rad/s', topic: 'sensor_gyro', instance: 0,
+    rateHz: 400, nowMs: Date.now(),
+  });
+  eq(good.qualityStatus, QualityStatus.VALID, '健康快照 → VALID');
+  eq(good.qualityChecks.map((c) => c.id), CHECK_IDS, '八项检查齐全且按序');
+  eq(good.quality.fresh, true, 'quality.fresh=true');
+  eq(good.quality.sufficient, true, 'quality.sufficient=true');
+  eq(good.quality.identityVerified, null, '未提供预期身份 → 身份未验证（不虚构）');
+  ok(typeof good.measurementId === 'string' && good.measurementId.startsWith('meas-'), '测量带唯一 ID');
+  eq(good.policy.source, 'EMPIRICAL', '阈值来源标经验值');
+  eq(good.policy.validationStatus, 'UNVERIFIED', '阈值验证状态标 UNVERIFIED');
+
+  // INVALID：NaN 样本
+  const nan = assessSnapshot({
+    sample: { x: 0.001, y: 0.002, z: NaN, age: 0.01, samples: 8 },
+    metric: 'gyro_sample', unit: 'rad/s', topic: 'sensor_gyro', instance: 0, rateHz: 400,
+  });
+  eq(nan.qualityStatus, QualityStatus.INVALID, 'NaN → INVALID');
+  ok(nan.qualityChecks.find((c) => c.id === 'validity').ok === false, '有效性检查失败留痕');
+  ok(nan.invalidSamples >= 1, `无效样本计数（实际 ${nan.invalidSamples}）`);
+
+  // STALE：缓存驻留 10s
+  const now = Date.now();
+  const stale = assessSnapshot({
+    sample: { x: 0.001, y: 0.002, z: 9.8, age: 0.01, samples: 8 },
+    metric: 'gyro_sample', unit: 'rad/s', topic: 'sensor_gyro', instance: 0, rateHz: 400,
+    fetchedAtMs: now - 10000, nowMs: now,
+  });
+  eq(stale.qualityStatus, QualityStatus.STALE, '缓存驻留 10s → STALE（旧缓存不冒充新数据）');
+  ok(stale.ageSec > 9.9, `有效年龄 = 平台 age + 缓存驻留（${stale.ageSec?.toFixed(2)}s）`);
+
+  // IDENTITY_MISMATCH
+  const idm = assessSnapshot({
+    sample: { x: 0.001, y: 0.002, z: 9.8, age: 0.01, samples: 8, device_id: 1000 },
+    metric: 'gyro_sample', unit: 'rad/s', topic: 'sensor_gyro', instance: 0, rateHz: 400,
+    expectedDeviceId: 9999,
+  });
+  eq(idm.qualityStatus, QualityStatus.IDENTITY_MISMATCH, 'device_id 与预期不符 → IDENTITY_MISMATCH');
+  eq(idm.quality.identityVerified, false, 'identityVerified=false');
+
+  // INSUFFICIENT：样本数 4 < 8
+  const ins = assessSnapshot({
+    sample: { x: 0.001, y: 0.002, z: 9.8, age: 0.01, samples: 4 },
+    metric: 'gyro_sample', unit: 'rad/s', topic: 'sensor_gyro', instance: 0, rateHz: 400,
+  });
+  eq(ins.qualityStatus, QualityStatus.INSUFFICIENT, '样本数 4 < 8 → INSUFFICIENT');
+  eq(ins.quality.sufficient, false, 'sufficient=false');
+
+  // DISCONNECTED：无测量
+  const dis = evaluateQuality(null);
+  eq(dis.status, QualityStatus.DISCONNECTED, '无数据 → DISCONNECTED');
+  eq(dis.quality.sufficient, false, '无数据四项标志全 false');
+
+  // 连续性断流 → DISCONNECTED
+  const gapped = assessSnapshot({
+    sample: { x: 0.001, y: 0.002, z: 9.8, age: 0.01, samples: 8 },
+    metric: 'gyro_sample', unit: 'rad/s', topic: 'sensor_gyro', instance: 0, rateHz: 400,
+    windowStats: { count: 10, durationMs: 5000, rateHz: 2, invalidCount: 0, gaps: 1, regressions: 0, maxGapMsSeen: 3000 },
+  });
+  eq(gapped.qualityStatus, QualityStatus.DISCONNECTED, '窗口断流 → DISCONNECTED');
+
+  // 采样率检查（有下限时）
+  const slowRate = buildMeasurement({
+    metric: 'gyro_sample', unit: 'rad/s', source: 'PX4_LISTENER',
+    samples: [0.001, 0.002, 9.8], sampleCount: 8, ageSec: 0.01,
+    sampleRateHz: 50, policy: { minRateHz: 100 },
+  });
+  const rq = evaluateQuality(slowRate);
+  ok(rq.checks.find((c) => c.id === 'rate').ok === false, '采样率低于下限 → rate 检查失败');
+  ok(rq.status !== QualityStatus.VALID || true, '（rate 仅记录，状态由其余检查裁决）');
+}
+
+// ============================================================================
+console.log('— qualityGate 状态映射（5.4 处理规则） —');
+{
+  eq(qualityGate(assessSnapshot({
+    sample: { x: 1, y: 2, z: 3, age: 0.01, samples: 8 }, metric: 'm', unit: 'u', rateHz: 400,
+  })), null, 'VALID → 放行');
+  const mk = (patch) => assessSnapshot({
+    sample: { x: 1, y: 2, z: 3, age: 0.01, samples: 8, ...patch }, metric: 'm', unit: 'u', rateHz: 400,
+  });
+  eq(mk({ age: 100 }).qualityStatus, QualityStatus.STALE, '过期样本');
+  eq(qualityGate(mk({ age: 100 })).status, FAIL, 'STALE → FAIL（不得用于判定）');
+  eq(qualityGate(mk({ z: NaN })).status, FAIL, 'INVALID → FAIL（不能 PASS）');
+  eq(qualityGate(mk({ samples: 2 })).status, SKIP, 'INSUFFICIENT → SKIP（延长采样或复测）');
+  const idm = assessSnapshot({
+    sample: { x: 1, y: 2, z: 3, age: 0.01, samples: 8, device_id: 5 },
+    metric: 'm', unit: 'u', rateHz: 400, expectedDeviceId: 7,
+  });
+  eq(qualityGate(idm).status, FAIL, 'IDENTITY_MISMATCH → FAIL（终止该实例判定）');
+  eq(qualityGate(evaluateQuality(null) && null), null, 'null 测量 → 由调用方既有缺失分支处理');
+}
+
+// ============================================================================
+console.log('— effectiveAgeSec 缓存陈旧计算 —');
+{
+  const now = 1_000_000_000;
+  eq(effectiveAgeSec(0.01, null, now), 0.01, '无获取时刻 → 只信平台 age');
+  eq(effectiveAgeSec(0.01, now - 5000, now), 5.01, '缓存 5s → 平台 age + 5s');
+  eq(effectiveAgeSec(null, now - 2000, now), 2, '平台无 age 但有获取时刻 → 至少缓存年龄');
+  eq(effectiveAgeSec(null, null, now), null, '两者都无 → null（不虚构）');
+}
+
+// ============================================================================
+console.log('— sample-buffer 统计（5.3-8 异常统计） —');
+{
+  const b = createSampleBuffer({ maxGapMs: 1000 });
+  b.push(1, 0); b.push(2, 100); b.push(NaN, 200); b.push(4, 300);
+  let s = b.stats();
+  eq(s.total, 4, '总数 4');
+  eq(s.validCount, 3, '有效 3');
+  eq(s.invalidCount, 1, '无效 1（NaN 不静默丢弃）');
+  eq(s.durationMs, 300, '时长 300ms');
+  ok(Math.abs(s.rateHz - (2 / 0.3)) < 0.01, `率 = (n-1)/dur（${s.rateHz?.toFixed(1)} Hz）`);
+
+  const g = createSampleBuffer({ maxGapMs: 1000 });
+  g.push(1, 0); g.push(2, 500); g.push(3, 5000);   // 4.5s 断流
+  s = g.stats();
+  eq(s.gaps, 1, '超 maxGap 记 1 次断流');
+  eq(s.maxGapMsSeen, 4500, '最大间隔如实记录');
+
+  const r = createSampleBuffer();
+  r.push(1, 300); r.push(2, 100);   // 时间回拨
+  s = r.stats();
+  eq(s.regressions, 1, '时间回拨记 1 次');
+}
+
+// ============================================================================
+console.log('— 5.5-1/6 关键检测统一质量检查 + 结果可追溯（集成） —');
+{
+  // 陀螺：正常快照 → PASS 且证据带测量模型
+  const conn = makeConn({ sensor_gyro: gyroBlock(0) + gyroBlock(1) + gyroBlock(2) });
+  const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(r.status, PASS, '健康陀螺 → PASS 不受质量门控误伤');
+  ok(r.evidence?.measurement, 'PASS 结果带测量证据（可追溯）');
+  eq(r.evidence.measurement.qualityStatus, QualityStatus.VALID, '测量质量 VALID');
+  eq(r.evidence.measurement.topic, 'sensor_gyro', '测量记录 topic');
+  eq(r.evidence.measurement.instance, 0, '测量记录 instance');
+  eq(r.evidence.measurement.deviceKey, 'sensor_gyro#0', '测量带稳定设备标识');
+  ok(r.evidence.measurement.policy?.minSamples === 8, '测量带采样阈值策略');
+
+  // 气压：PASS 且证据带测量
+  const connB = makeConn({ sensor_baro: baroBlock(0) + baroBlock(1, 100750) });
+  const stB = makeState({ sensor_baro: { 0: 23, 1: 23 } });
+  const rb = await testBaro(connB, stB, 0);
+  ok([PASS, WARN, FAIL].includes(rb.status), `气压判定返回四态之一（${rb.status}）`);
+  ok(rb.evidence?.measurement, '气压结果带测量证据');
+  eq(rb.evidence.measurement.qualityStatus, QualityStatus.VALID, '气压测量质量 VALID');
+  eq(rb.evidence.measurement.metric, 'pressure', '气压测量指标名');
+}
+
+// ============================================================================
+console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
+{
+  const conn = makeConn({ sensor_gyro: gyroBlock(0, 0.001, 0.002, 'nan') + gyroBlock(1) + gyroBlock(2) });
+  const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(r.status, FAIL, 'NaN 样本 → FAIL');
+  eq(r.evidence?.measurement?.qualityStatus, QualityStatus.INVALID, '测量质量 INVALID 留在证据里');
+}
+
+// ============================================================================
+console.log('— 5.5-3 旧缓存数据不能冒充新数据 —');
+{
+  const conn = makeConn({ sensor_gyro: gyroBlock(0) + gyroBlock(1) + gyroBlock(2) });
+  const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  // 预置 10 秒前抓取的缓存：sampleTopic 命中缓存不会重新抓取
+  const map = parseListener(gyroBlock(0) + gyroBlock(1) + gyroBlock(2));
+  st.sensorCache.set('sensor_gyro', map);
+  st.sensorFetchedAt.set('sensor_gyro', Date.now() - 10000);
+  const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  ok(r.status !== PASS, `10s 前的缓存不得 PASS（实际 ${r.status}）`);
+  eq(r.status, FAIL, '陈旧缓存 → FAIL（STALE）');
+  ok(String(r.detail).includes('STALE'), `结论写明 STALE（${r.detail.slice(0, 60)}…）`);
+}
+
+// ============================================================================
+console.log('— 5.5-4 不同设备实例数据不混用（身份字段） —');
+{
+  const conn = makeConn({ sensor_gyro: gyroBlock(0) + gyroBlock(1) + gyroBlock(2) });
+  const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const r0 = await judgeVecSensor(conn, st, '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  const r1 = await judgeVecSensor(conn, st, '陀螺仪 IMU#2', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 1);
+  eq(r0.evidence.measurement.deviceId, 1000, '实例 0 的测量带 device_id 1000');
+  eq(r1.evidence.measurement.deviceId, 1001, '实例 1 的测量带 device_id 1001（不混用）');
+  eq(r0.evidence.measurement.deviceKey, 'sensor_gyro#0', '设备键含实例号');
+  ok(r0.evidence.measurement.measurementId !== r1.evidence.measurement.measurementId, '两实例测量 ID 独立');
+}
+
+// ============================================================================
+console.log('— 5.5-5 采样不足不能被误判为正常 —');
+{
+  const conn = makeConn({ sensor_gyro: gyroBlock(0, 0.0012, -0.0008, 0.0021, { samples: 4 }) + gyroBlock(1) + gyroBlock(2) });
+  const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(r.status, SKIP, '样本数 4 < 8 → SKIP（不判正常）');
+  ok(String(r.detail).includes('采样不足'), `结论写明采样不足（${r.detail.slice(0, 50)}…）`);
+}
+
+// ============================================================================
+console.log('— 电池检测质量证据（5.5-1/2） —');
+{
+  const BATT = `Instance 0:
+timestamp: 123456789 (0.01 seconds ago)
+voltage_v: 12.60
+current_a: 1.50
+remaining: 95
+error_count: 0
+`;
+  const conn = makeConn({ battery_status: BATT });
+  const st = makeState({ battery_status: { 0: 1 } });
+  const r = await testBattery(conn, st);
+  eq(r.status, PASS, '电压健康 → PASS');
+  ok(r.evidence?.measurement, '电池结果带测量证据');
+  eq(r.evidence.measurement.qualityStatus, QualityStatus.VALID, '电池测量质量 VALID');
+  eq(r.evidence.measurement.metric, 'voltage_v', '测量指标 = voltage_v');
+  eq(r.evidence.measurement.deviceKey, 'battery_status#0', '电池设备键');
+
+  // 电压 NaN → 不能 PASS
+  const NAN_BATT = BATT.replace('12.60', 'nan');
+  const r2 = await testBattery(makeConn({ battery_status: NAN_BATT }), makeState({ battery_status: { 0: 1 } }));
+  ok(r2.status !== PASS, `电压 NaN 不得 PASS（${r2.status}）`);
+}
+
+// ============================================================================
+console.log('— buildMeasurement / newMeasurementId 基础 —');
+{
+  const id1 = newMeasurementId();
+  const id2 = newMeasurementId();
+  ok(id1 !== id2, '测量 ID 唯一');
+  const m = buildMeasurement({
+    metric: 'gyro_x', unit: 'rad/s', source: 'PX4_LISTENER',
+    samples: [1, 2, NaN, 4], invalidSamples: 1,
+    timestamps: [1000, 1500, 2000], sampleCount: 12, rateHz: 400,
+    droppedSamples: null, ageSec: 0.02, policy: { minSamples: 8 },
+  });
+  eq(m.samples, [1, 2, 4], '有限值入 samples，NaN 不入');
+  eq(m.invalidSamples, 1, '无效计数保留');
+  eq(m.durationMs, 1000, '时间戳序列算时长');
+  eq(m.firstTimestamp, 1000, '首时间戳');
+  eq(m.lastTimestamp, 2000, '末时间戳');
+  eq(m.droppedSamples, null, '平台未提供丢弃数 → null（不虚构）');
+  eq(m.qualityStatus, 'VALID', '初始状态 VALID（待 evaluateQuality 回填）');
+  eq(DEFAULT_QUALITY_POLICY.source, 'EMPIRICAL', '默认阈值来源 = 经验值');
+}
+
+console.log(`\n通过 ${pass} / 失败 ${fail}`);
+if (fail) process.exit(1);

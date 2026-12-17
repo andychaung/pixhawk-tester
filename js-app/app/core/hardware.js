@@ -41,7 +41,7 @@ export async function testIo(conn) {
   const out = await conn.sendNshCommand('px4io status', { timeout: 6.0, maxRetries: 1 });
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
-  if (!clean.trim()) return { name, status: FAIL, detail: 'px4io status 无输出（链路或 shell 异常）' };
+  if (!clean.trim()) return { name, status: SKIP, detail: 'px4io status 无输出（链路或 shell 异常）——无法判定 IO，待复测（不判硬件故障）' };
   // px4io 是按板配置的驱动：固件里没有这个命令 = 本板不含 IO 协处理器，不是故障。
   if (low.includes('unknown command') || low.includes('command not found')) {
     return { name, status: SKIP, detail: '本固件没有 px4io 命令——该板型不含 IO 协处理器，无可测项（不是故障）' };
@@ -80,7 +80,7 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
   const out = await conn.sendNshCommand('ifconfig eth0', { timeout: 4.0, maxRetries: 1 });
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
-  if (!clean.trim()) return { name, status: FAIL, detail: 'ifconfig eth0 无输出，以太网接口不存在' };
+  if (!clean.trim()) return { name, status: SKIP, detail: 'ifconfig eth0 无输出（链路或 shell 异常）——无法判定以太网，待复测（不判硬件故障）' };
   if (/cannot find|no such|not found|error/.test(low)) {
     const dmesg = ((await conn.getDmesg({ timeout: 8.0 })) || '').toLowerCase();
     const kw = ['lan8742', 'lan8740', 'dp83848', 'ksz8081', 'stm32_eth', 'phy', 'ethernet'].filter((k) => dmesg.includes(k));

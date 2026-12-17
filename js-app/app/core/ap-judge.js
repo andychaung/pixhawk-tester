@@ -33,6 +33,19 @@ function isZeroStd(s) {
 }
 
 /** 基础统计量（只统计有限值）。 */
+/**
+ * 计划 6.3-7：判定器出口统一补 reasonCode / reasonText——
+ * 源头归一，不等汇总层兜底。码格式 AP_<判定器>_<状态>，与 detail（reasonText）
+ * 及 evidence 一起构成完整可追溯结论。
+ */
+function withVerdictCodes(fn, tag) {
+  return (...args) => {
+    const v = fn(...args);
+    if (!v || typeof v !== 'object' || v.reasonCode) return v;
+    return { ...v, reasonCode: `AP_${tag}_${v.status}`, reasonText: v.reasonText ?? v.detail ?? '' };
+  };
+}
+
 export function stats(values) {
   const a = (values || []).filter((v) => Number.isFinite(v));
   if (!a.length) return { n: 0, mean: null, std: null, min: null, max: null, median: null };
@@ -115,25 +128,38 @@ function fmt(v, digits = 3, unit = '') {
  * 陀螺**均值**不作为拦停条件：静止零偏本来就表现为常量均值，
  * 拿它拦停等于把"零偏偏大"这一项判据永远屏蔽掉。均值只作提示，
  * 由复读确认兜底（转动的板子第二个窗口不会同样超差，会被降级为警告）。
+ *
+ * P0-05 修复（计划 8）：陀螺 σ 同样不能作为陀螺噪声判定的拦停条件——
+ * 噪声大本身就是 σ 大，拿它当门等于"噪声越大越不判"（循环屏蔽）。
+ * 信号拆分为双侧：
+ *   - gyroMotion（陀螺侧抖动）→ 进合并门（加计/磁等静止类判据），绝不进陀螺噪声判定的门；
+ *   - accelMotion（加计侧运动证据）→ 陀螺噪声/零偏判定的门；
+ *   - ok/reasons = 双侧合并 → 静止置信、磁等合并门语义照旧。
  */
 export function motionGate(records, th) {
   const g = axisStats(records, 'gyro');
   const a = axisStats(records, 'accel');
-  const reasons = [];
+  const reasons = [];        // 合并门（静止置信 / 磁 / 气压等静止类判据）
+  const gyroReasons = [];    // 陀螺侧抖动证据——作为加计判定的门；
+                             // 但陀螺噪声判定的被测对象就是它，绝不能拿它当自己的门（P0-05）
+  const accelReasons = [];   // 加计侧运动证据——作为陀螺噪声/零偏判定的门
   const hints = [];
   if (!g.frames) {
+    const noGyro = ['窗口内没有陀螺采样，无法判断板子是否静止'];
     return {
-      ok: false, reasons: ['窗口内没有陀螺采样，无法判断板子是否静止'], hints,
+      ok: false, reasons: noGyro, hints,
+      gyroMotion: { ok: false, reasons: noGyro },
+      accelMotion: { ok: false, reasons: noGyro },
       gyro: g, accel: a, maxMean: null, maxStd: null, accelNorm: null,
     };
   }
   const maxMean = maxOf(g, (s) => (s.mean === null ? null : Math.abs(s.mean)));
   const maxStd = maxOf(g, (s) => s.std);
 
-  // 陀螺抖动：采集期间台面在振或板子被碰
+  // 陀螺抖动：采集期间台面在振或板子被碰（只进陀螺侧信号，见文件头 P0-05 说明）
   if (maxStd !== null && maxStd > th.stillGyroStd.value) {
     const axis = AXES.find((a2) => g[a2].std === maxStd);
-    reasons.push(`陀螺 ${axis.toUpperCase()} 轴逐样本 σ ${dps(maxStd)} dps（门限 ${dps(th.stillGyroStd.value)} dps）`
+    gyroReasons.push(`陀螺 ${axis.toUpperCase()} 轴逐样本 σ ${dps(maxStd)} dps（门限 ${dps(th.stillGyroStd.value)} dps）`
       + '——采集期间有振动或板子被碰过');
   }
 
@@ -150,14 +176,14 @@ export function motionGate(records, th) {
     const dev = Math.abs(ns.median - 9.80665);
     if (dev > th.stillAccelNormTol.value) {
       if (ns.std > th.stillAccelStd.value) {
-        reasons.push(`|a| 中位 ${ns.median.toFixed(3)} m/s² 偏离 1 g 达 ${dev.toFixed(3)} m/s²，`
+        accelReasons.push(`|a| 中位 ${ns.median.toFixed(3)} m/s² 偏离 1 g 达 ${dev.toFixed(3)} m/s²，`
           + `且逐样本 σ ${ns.std.toFixed(3)} m/s²——板子被拿起或没放稳（不是器件问题）`);
       } else {
         hints.push(`|a| 中位 ${ns.median.toFixed(3)} m/s² 偏离 1 g 达 ${dev.toFixed(3)} m/s²，`
           + '但读数是稳定的——若板子确实平放静置，这是加计标度异常，由加速度项判定');
       }
     }
-    if (ns.std > th.stillAccelStd.value && !reasons.length) {
+    if (ns.std > th.stillAccelStd.value && !accelReasons.length) {
       hints.push(`|a| 逐样本 σ ${ns.std.toFixed(3)} m/s² 偏大（门限 ${th.stillAccelStd.value}）`
         + '——请确认板子没被碰过');
     }
@@ -170,9 +196,12 @@ export function motionGate(records, th) {
       + `（门限 ${dps(th.stillGyroMean.value)} dps）——可能是未校准零偏，也可能是板子还在转，请确认静置后再看本项结论`);
   }
 
+  reasons.push(...gyroReasons, ...accelReasons);
   return {
     ok: reasons.length === 0,
     reasons,
+    gyroMotion: { ok: gyroReasons.length === 0, reasons: gyroReasons },
+    accelMotion: { ok: accelReasons.length === 0, reasons: accelReasons },
     hints,
     gyro: g,
     accel: a,
@@ -189,7 +218,7 @@ function evidenceOf(parts) {
 /**
  * 陀螺判定：每轴独立。
  */
-export function judgeGyro(records, th, src = '') {
+function judgeGyroImpl(records, th, src = '') {
   const st = axisStats(records, 'gyro');
   const srcTxt = src ? `，来源 ${src}` : '';
   if (!st.frames) {
@@ -280,7 +309,7 @@ export function judgeGyro(records, th, src = '') {
 /**
  * 加速度计判定：每轴独立 + 模长。
  */
-export function judgeAccel(records, th, src = '') {
+function judgeAccelImpl(records, th, src = '') {
   const st = axisStats(records, 'accel');
   const norms = normStats(records, 'accel');
   const srcTxt = src ? `，来源 ${src}` : '';
@@ -396,7 +425,7 @@ export function judgeAccel(records, th, src = '') {
 /**
  * 磁力计判定：每轴独立 + 模长。
  */
-export function judgeMag(records, th, src = '') {
+function judgeMagImpl(records, th, src = '') {
   const st = axisStats(records, 'mag');
   const norms = normStats(records, 'mag');
   const srcTxt = src ? `，来源 ${src}` : '';
@@ -487,7 +516,7 @@ export function judgeMag(records, th, src = '') {
 /**
  * 气压判定：范围 + 噪声 + 是否在更新。
  */
-export function judgeBaro(records, th, src = '') {
+function judgeBaroImpl(records, th, src = '') {
   const vals = [];
   let bad = 0;
   for (const r of records || []) {
@@ -554,7 +583,7 @@ export function judgeBaro(records, th, src = '') {
 /**
  * 温度判定：IMU 温度与气压计温度**分源**判定，不混算中位。
  */
-export function judgeTemp(records, th) {
+function judgeTempImpl(records, th) {
   const imu = stats(records.filter((r) => r?.tempSrc === 'imu').map((r) => r.temp));
   const baro = stats(records.filter((r) => r?.tempSrc === 'baro').map((r) => r.temp));
   const parts = [];
@@ -588,3 +617,10 @@ export function judgeTemp(records, th) {
     evidence: evidenceOf({ imuFrames: imu.n, baroFrames: baro.n }),
   };
 }
+
+// 计划 6.3-7：五个判定器的对外出口统一带 reasonCode/reasonText（见 withVerdictCodes）。
+export const judgeGyro = withVerdictCodes(judgeGyroImpl, 'GYRO');
+export const judgeAccel = withVerdictCodes(judgeAccelImpl, 'ACCEL');
+export const judgeMag = withVerdictCodes(judgeMagImpl, 'MAG');
+export const judgeBaro = withVerdictCodes(judgeBaroImpl, 'BARO');
+export const judgeTemp = withVerdictCodes(judgeTempImpl, 'TEMP');

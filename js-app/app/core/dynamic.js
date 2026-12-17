@@ -93,7 +93,7 @@ export const DYNAMIC_TESTS = [
     mode: 'manual', needs: '环境试验台', time: '型式试验',
     desc: '非产线项：高低温、随机振动、EMI 按产品规范执行，本页只做记录入口。',
   },
-];
+].map((t) => ({ ...t, level: 'dynamic' }));   // 统一元数据（计划 11.2）：高级动态级
 
 /**
  * PX4 sensor_accel 是 FRD 机体系（+X 机头、+Y 右侧、+Z 朝下）的比力。
@@ -195,15 +195,28 @@ export function evaluateSixFace(captures) {
   if (captures.length < 6) {
     return { status: WARN, detail: `只采了 ${captures.length}/6 面，未完成`, data: captures };
   }
-  const bad = captures.filter((c) => c.status !== PASS);
+  // P0-04（计划 9）：单面 WARN 不得升级为整体 FAIL——WARN 的语义是
+  // "待复测/边界值"，升级 FAIL 会把可复测项判成死案。只有 FAIL 面才整体 FAIL。
+  const failFaces = captures.filter((c) => c.status === FAIL);
+  const warnFaces = captures.filter((c) => c.status === WARN);
   const byAxis = { x: [], y: [], z: [] };
   for (const c of captures) byAxis[c.expectedAxis].push(Math.abs(axisVal(c, c.expectedAxis)));
   const spreads = Object.entries(byAxis).map(([axis, vals]) => ({ axis, spread: Math.max(...vals) - Math.min(...vals) }));
   const spreadBad = spreads.filter((s) => s.spread > 1.0);
   const data = { captures: captures.map(({ label, norm, dominant, status }) => ({ label, norm: round(norm), dominant, status })), spreads };
-  if (bad.length) {
-    return { status: FAIL, detail: `${bad.length} 面不合格：${bad.map((b) => b.label).join('、')}；`
+  if (failFaces.length) {
+    return { status: FAIL, detail: `${failFaces.length} 面判失败：${failFaces.map((b) => b.label).join('、')}；`
       + `同轴离差 ${spreads.map((s) => `${s.axis.toUpperCase()}=${s.spread.toFixed(3)}`).join(', ')}`, data };
+  }
+  if (warnFaces.length) {
+    return {
+      status: WARN,
+      detail: `${warnFaces.length} 面待复测（单面 WARN 不升级 FAIL）：`
+        + warnFaces.map((b) => `${b.label}（${b.detail}）`).join('；')
+        + `；同轴离差 ${spreads.map((s) => `${s.axis.toUpperCase()}=${s.spread.toFixed(3)}`).join(', ')}`
+        + '——请核对面标签/摆放后复测',
+      data,
+    };
   }
   if (spreadBad.length) {
     return { status: WARN, detail: `六面方向与模长均通过，但同轴离差偏大：`
@@ -279,8 +292,12 @@ export async function captureGyroAxis(conn, state, axis, ms = 5000, onSample, sh
 export async function captureMagRotation(conn, state, ms = 14000, onSample, shouldStop = null) {
   assertCaptureChannel(state);
   const samples = await captureSamples(conn, state, 'sensor_mag', ms, onSample, 300, shouldStop);
-  if (samples.length < 2) return { status: FAIL, detail: '磁力计采样不足', samples: samples.length };
-  const vecs = samples.map((s) => ({ x: s.x, y: s.y, z: s.z }));
+  return magRotationVerdict(samples.map((s) => ({ x: s.x, y: s.y, z: s.z })));
+}
+
+/** 磁力计旋转覆盖判定（纯函数；P0-03：累计航向转角替代首尾夹角，见函数内注释）。 */
+export function magRotationVerdict(vecs) {
+  if (vecs.length < 2) return { status: FAIL, detail: '磁力计采样不足', samples: vecs.length };
   const norms = vecs.map((v) => Math.sqrt(v.x ** 2 + v.y ** 2 + v.z ** 2));
   const first = vecs[0]; const last = vecs[vecs.length - 1];
   const dot = first.x * last.x + first.y * last.y + first.z * last.z;
@@ -290,22 +307,40 @@ export async function captureMagRotation(conn, state, ms = 14000, onSample, shou
   }));
   const minNorm = Math.min(...norms); const maxNorm = Math.max(...norms);
   const changedAxes = ranges.filter((r) => r.range > 0.02).length;
+  // P0-03（计划 9）：首尾夹角不能度量旋转覆盖——转满一周首尾必然平行（夹角≈0，
+  // 反被判"矢量几乎不变"），只转 30° 夹角就有 30°（反而满足旧 PASS）。
+  // 改用航向累计转角（逐步求和，绕回安全）作覆盖判据；首尾夹角降级为证据。
+  // 覆盖门限 300°/90° 为经验值（EMPIRICAL / UNVERIFIED，阶段 11 实测校准）。
+  let totalYaw = 0;
+  let prevHeading = null;
+  for (const v of vecs) {
+    const h = Math.atan2(v.y, v.x) * 180 / Math.PI;
+    if (prevHeading !== null) {
+      let d = h - prevHeading;
+      while (d > 180) d -= 360;
+      while (d < -180) d += 360;
+      totalYaw += Math.abs(d);
+    }
+    prevHeading = h;
+  }
   const data = {
-    samples: samples.length, minNorm: round(minNorm, 4), maxNorm: round(maxNorm, 4),
-    angle: round(angle, 1), ranges: ranges.map((r) => ({ axis: r.axis, range: round(r.range, 4) })),
+    samples: vecs.length, minNorm: round(minNorm, 4), maxNorm: round(maxNorm, 4),
+    angle: round(angle, 1), totalYaw: round(totalYaw, 1), ranges: ranges.map((r) => ({ axis: r.axis, range: round(r.range, 4) })),
   };
   if (minNorm < 0.02) return { status: FAIL, detail: `|m| 最小 ${minNorm.toFixed(4)} G 塌陷（<0.02 G），判该路异常`, data };
-  if (changedAxes >= 2 && angle > 20) {
-    return { status: PASS, detail: `矢量随旋转明显变化（首尾夹角 ${angle.toFixed(1)}°，`
-      + `${changedAxes} 轴变化 >0.02 G），|m| ${minNorm.toFixed(3)}~${maxNorm.toFixed(3)} G；`
+  if (totalYaw >= 300 && changedAxes >= 2) {
+    return { status: PASS, detail: `累计旋转 ${totalYaw.toFixed(0)}°（≥300° 覆盖，EMPIRICAL/UNVERIFIED），`
+      + `${changedAxes} 轴变化 >0.02 G，|m| ${minNorm.toFixed(3)}~${maxNorm.toFixed(3)} G；`
+      + `首尾夹角 ${angle.toFixed(1)}° 仅作证据不作判据（转满一周首尾平行属正常）；`
       + 'raw 未扣硬磁偏置，模长幅度不作判据', data };
   }
-  if (changedAxes >= 1 && angle > 8) {
-    return { status: WARN, detail: `有变化但幅度偏小（夹角 ${angle.toFixed(1)}°，${changedAxes} 轴 >0.02 G）——`
-      + '确认是否真的旋转了 360°、周边有无磁源', data };
+  if (totalYaw >= 90 || changedAxes >= 1) {
+    return { status: WARN, detail: `累计旋转 ${totalYaw.toFixed(0)}°（要求 ≥300°，EMPIRICAL/UNVERIFIED），`
+      + `${changedAxes} 轴 >0.02 G，首尾夹角 ${angle.toFixed(1)}°——`
+      + '未转满一周，请水平旋转一整圈后复测；周边有无磁源', data };
   }
-  return { status: FAIL, detail: `矢量几乎不变（夹角 ${angle.toFixed(1)}°，${changedAxes} 轴 >0.02 G）——`
-    + '磁力计可能未更新或旋转未执行', data };
+  return { status: FAIL, detail: `矢量几乎不变（累计旋转 ${totalYaw.toFixed(0)}°，${changedAxes} 轴 >0.02 G，`
+    + `首尾夹角 ${angle.toFixed(1)}°）——磁力计可能未更新或旋转未执行`, data };
 }
 
 function parseRcValues(raw) {
@@ -409,6 +444,7 @@ export async function runCanDynamic(conn, state) {
 export function createManualRecord(test, verdict, note) {
   return {
     status: verdict,
+    level: 'dynamic',   // 统一元数据（计划 11.2）：人工记录属高级动态级
     detail: `${verdict === PASS ? '操作员确认通过' : verdict === WARN ? '操作员记录为可疑/待复测' : '操作员记录为失败'}`
       + `${note ? `：${note}` : '（未填写备注）'}`,
     data: { note, at: new Date().toISOString() },

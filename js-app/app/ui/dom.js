@@ -63,7 +63,7 @@ export function fmtStamp(d = new Date()) {
 }
 
 export function statusText(status) {
-  return { PASS: '通过', FAIL: '失败', WARN: '警告', SKIP: '跳过', RUNNING: '测试中', PENDING: '待测' }[status] || status || '—';
+  return { PASS: '通过', FAIL: '失败', WARN: '警告', SKIP: '跳过', ERROR: '检测错误', RUNNING: '测试中', PENDING: '待测' }[status] || status || '—';
 }
 
 export function statusPill(status) {

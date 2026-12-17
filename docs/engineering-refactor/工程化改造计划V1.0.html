@@ -1,0 +1,1439 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixhawk Tester 检测系统工程化改造计划 V1.0</title>
+<style>
+:root {
+  --bg:#f4f6fa;
+  --panel:#ffffff;
+  --text:#202938;
+  --muted:#667085;
+  --line:#e2e7ef;
+  --primary:#2457a7;
+  --primary-bg:#edf4ff;
+  --danger:#b42318;
+  --danger-bg:#fff0ee;
+  --warning:#a15c00;
+  --warning-bg:#fff6e5;
+  --success:#147d54;
+  --success-bg:#eaf8f1;
+  --code:#17212f;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font-family:"Microsoft YaHei","PingFang SC",Arial,sans-serif;
+  line-height:1.75;
+}
+header{
+  background:#172b4d;
+  color:white;
+  padding:42px 24px;
+}
+header .inner,main,.footer-inner{
+  max-width:1160px;
+  margin:auto;
+}
+header h1{
+  margin:0 0 12px;
+  font-size:30px;
+  line-height:1.4;
+}
+header p{color:#d6e2f5;margin:6px 0}
+main{padding:26px 20px 60px}
+section,.cover-card{
+  background:var(--panel);
+  border:1px solid var(--line);
+  border-radius:12px;
+  padding:24px;
+  margin:18px 0;
+}
+h2{
+  font-size:22px;
+  margin:0 0 18px;
+  padding-bottom:10px;
+  border-bottom:1px solid var(--line);
+}
+h3{font-size:17px;margin:24px 0 10px}
+h4{font-size:15px;margin:18px 0 8px}
+p{margin:8px 0}
+ul,ol{padding-left:24px}
+li{margin:5px 0}
+table{
+  width:100%;
+  border-collapse:collapse;
+  margin:14px 0;
+  font-size:14px;
+}
+th,td{
+  padding:10px 11px;
+  border:1px solid var(--line);
+  text-align:left;
+  vertical-align:top;
+}
+th{background:#f0f3f8}
+code{
+  background:#eef1f5;
+  padding:2px 5px;
+  border-radius:4px;
+  overflow-wrap:anywhere;
+}
+pre{
+  background:var(--code);
+  color:#e6edf7;
+  padding:15px;
+  border-radius:8px;
+  overflow:auto;
+  font-size:13px;
+  line-height:1.65;
+}
+.badge{
+  display:inline-block;
+  padding:2px 9px;
+  border-radius:20px;
+  font-size:12px;
+  font-weight:bold;
+  margin-right:5px;
+}
+.p0{color:var(--danger);background:var(--danger-bg)}
+.p1{color:var(--warning);background:var(--warning-bg)}
+.p2{color:var(--primary);background:var(--primary-bg)}
+.ok{color:var(--success);background:var(--success-bg)}
+.note{
+  padding:13px 16px;
+  border-left:4px solid var(--primary);
+  background:var(--primary-bg);
+  margin:14px 0;
+}
+.warning{
+  padding:13px 16px;
+  border-left:4px solid var(--warning);
+  background:var(--warning-bg);
+  margin:14px 0;
+}
+.danger{
+  padding:13px 16px;
+  border-left:4px solid var(--danger);
+  background:var(--danger-bg);
+  margin:14px 0;
+}
+.file{
+  display:block;
+  background:#f6f8fb;
+  border:1px solid var(--line);
+  padding:9px 12px;
+  border-radius:6px;
+  margin:7px 0;
+  font-family:Consolas,monospace;
+  font-size:13px;
+}
+.small{color:var(--muted);font-size:13px}
+.checklist li{list-style:"□  "}
+footer{
+  background:#172b4d;
+  color:#d6e2f5;
+  padding:24px;
+  font-size:13px;
+}
+@media(max-width:700px){
+  header h1{font-size:23px}
+  section{padding:17px}
+  table{display:block;overflow-x:auto}
+}
+</style>
+</head>
+<body>
+
+<header>
+<div class="inner">
+  <h1>Pixhawk Tester 检测系统工程化改造计划</h1>
+  <p>版本：V1.0</p>
+  <p>改造性质：全面代码整改、检测体系升级、工程质量建设</p>
+  <p>核心目标：从检测工具升级为可验证、可追溯、可持续维护的硬件检测工程系统</p>
+  <p>范围：PX4 检测、ArduPilot 检测、基础检测、深度检测、高级动态检测</p>
+</div>
+</header>
+
+<main>
+
+<section>
+<h2>一、项目目标与改造原则</h2>
+
+<h3>1.1 最终建设目标</h3>
+<p>本次改造不是单纯修复现有代码缺陷，而是建立一套具有完整检测链路的 Pixhawk 硬件检测系统。系统必须能够明确知道检测什么、为什么检测、如何采集数据、如何判定、如何复核，以及如何证明检测结果可信。</p>
+
+<ol>
+<li>检测对象覆盖完整：能够根据目标飞控板的硬件配置识别应有的检测对象。</li>
+<li>检测实例准确：能够区分同类型的多个传感器、多个接口和多个硬件实例。</li>
+<li>数据采集可信：检测必须基于有效、足够新鲜、可识别来源的数据。</li>
+<li>判定逻辑合理：PASS、WARN、FAIL、SKIP 必须有明确且一致的定义。</li>
+<li>检测结论可解释：每个检测项必须输出判定依据和关键原始数据。</li>
+<li>异常能够复核：关键失败项支持重新采样、复测和证据留存。</li>
+<li>测试能够自动化：核心检测算法有单元测试、集成测试和回归测试。</li>
+<li>结果能够追溯：能够还原设备、固件、软件版本、检测时间、检测条件和结果。</li>
+<li>工程能够持续维护：增加硬件型号、传感器和检测项目时，不需要反复修改大量耦合代码。</li>
+</ol>
+
+<h3>1.2 本次明确不做的功能</h3>
+<div class="danger">
+<strong>禁止扩展到固件烧录、升级和刷机。</strong>
+本次工程范围不包括固件下载、固件升级、Bootloader 操作、固件写入、刷机流程及其界面入口。原有相关代码如存在，不应借检测整改之名扩大其功能。本次只处理检测系统及其必要的公共基础设施。
+</div>
+
+<h3>1.3 改造原则</h3>
+<ul>
+<li>先建立检测规范，再调整执行代码。</li>
+<li>先修复检测对象遗漏，再优化检测算法。</li>
+<li>不允许用“没有数据”直接推导“硬件正常”。</li>
+<li>不允许用“命令执行成功”直接推导“硬件正常”。</li>
+<li>不允许把未执行、数据不足、用户未操作统一判定为 PASS。</li>
+<li>不能确认硬件规格时，必须明确标记未知或未验证。</li>
+<li>所有会写入持久化存储的测试必须有明确授权、隔离数据和恢复策略。</li>
+<li>修改完成前不得删除旧检测项目或改变其语义而不留迁移记录。</li>
+</ul>
+</section>
+
+<section>
+<h2>二、现有工程基线与主要问题</h2>
+
+<p>本计划依据已审查的仓库分支和代码版本制定。实施开始时必须重新读取目标分支及最新提交，确认文件是否变化，不能直接假设当前代码仍与审计时一致。</p>
+
+<table>
+<tr><th>项目</th><th>基线</th></tr>
+<tr><td>仓库</td><td>andychaung/pixhawk-tester</td></tr>
+<tr><td>审计分支</td><td>feature/v2.0.2-firmware-security</td></tr>
+<tr><td>审计提交</td><td>3e4f5c49fa0f5c55733b782658a6310c586f45a7</td></tr>
+<tr><td>检测体系</td><td>PX4 基础检测、ArduPilot 检测、高级动态检测</td></tr>
+<tr><td>主要代码位置</td><td>js-app/app/core、js-app/app/views、js-app/tools</td></tr>
+</table>
+
+<h3>2.1 最高优先级缺陷</h3>
+<table>
+<tr><th>编号</th><th>缺陷</th><th>风险</th><th>整改目标</th></tr>
+<tr><td>P0-01</td><td>传感器检测项由当前发布者数量生成</td><td>完全失效的传感器可能根本没有检测项</td><td>改为硬件预期清单驱动，实际数据用于比对</td></tr>
+<tr><td>P0-02</td><td>传感器实例编号可能错配</td><td>把实际实例 #2 当作 #1 检测</td><td>使用稳定实例标识和 device_id 关联</td></tr>
+<tr><td>P0-03</td><td>磁力计 360°检测使用首尾向量夹角</td><td>正确完成一圈反而可能判定失败</td><td>改用轨迹覆盖、角度累计和空间分布指标</td></tr>
+<tr><td>P0-04</td><td>六面加速度计 WARN 被升级成 FAIL</td><td>操作偏差被误判为硬件故障</td><td>统一分级聚合规则，保留操作问题状态</td></tr>
+<tr><td>P0-05</td><td>ArduPilot 运动门控与陀螺噪声阈值冲突</td><td>噪声异常数据在判定前被 SKIP</td><td>拆分静止判定和噪声判定</td></tr>
+<tr><td>P0-06</td><td>CAN 检测未证明双向跨端口通信</td><td>单端口活动可能被误认为完整回环</td><td>增加端口矩阵和方向验证</td></tr>
+</table>
+
+<h3>2.2 高优先级缺陷</h3>
+<ul>
+<li>IO 同步警告未进入最终结果聚合。</li>
+<li>启动状态检测对真实硬件警告处理不充分。</li>
+<li>参数完整性在数量不可用时仍可能 PASS。</li>
+<li>ArduPilot 参数测试可能使用缓存参数。</li>
+<li>参数范围判定缺乏参数级规格依据。</li>
+<li>ArduPilot CAN 检测仅观察到 CAN_FRAME 就可能通过。</li>
+<li>电池检测缺少有效电压等关键数据约束。</li>
+<li>分区检测缺少实际几何大小核验。</li>
+<li>温度 NaN 可能被错误接受。</li>
+<li>FRAM 写入回读没有冷启动持久性验证。</li>
+<li>Ethernet 链路状态和接口存在状态混淆。</li>
+<li>传感器检测缺少完整的时间序列统计。</li>
+</ul>
+</section>
+
+<section>
+<h2>三、总体工程架构改造</h2>
+
+<h3>3.1 目标架构</h3>
+<pre>
+Pixhawk Tester
+│
+├── 1. Hardware Profile Layer
+│   ├── Board Profile
+│   ├── Expected Device Inventory
+│   ├── Sensor/Port Requirements
+│   └── Hardware Capability Matrix
+│
+├── 2. Detection Adapter Layer
+│   ├── PX4 Adapter
+│   ├── ArduPilot Adapter
+│   ├── MAVLink Data Adapter
+│   └── Shell/Console Adapter
+│
+├── 3. Data Acquisition Layer
+│   ├── Device Discovery
+│   ├── Instance Identity
+│   ├── Timestamp & Freshness
+│   ├── Sample Buffer
+│   └── Raw Evidence Capture
+│
+├── 4. Detection Engine
+│   ├── Basic Tests
+│   ├── Deep Tests
+│   ├── Dynamic Tests
+│   ├── Statistical Analysis
+│   └── Fault Diagnosis
+│
+├── 5. Judgment Engine
+│   ├── PASS/WARN/FAIL/SKIP
+│   ├── Confidence
+│   ├── Recheck Policy
+│   ├── Dependency Rules
+│   └── Evidence Validation
+│
+├── 6. Report & Traceability
+│   ├── Test Session
+│   ├── Raw Measurements
+│   ├── Result Records
+│   ├── Report Export
+│   └── Audit Trail
+│
+└── 7. User Interface
+    ├── Basic Detection
+    ├── Deep Detection
+    ├── Advanced Detection
+    ├── Progress & Guidance
+    └── Diagnostic Report
+</pre>
+
+<h3>3.2 建议的模块职责</h3>
+<table>
+<tr><th>模块</th><th>职责</th><th>禁止承担的职责</th></tr>
+<tr><td>硬件配置层</td><td>定义应有设备和检测要求</td><td>不直接执行测试</td></tr>
+<tr><td>数据采集层</td><td>采集、标识、缓存、验证数据</td><td>不直接决定硬件最终合格</td></tr>
+<tr><td>检测执行层</td><td>执行具体测试流程</td><td>不绕过统一判定引擎</td></tr>
+<tr><td>判定引擎</td><td>根据规则和证据给出状态</td><td>不伪造缺失数据</td></tr>
+<tr><td>报告层</td><td>保存并呈现完整检测结果</td><td>不改变原始检测结论</td></tr>
+<tr><td>界面层</td><td>操作引导、进度、结果展示</td><td>不自行计算硬件合格结论</td></tr>
+</table>
+
+<div class="note">
+<strong>关键设计要求：</strong>
+同一个检测算法不能因为调用入口不同而产生不同判定。例如 PX4 基础检测、ArduPilot 深度检测和高级检测，应尽可能共享数据质量检查、状态聚合、证据格式和报告模型。
+</div>
+</section>
+
+<section>
+<h2>四、第一阶段：硬件清单与设备拓扑系统重构</h2>
+<p><span class="badge p0">P0</span><strong>本阶段是整个项目的前置工程，必须优先完成。</strong></p>
+
+<h3>4.1 修改文件</h3>
+<span class="file">js-app/app/core/topology.js</span>
+<span class="file">js-app/app/core/registry.js</span>
+<span class="file">js-app/app/core/instances.js</span>
+<span class="file">新增：js-app/app/core/hardware-profile.js</span>
+<span class="file">新增：js-app/app/core/device-inventory.js</span>
+<span class="file">新增：js-app/app/core/device-identity.js</span>
+
+<h3>4.2 现有实现的问题</h3>
+<p>当前传感器测试项目部分依赖实时发现的 uORB 发布者数量。如果传感器彻底不发布数据，测试项目可能不会创建。这会产生严重的检测盲区。</p>
+<p>例如硬件配置要求存在三个陀螺仪，而实际只发现两个发布者，系统必须明确产生三个检测对象，其中一个结果为缺失或未响应，而不是只检测两个对象并全部 PASS。</p>
+
+<h3>4.3 修改方法</h3>
+<ol>
+<li>建立板型配置文件。每个支持的飞控板必须有独立 Profile，包含板型标识、传感器预期数量、接口能力、可选设备、适用固件和配置版本。</li>
+<li>建立 Expected Device Inventory。检测开始时先生成完整的预期设备清单，再执行设备发现。</li>
+<li>将预期设备和实际设备分开保存，不再使用实际发布者数量直接生成测试项目。</li>
+<li>通过 device_id、设备路径、总线信息、传感器类型及可获得的实例信息建立映射。</li>
+<li>为每个设备生成稳定的内部标识，不能仅依赖数组下标。</li>
+<li>检测发现实例编号不连续时，保留真实编号，不进行压缩重排。</li>
+<li>设备发现完成后执行预期清单与实际清单差异比对。</li>
+<li>对预期存在但未发现的设备生成明确的检测结果。</li>
+<li>对发现但未纳入 Profile 的设备生成额外设备记录，不能静默忽略。</li>
+<li>Profile 未覆盖的设备不得自动视为正常或故障，必须标记为未配置、待识别或不支持。</li>
+</ol>
+
+<h3>4.4 建议的数据结构</h3>
+<pre>
+{
+  "profileId": "board-profile-id",
+  "profileVersion": "1.0.0",
+  "board": {
+    "model": "BOARD_MODEL",
+    "revision": "REVISION"
+  },
+  "expectedDevices": [
+    {
+      "logicalId": "gyro-primary",
+      "type": "gyro",
+      "required": true,
+      "expectedCount": 1,
+      "identification": {
+        "deviceId": null,
+        "busType": null,
+        "busAddress": null
+      }
+    }
+  ],
+  "capabilities": {
+    "can": true,
+    "ethernet": true,
+    "sdCard": true
+  }
+}
+</pre>
+
+<p class="small">以上为目标数据结构示例。具体设备身份字段应根据 PX4 和 ArduPilot 能够实际提供的数据确定，不能假设每个平台都能提供相同字段。</p>
+
+<h3>4.5 验收标准</h3>
+<ul class="checklist">
+<li>预期设备数量与实际发布者数量不一致时，能发现差异。</li>
+<li>完全没有数据的预期传感器仍然存在检测项。</li>
+<li>实例 #0、#2 不会被错误转换为 #0、#1。</li>
+<li>同类型多个传感器能够独立输出结果。</li>
+<li>未知设备不会被静默丢弃。</li>
+<li>Profile 版本能够进入检测报告。</li>
+<li>缺失设备不能获得 PASS。</li>
+</ul>
+</section>
+
+<section>
+<h2>五、第二阶段：统一数据采集与质量控制</h2>
+<p><span class="badge p0">P0</span></p>
+
+<h3>5.1 修改文件</h3>
+<span class="file">js-app/app/core/sensors.js</span>
+<span class="file">js-app/app/core/ap-telemetry.js</span>
+<span class="file">js-app/app/core/instances.js</span>
+<span class="file">新增：js-app/app/core/sample-buffer.js</span>
+<span class="file">新增：js-app/app/core/data-quality.js</span>
+<span class="file">新增：js-app/app/core/measurement.js</span>
+
+<h3>5.2 建立统一测量数据模型</h3>
+<p>当前不同检测项目可能分别处理数据时间、采样数量和异常值。需要建立统一的数据模型，让检测算法收到的数据具有一致的质量信息。</p>
+
+<pre>
+{
+  "measurementId": "uuid",
+  "testSessionId": "session-id",
+  "deviceKey": "gyro-primary",
+  "deviceId": "platform-device-id",
+  "source": "PX4_OR_MAVLINK",
+  "metric": "gyro_x",
+  "unit": "rad/s",
+  "samples": [],
+  "sampleCount": 0,
+  "firstTimestamp": 0,
+  "lastTimestamp": 0,
+  "durationMs": 0,
+  "sampleRateHz": 0,
+  "droppedSamples": 0,
+  "invalidSamples": 0,
+  "quality": {
+    "fresh": false,
+    "complete": false,
+    "identityVerified": false,
+    "sufficient": false
+  }
+}
+</pre>
+
+<h3>5.3 必须实现的质量检查</h3>
+<ol>
+<li><strong>数据新鲜度：</strong>检查时间戳和最后采样时间，禁止使用过期数据作为当前测试结果。</li>
+<li><strong>数据完整性：</strong>记录预期采样数量、实际数量、缺失数量。</li>
+<li><strong>数据有效性：</strong>拒绝 NaN、Infinity、格式错误和明显无效的样本。</li>
+<li><strong>设备身份：</strong>确认数据属于正在检测的目标设备或实例。</li>
+<li><strong>时间连续性：</strong>识别时间戳倒退、长时间断流和异常采样间隔。</li>
+<li><strong>采样充足性：</strong>根据每项测试的采样时长和最低数量决定能否判定。</li>
+<li><strong>采样率：</strong>区分 MAVLink 消息传输频率与底层传感器真实采样频率。</li>
+<li><strong>异常统计：</strong>记录丢包、无效样本和数据中断，不能只保留最后一个值。</li>
+</ol>
+
+<h3>5.4 数据质量状态</h3>
+<table>
+<tr><th>状态</th><th>含义</th><th>处理规则</th></tr>
+<tr><td>VALID</td><td>数据质量满足要求</td><td>允许进入算法判定</td></tr>
+<tr><td>INSUFFICIENT</td><td>样本不足</td><td>延长采样或 SKIP</td></tr>
+<tr><td>STALE</td><td>数据过期</td><td>不得用于当前判定</td></tr>
+<tr><td>INVALID</td><td>数据非法</td><td>记录数据异常，不能 PASS</td></tr>
+<tr><td>IDENTITY_MISMATCH</td><td>设备来源不匹配</td><td>终止该实例判定</td></tr>
+<tr><td>DISCONNECTED</td><td>数据源中断</td><td>记录断流并进入复测或 FAIL</td></tr>
+</table>
+
+<h3>5.5 验收标准</h3>
+<ul class="checklist">
+<li>所有关键传感器测试均经过统一数据质量检查。</li>
+<li>NaN 和 Infinity 不会通过温度、压力、电压等检测。</li>
+<li>旧缓存数据不能冒充新数据。</li>
+<li>不同设备实例的数据不能互相混用。</li>
+<li>采样数量不足不能被误判为正常。</li>
+<li>每个检测结果都能追溯其测量数据。</li>
+</ul>
+</section>
+
+<section>
+<h2>六、第三阶段：统一判定引擎与状态语义</h2>
+<p><span class="badge p0">P0</span></p>
+
+<h3>6.1 修改文件</h3>
+<span class="file">js-app/app/core/ap-judge.js</span>
+<span class="file">js-app/app/core/ap-thresholds.js</span>
+<span class="file">js-app/app/core/ap-readiness.js</span>
+<span class="file">新增：js-app/app/core/judgment-engine.js</span>
+<span class="file">新增：js-app/app/core/result-model.js</span>
+<span class="file">新增：js-app/app/core/recheck-policy.js</span>
+
+<h3>6.2 统一结果状态</h3>
+<table>
+<tr><th>状态</th><th>定义</th><th>示例</th></tr>
+<tr><td>PASS</td><td>证据充分且满足通过条件</td><td>设备存在、数据有效、指标合格</td></tr>
+<tr><td>WARN</td><td>发现异常迹象但不足以确认故障，或条件存在限制</td><td>轻微漂移、边界值、环境干扰</td></tr>
+<tr><td>FAIL</td><td>证据充分且违反明确失败条件</td><td>必需设备缺失、测量严重超限</td></tr>
+<tr><td>SKIP</td><td>不适用、未执行或无法完成有效测试</td><td>硬件无此功能、用户未完成操作</td></tr>
+<tr><td>ERROR</td><td>检测程序本身发生异常</td><td>命令失败、解析器异常、执行器崩溃</td></tr>
+</table>
+
+<p>如现有系统必须维持四状态界面，可以将 ERROR 作为内部执行状态，映射为单独的检测错误展示，不能把它映射为 PASS。</p>
+
+<h3>6.3 结果聚合规则</h3>
+<ol>
+<li>存在必需检测项 FAIL，整体结果不能为 PASS。</li>
+<li>存在检测执行 ERROR，整体结果必须提示检测不完整。</li>
+<li>存在必需检测项 SKIP，整体不能宣称全部检测通过。</li>
+<li>WARN 必须保留，不能被后续聚合覆盖。</li>
+<li>只有全部必需检测项有效完成并 PASS，才允许生成完整通过结论。</li>
+<li>可选项 SKIP 不应自动导致整机失败，但报告必须展示未检测项目。</li>
+<li>每个状态必须有 reasonCode、reasonText 和 evidence。</li>
+<li>复测结果不能直接覆盖初次结果，应保留两次记录和最终采用规则。</li>
+</ol>
+
+<h3>6.4 阈值配置体系</h3>
+<p>禁止继续把所有阈值散落在检测函数中。建立统一阈值配置结构。</p>
+
+<pre>
+{
+  "metric": "gyro_noise_std",
+  "unit": "rad/s",
+  "warning": {
+    "operator": ">",
+    "value": 0.05
+  },
+  "failure": {
+    "operator": ">",
+    "value": 0.15
+  },
+  "sampleRequirements": {
+    "minimumDurationMs": 5000,
+    "minimumSamples": 100
+  },
+  "conditions": {
+    "vehicleStationary": true
+  },
+  "source": "EMPIRICAL",
+  "validationStatus": "UNVERIFIED",
+  "profileVersion": "1.0.0"
+}
+</pre>
+
+<p>所有实际阈值必须注明来源：芯片数据手册、飞控硬件规格、标准要求、物理模型或实验基线。经验值必须标记为经验值，不得包装成厂商规格。</p>
+
+<h3>6.5 验收标准</h3>
+<ul class="checklist">
+<li>所有检测模块采用一致的结果模型。</li>
+<li>WARN 不会自动升级为 FAIL。</li>
+<li>FAIL 不会被后续 PASS 覆盖。</li>
+<li>缺少数据时不能产生 PASS。</li>
+<li>检测程序错误与硬件故障能够区分。</li>
+<li>每个判定都能说明阈值、单位和证据来源。</li>
+<li>复测结果保留完整历史。</li>
+</ul>
+</section>
+
+<section>
+<h2>七、第四阶段：PX4 基础检测全面整改</h2>
+<p><span class="badge p0">P0</span> <span class="badge p1">P1</span></p>
+
+<h3>7.1 修改文件</h3>
+<span class="file">js-app/app/core/registry.js</span>
+<span class="file">js-app/app/core/topology.js</span>
+<span class="file">js-app/app/core/sensors.js</span>
+<span class="file">js-app/app/core/memory.js</span>
+<span class="file">js-app/app/core/hardware.js</span>
+<span class="file">js-app/app/core/can.js</span>
+<span class="file">js-app/app/core/ap-tests.js（仅公共接口或复用逻辑，避免混淆平台实现）</span>
+
+<h3>7.2 启动日志和启动状态</h3>
+<p>整改内容：</p>
+<ol>
+<li>解析启动日志中的明确错误、警告和普通提示。</li>
+<li>为每种异常建立分类规则，区分硬件故障、配置问题、驱动问题和非关键提示。</li>
+<li>记录错误发生时间、关联模块、原始日志行。</li>
+<li>不再因为命令执行成功就判定启动正常。</li>
+<li>无法识别的严重告警进入人工复核或 WARN。</li>
+<li>检查日志采集是否完整，日志被截断时不得宣称全部启动状态检查完成。</li>
+</ol>
+<p>验收：注入已知启动错误、警告、正常信息和截断日志，状态均符合规则。</p>
+
+<h3>7.3 陀螺仪、加速度计和磁力计</h3>
+<p>整改内容：</p>
+<ol>
+<li>以 Profile 中的预期设备清单生成检测项。</li>
+<li>按设备身份而非数组顺序关联数据。</li>
+<li>分别记录每个设备的时间序列。</li>
+<li>计算样本数、均值、标准差、峰峰值、最大值、最小值、采样间隔和异常比例。</li>
+<li>陀螺仪静止测试增加噪声、偏置和漂移评价。</li>
+<li>加速度计静止测试检查重力模长、各轴偏置和稳定性。</li>
+<li>磁力计静态测试检查数据有效性、范围、模长稳定性和设备身份。</li>
+<li>设备缺失、设备重复、实例错配和数据源变化分别给出诊断信息。</li>
+<li>传感器间差异分析必须考虑安装方向、轴向转换和设备校准状态。</li>
+</ol>
+<p>验收：单个传感器失效、数据冻结、数据漂移、实例错配等模拟场景均能被识别。</p>
+
+<h3>7.4 气压计</h3>
+<p>整改内容：</p>
+<ul>
+<li>验证压力单位和数据范围。</li>
+<li>检查数据新鲜度和采样连续性。</li>
+<li>计算静态波动、趋势漂移和异常跳变。</li>
+<li>多气压计比较时先处理单位、时间同步和传感器偏差。</li>
+<li>区分设备故障、环境变化和多传感器不一致。</li>
+<li>不以单个压力读数证明气压计精度合格。</li>
+</ul>
+<p>验收：NaN、固定值、突变、持续漂移、实例缺失均有对应结果。</p>
+
+<h3>7.5 GPS</h3>
+<p>整改内容：</p>
+<ul>
+<li>区分未安装、未连接、无卫星、数据无效和定位质量不足。</li>
+<li>记录 fix 类型、卫星数、HDOP、位置更新时间和数据频率。</li>
+<li>区分室内环境导致的无定位与 GPS 硬件通信故障。</li>
+<li>没有有效参考位置时不得判定绝对定位精度合格。</li>
+<li>增加位置跳变、速度异常和时间戳异常检查。</li>
+</ul>
+
+<h3>7.6 电池</h3>
+<p>整改内容：</p>
+<ul>
+<li>电压、总线状态、剩余电量、电流和电池实例分别判定。</li>
+<li>关键字段缺失不能因为存在其他字段就 PASS。</li>
+<li>区分未接电池、数据未初始化、通信异常和读数超限。</li>
+<li>记录电压合理性及数据稳定性。</li>
+<li>没有标准负载测试条件时，不得声称已经完成带载能力检测。</li>
+</ul>
+
+<h3>7.7 FRAM、参数区、EEPROM 和存储</h3>
+<p>整改内容：</p>
+<ol>
+<li>区分只读访问、写入验证和掉电持久性验证。</li>
+<li>将存储器设备存在性、容量、读写通路和持久性拆成独立检测项。</li>
+<li>写入测试使用专用测试键或专用隔离区域，不得覆盖用户参数。</li>
+<li>写入前保存原值、写入测试值、读取验证、恢复原值。</li>
+<li>恢复失败时必须报告严重错误，不能静默结束。</li>
+<li>冷启动验证应是单独的授权测试流程，不能把同会话回读描述为掉电持久性。</li>
+<li>分区检测增加实际起始地址、长度、重叠、越界和预期布局比较。</li>
+<li>不支持读取几何信息的平台应明确标记证据不足。</li>
+</ol>
+
+<div class="warning">
+<strong>安全要求：</strong>任何持久化写入测试都必须默认关闭，除非明确获得用户授权并确认测试区域安全。必须支持备份、恢复和失败保护。不得以检测为由擦除用户参数、校准数据或文件。
+</div>
+
+<h3>7.8 SD 卡</h3>
+<p>整改内容：</p>
+<ul>
+<li>检查挂载、容量、剩余空间和文件系统访问。</li>
+<li>测试文件使用唯一名称和独立目录。</li>
+<li>验证写入、读取、内容一致性、删除及清理。</li>
+<li>记录写入耗时、读取耗时、失败原因和剩余空间。</li>
+<li>测试完成后确认临时文件已清理。</li>
+<li>不得将普通文件回读描述为掉电安全或耐久性认证。</li>
+</ul>
+
+<h3>7.9 IO 协处理器、Ethernet 和 CAN</h3>
+<p>整改内容：</p>
+<ul>
+<li>IO 检测分别验证存在性、通信、状态反馈和同步状态。</li>
+<li>arm_sync 等警告必须进入最终结果聚合。</li>
+<li>Ethernet 分开检测接口存在、PHY 状态、链路协商、IP 配置和 Ping。</li>
+<li>链路断开但接口存在时不能直接 PASS 为物理链路正常。</li>
+<li>CAN 需要验证端口身份、收发方向、消息匹配、时间窗口和回环路径。</li>
+<li>双端口设备应增加 CAN1 到 CAN2、CAN2 到 CAN1 的独立测试。</li>
+<li>没有物理回环夹具或可信对端时，不能声称已经完成双向物理回环。</li>
+</ul>
+
+<h3>7.10 验收标准</h3>
+<ul class="checklist">
+<li>PX4 所有基础检测项都有定义、采集方式和判定条件。</li>
+<li>必需设备缺失不会被忽略。</li>
+<li>每个传感器实例独立报告。</li>
+<li>存储测试具有写入保护与恢复策略。</li>
+<li>Ethernet、CAN、IO 的通过条件具有实际证据。</li>
+<li>所有原有检测项目都能映射到新结果模型。</li>
+</ul>
+</section>
+
+<section>
+<h2>八、第五阶段：ArduPilot 检测体系全面整改</h2>
+<p><span class="badge p0">P0</span> <span class="badge p1">P1</span></p>
+
+<h3>8.1 修改文件</h3>
+<span class="file">js-app/app/core/ap-tests.js</span>
+<span class="file">js-app/app/core/ap-judge.js</span>
+<span class="file">js-app/app/core/ap-thresholds.js</span>
+<span class="file">js-app/app/core/ap-telemetry.js</span>
+<span class="file">js-app/app/core/ap-boardmap.js</span>
+<span class="file">js-app/app/core/ap-readiness.js</span>
+<span class="file">新增：js-app/app/core/ap-capabilities.js</span>
+
+<h3>8.2 运动门控与陀螺仪噪声冲突修复</h3>
+<p>现有运动门控可能在陀螺仪噪声判定之前将高噪声数据 SKIP，导致噪声阈值失去作用。</p>
+<p>修改方法：</p>
+<ol>
+<li>将“设备是否处于静止条件”与“陀螺仪噪声是否超限”拆分为两个不同判断。</li>
+<li>使用独立的静止置信度指标评估测试条件。</li>
+<li>保留原始陀螺仪时间序列供噪声算法使用。</li>
+<li>静止条件不满足时，噪声结论标记为条件不足，而不是硬件通过。</li>
+<li>当噪声本身造成静止置信度降低时，应进一步检查原因，不能直接屏蔽异常。</li>
+<li>对机械振动、手持移动和电子噪声建立不同的证据分类。</li>
+</ol>
+<p>验收：模拟 0.02、0.05、0.15 rad/s 附近的数据，确认门控和噪声判定不会相互遮蔽。具体阈值需经过实验验证，不能将示例值直接视为最终硬件标准。</p>
+
+<h3>8.3 启动状态和 STATUSTEXT</h3>
+<ul>
+<li>建立消息严重等级映射。</li>
+<li>按消息来源、模块和上下文识别异常。</li>
+<li>真实硬件故障不能因为提示需要人工确认就直接 PASS。</li>
+<li>无法自动识别的消息应进入 WARN 或人工复核。</li>
+<li>保存原始消息及对应时间戳。</li>
+</ul>
+
+<h3>8.4 链路质量和身份识别</h3>
+<ul>
+<li>分别判断心跳存在、心跳连续性、丢包、系统 ID 和组件 ID。</li>
+<li>验证目标飞控身份与预期配置是否一致。</li>
+<li>固件版本信息只用于检测环境识别，不扩展成固件升级操作。</li>
+<li>识别链路中断、重复消息和身份变化。</li>
+</ul>
+
+<h3>8.5 参数完整性和参数范围</h3>
+<ol>
+<li>每轮测试显式获取新参数快照。</li>
+<li>记录参数拉取时间、总数、完成状态和失败数量。</li>
+<li>禁止直接使用无法确认新鲜度的旧缓存作为当前测试依据。</li>
+<li>参数列表不完整时返回 INSUFFICIENT 或 ERROR。</li>
+<li>参数范围校验必须基于明确的参数定义、机型配置和适用版本。</li>
+<li>未知参数不得自动判定失败。</li>
+<li>参数值异常时提供参数名称、当前值、允许范围、来源及适用条件。</li>
+<li>将通信获取失败和参数本身不合格区分开。</li>
+</ol>
+
+<h3>8.6 SYS_STATUS 与传感器状态位</h3>
+<ul>
+<li>明确每个传感器状态位的存在、启用、健康含义。</li>
+<li>根据目标机型能力确定必需传感器集合。</li>
+<li>不把没有报告状态位等同于传感器健康。</li>
+<li>状态位健康与实际传感器数据检查相互交叉验证。</li>
+<li>对状态位和实际数据不一致的情况生成独立诊断。</li>
+</ul>
+
+<h3>8.7 电池与 GPS</h3>
+<ul>
+<li>电池按实例区分电压、电流、剩余量、有效性和更新时间。</li>
+<li>必须有可用电压等必要证据才允许通过电池基本检测。</li>
+<li>GPS 增加 fix、卫星、HDOP、数据新鲜度和异常跳变检查。</li>
+<li>环境条件不足与硬件通信失败严格区分。</li>
+</ul>
+
+<h3>8.8 CAN 检测</h3>
+<ul>
+<li>将观察到 CAN_FRAME 与双向通信能力分开。</li>
+<li>记录 CAN 端口、消息方向、ID、内容、时间戳。</li>
+<li>有物理回环条件时验证发送与接收内容一致。</li>
+<li>只有单向消息观察时，结果只能证明收到消息，不能证明完整回环。</li>
+<li>缺少测试夹具时输出能力限制。</li>
+</ul>
+
+<h3>8.9 验收标准</h3>
+<ul class="checklist">
+<li>ArduPilot 运动门控不再屏蔽陀螺仪噪声异常。</li>
+<li>参数列表不完整时不能 PASS。</li>
+<li>缓存参数不会被误认为实时参数。</li>
+<li>电池缺少必要电压信息时不能 PASS。</li>
+<li>CAN 单向观察不能被描述为双向回环成功。</li>
+<li>状态位与实际传感器数据能够交叉核验。</li>
+</ul>
+</section>
+
+<section>
+<h2>九、第六阶段：高级动态检测算法重构</h2>
+<p><span class="badge p0">P0</span> <span class="badge p1">P1</span></p>
+
+<h3>9.1 修改文件</h3>
+<span class="file">js-app/app/core/dynamic.js</span>
+<span class="file">js-app/app/core/sensors.js</span>
+<span class="file">新增：js-app/app/core/dynamic-metrics.js</span>
+<span class="file">新增：js-app/app/core/operator-guidance.js</span>
+<span class="file">新增：js-app/app/core/dynamic-result.js</span>
+
+<h3>9.2 六面加速度计测试</h3>
+<p>现有逻辑存在 WARN 被升级为 FAIL 的问题。需要重新定义单面采集状态、姿态确认状态和最终聚合状态。</p>
+<ol>
+<li>每个面独立保存原始采样和姿态信息。</li>
+<li>检查静止稳定性和采样数量。</li>
+<li>区分用户未摆正、姿态不稳定、数据无效和传感器异常。</li>
+<li>每个面分别给出 PASS、WARN、FAIL 或 SKIP。</li>
+<li>整体结果采用统一聚合规则。</li>
+<li>缺失某个面不能作为完整六面校准检测通过。</li>
+<li>不允许将操作错误直接认定为硬件故障。</li>
+</ol>
+
+<h3>9.3 陀螺仪三轴旋转测试</h3>
+<ul>
+<li>分别采集 X、Y、Z 轴旋转过程。</li>
+<li>识别旋转方向、角速度峰值、积分角度和连续性。</li>
+<li>检查静止段偏置及旋转段响应。</li>
+<li>对轴间串扰进行分析。</li>
+<li>明确旋转方向和操作要求。</li>
+<li>操作不足时标记数据不足，不直接认定传感器损坏。</li>
+</ul>
+
+<h3>9.4 磁力计 360°测试：修复核心算法</h3>
+<div class="danger">
+<strong>必须删除首尾向量夹角作为完整 360°通过条件的做法。</strong>
+完整一圈结束时磁力计向量可能接近初始向量，首尾夹角接近零并不代表没有旋转。
+</div>
+
+<p>新算法应至少包含以下指标：</p>
+<ol>
+<li>采样有效性：检查样本数量、时间连续性、设备身份。</li>
+<li>角度覆盖：通过水平面磁场方向角计算有效角度覆盖范围。</li>
+<li>轨迹连续性：识别角度变化是否连续，避免只采集几个离散方向。</li>
+<li>累计旋转量：对角度变化进行展开处理，累计旋转路径，而不是只比较首尾状态。</li>
+<li>磁场模长：检查旋转期间磁场模长变化是否异常。</li>
+<li>空间覆盖：在适用场景下检查三轴方向分布及覆盖情况。</li>
+<li>操作质量：识别旋转不完整、速度过快和姿态变化不足。</li>
+<li>磁干扰：记录磁场突变和环境干扰证据。</li>
+</ol>
+<p>注意：如果只绕某一轴旋转，不能宣称完成了完整三维磁力计校准。应区分平面旋转检查与三维磁场覆盖检查。</p>
+
+<h3>9.5 重启和看门狗测试</h3>
+<ul>
+<li>记录每次重启的发起原因、重启前状态和恢复状态。</li>
+<li>每轮重启有独立编号和时间戳。</li>
+<li>区分人为断电、软件重启和看门狗复位。</li>
+<li>检查恢复后的设备识别和传感器数据。</li>
+<li>未完成规定次数不得 PASS。</li>
+<li>不能仅凭系统再次上线证明看门狗机制合格。</li>
+</ul>
+
+<h3>9.6 断电与掉电恢复测试</h3>
+<ul>
+<li>记录掉电前后硬件状态和存储数据。</li>
+<li>区分受控关机与突然断电。</li>
+<li>测试必须有明确操作提示及风险确认。</li>
+<li>不在没有硬件安全条件时自动控制电源。</li>
+<li>存储一致性检查与启动恢复检查分别出结果。</li>
+</ul>
+
+<h3>9.7 PWM 14 通道回环</h3>
+<ul>
+<li>建立通道配置表。</li>
+<li>逐通道记录输出指令和输入回读。</li>
+<li>验证通道映射、信号范围、变化响应和一致性。</li>
+<li>没有真实回环夹具时，只能记录输出侧状态，不能判定完整回环成功。</li>
+<li>避免在连接真实执行机构时输出危险信号。</li>
+<li>默认要求安全状态和人工确认。</li>
+</ul>
+
+<h3>9.8 UART、RC、CAN、Ethernet 动态测试</h3>
+<ul>
+<li>UART：检查波特率、收发方向、数据一致性、丢失和错误率。</li>
+<li>RC：检查通道数量、输入范围、更新时间、失联状态和通道变化。</li>
+<li>CAN：检查端口方向、帧匹配、丢帧、延迟和错误状态。</li>
+<li>Ethernet：检查链路协商、网络连通性、丢包和延迟。</li>
+<li>每个接口区分接口存在、静态状态、动态通信和压力测试。</li>
+</ul>
+
+<h3>9.9 蜂鸣器、LED、安全开关</h3>
+<ul>
+<li>建立明确的人工操作步骤。</li>
+<li>记录用户操作确认、预期现象和实际结果。</li>
+<li>没有传感器反馈时不能伪装成自动检测。</li>
+<li>人工确认、自动反馈和程序观察分别记录。</li>
+<li>安全开关检查不得绕过安全互锁。</li>
+</ul>
+
+<h3>9.10 温度、振动和 EMI</h3>
+<ul>
+<li>区分传感器温度和环境温度。</li>
+<li>记录测试环境、持续时间和设备状态。</li>
+<li>振动检测记录 RMS、峰值、频谱和频带能量。</li>
+<li>EMI 测试需要明确外部测试仪器、测试环境和判定依据。</li>
+<li>没有相应设备时不得把人工记录描述为自动检测。</li>
+</ul>
+
+<h3>9.11 验收标准</h3>
+<ul class="checklist">
+<li>磁力计完成一圈不会因为首尾接近而错误失败。</li>
+<li>六面加速度计的 WARN 不会无条件升级成 FAIL。</li>
+<li>高级检测明确区分自动检测与人工辅助检测。</li>
+<li>每项动态测试有操作指引、数据采集和完成条件。</li>
+<li>没有真实夹具时不会虚报接口回环通过。</li>
+<li>危险输出测试具有明确安全限制。</li>
+</ul>
+</section>
+
+<section>
+<h2>十、第七阶段：基础、深度、高级三级检测体系重新定义</h2>
+
+<h3>10.1 基础检测</h3>
+<p>定位：快速识别飞控板是否具备基本启动、通信、设备识别和关键传感器工作能力。</p>
+<table>
+<tr><th>分类</th><th>检测内容</th></tr>
+<tr><td>设备识别</td><td>板型、固件环境、硬件实例、接口能力</td></tr>
+<tr><td>启动状态</td><td>启动日志、启动异常、核心模块状态</td></tr>
+<tr><td>传感器存在</td><td>陀螺仪、加速度计、磁力计、气压计及适用的其他传感器</td></tr>
+<tr><td>基础数据</td><td>数据新鲜度、数据有效性、基础采样率</td></tr>
+<tr><td>基础通信</td><td>连接、心跳、设备身份</td></tr>
+<tr><td>基础存储</td><td>必要存储区域可访问性和安全只读检查</td></tr>
+<tr><td>基础接口</td><td>适用的 IO、CAN、Ethernet 和 SD 卡存在性检查</td></tr>
+</table>
+
+<h3>10.2 深度检测</h3>
+<p>定位：判断设备是否具有稳定、可信的运行表现，而不只是能够输出数据。</p>
+<table>
+<tr><th>分类</th><th>检测内容</th></tr>
+<tr><td>传感器统计</td><td>噪声、偏置、漂移、稳定性、采样连续性</td></tr>
+<tr><td>多实例对比</td><td>同类型传感器差异、设备身份、异常一致性</td></tr>
+<tr><td>参数系统</td><td>参数完整性、参数值和适用规格</td></tr>
+<tr><td>存储系统</td><td>容量、读写一致性、分区布局、恢复结果</td></tr>
+<tr><td>电源相关</td><td>电池读数完整性、电压稳定性及适用的电源证据</td></tr>
+<tr><td>通信接口</td><td>链路状态、通信质量、接口读写和错误统计</td></tr>
+</table>
+
+<h3>10.3 高级动态检测</h3>
+<p>定位：通过受控操作、动态输入和必要的外部测试夹具，检验硬件在真实工作条件下的响应能力。</p>
+<table>
+<tr><th>分类</th><th>检测内容</th></tr>
+<tr><td>姿态动态</td><td>六面加速度计、三轴陀螺仪旋转、磁力计覆盖</td></tr>
+<tr><td>恢复能力</td><td>重启恢复、看门狗观察、断电恢复</td></tr>
+<tr><td>输出输入</td><td>PWM、RC、UART 回环</td></tr>
+<tr><td>通信动态</td><td>CAN、Ethernet 动态通信</td></tr>
+<tr><td>人机反馈</td><td>蜂鸣器、LED、安全开关</td></tr>
+<tr><td>环境性能</td><td>温度、振动、EMI</td></tr>
+</table>
+
+<h3>10.4 分级规则</h3>
+<ul>
+<li>基础检测通过不代表深度检测通过。</li>
+<li>深度检测通过不代表高级动态测试通过。</li>
+<li>未执行高级检测不能宣传整机已完成全项目检测。</li>
+<li>报告必须分别显示三个级别的完成率和结论。</li>
+<li>用户可以根据实际硬件能力跳过不适用项目，但必须保留 SKIP 原因。</li>
+</ul>
+</section>
+
+<section>
+<h2>十一、第八阶段：统一检测任务注册与执行调度</h2>
+
+<h3>11.1 修改文件</h3>
+<span class="file">js-app/app/core/registry.js</span>
+<span class="file">js-app/app/core/dynamic.js</span>
+<span class="file">新增：js-app/app/core/test-registry.js</span>
+<span class="file">新增：js-app/app/core/test-runner.js</span>
+<span class="file">新增：js-app/app/core/test-dependencies.js</span>
+
+<h3>11.2 每个检测项必须具有统一定义</h3>
+<pre>
+{
+  "id": "sensor.gyro.noise",
+  "name": "陀螺仪噪声检测",
+  "level": "deep",
+  "platforms": ["PX4", "ArduPilot"],
+  "requiredCapability": ["gyro"],
+  "requiredData": ["gyro_samples"],
+  "preconditions": ["device_identified", "stationary"],
+  "timeoutMs": 10000,
+  "samplePolicy": {
+    "minimumSamples": 100,
+    "minimumDurationMs": 5000
+  },
+  "safety": {
+    "writesPersistentStorage": false,
+    "requiresFixture": false,
+    "requiresOperator": false
+  },
+  "judge": "gyro_noise_v1"
+}
+</pre>
+
+<h3>11.3 调度系统实现步骤</h3>
+<ol>
+<li>所有检测项使用唯一 ID。</li>
+<li>明确检测等级、适用平台和硬件能力要求。</li>
+<li>明确依赖关系，例如先识别设备，再测试设备数据。</li>
+<li>明确超时策略和取消策略。</li>
+<li>明确需要人工操作的检测项。</li>
+<li>明确会产生副作用的检测项。</li>
+<li>对检测项执行前后进行状态记录。</li>
+<li>禁止无依赖关系的任务互相覆盖共享数据。</li>
+<li>支持单项复测和整组复测。</li>
+<li>检测取消时安全终止任务并清理临时资源。</li>
+</ol>
+
+<h3>11.4 验收标准</h3>
+<ul class="checklist">
+<li>检测项目拥有唯一 ID 和统一元数据。</li>
+<li>执行顺序由依赖关系决定。</li>
+<li>超时、取消、失败和跳过均有独立状态。</li>
+<li>重复执行不会产生残留状态污染。</li>
+<li>单项复测不会改变其他检测项的原始证据。</li>
+</ul>
+</section>
+
+<section>
+<h2>十二、第九阶段：检测报告和证据追溯体系</h2>
+
+<h3>12.1 新增文件</h3>
+<span class="file">新增：js-app/app/core/test-session.js</span>
+<span class="file">新增：js-app/app/core/evidence-store.js</span>
+<span class="file">新增：js-app/app/core/report-builder.js</span>
+<span class="file">新增：js-app/app/core/report-schema.js</span>
+
+<h3>12.2 检测报告必须记录</h3>
+<ul>
+<li>检测会话 ID。</li>
+<li>检测开始和结束时间。</li>
+<li>飞控板型号、硬件版本和设备身份。</li>
+<li>PX4 或 ArduPilot 平台信息。</li>
+<li>固件版本和协议版本等检测环境信息。</li>
+<li>检测软件版本、代码提交号和配置版本。</li>
+<li>硬件 Profile 及阈值版本。</li>
+<li>检测项 ID、检测级别和执行状态。</li>
+<li>原始数据摘要、关键统计量和数据质量。</li>
+<li>判定规则、实际阈值和单位。</li>
+<li>PASS、WARN、FAIL、SKIP、ERROR 的原因。</li>
+<li>复测记录、人工确认记录和操作说明。</li>
+<li>外部测试夹具及环境信息（适用时）。</li>
+</ul>
+
+<h3>12.3 报告格式</h3>
+<p>至少提供机器可读 JSON 和用户可读 HTML 报告。若现有工程已有其他导出格式，应保留兼容性。</p>
+
+<h3>12.4 证据完整性</h3>
+<ul>
+<li>原始数据和最终结论分开保存。</li>
+<li>重新判定不得篡改原始测量数据。</li>
+<li>关键文件可计算哈希以识别后续修改。</li>
+<li>报告应能追溯到具体代码提交和阈值版本。</li>
+<li>未采集到的数据必须明确标记缺失。</li>
+<li>不能只保存一个 PASS/FAIL 字符串。</li>
+</ul>
+</section>
+
+<section>
+<h2>十三、第十阶段：界面与操作流程改造</h2>
+
+<h3>13.1 修改文件</h3>
+<span class="file">js-app/app/views/basic.js</span>
+<span class="file">js-app/app/views/advanced.js</span>
+<span class="file">新增：js-app/app/views/deep.js（如现有架构需要独立深度检测页）</span>
+<span class="file">新增：js-app/app/views/test-detail.js</span>
+<span class="file">新增：js-app/app/views/report.js</span>
+
+<h3>13.2 基础检测界面</h3>
+<ul>
+<li>展示检测设备、连接状态、基础检测进度。</li>
+<li>每个检测项显示名称、当前状态和简要原因。</li>
+<li>必需检测项与可选检测项视觉区分。</li>
+<li>设备缺失时显示缺失设备名称和预期位置。</li>
+<li>不把未执行项目隐藏起来。</li>
+</ul>
+
+<h3>13.3 深度检测界面</h3>
+<ul>
+<li>显示传感器统计指标。</li>
+<li>显示采样数量、数据质量和有效时间窗口。</li>
+<li>显示阈值与实际测量值。</li>
+<li>允许对符合条件的项目进行复测。</li>
+<li>展示异常来源和可能原因，但不能把推测写成确定故障。</li>
+</ul>
+
+<h3>13.4 高级检测界面</h3>
+<ul>
+<li>按步骤提示用户完成姿态、旋转、回环和人工检查。</li>
+<li>实时展示数据是否足够。</li>
+<li>显示当前步骤、剩余步骤和完成条件。</li>
+<li>危险操作前要求用户确认安全条件。</li>
+<li>人工确认结果单独记录。</li>
+</ul>
+
+<h3>13.5 报告界面</h3>
+<ul>
+<li>展示整机总体结果。</li>
+<li>分别展示基础、深度、高级三个等级。</li>
+<li>提供失败项、警告项和未完成项摘要。</li>
+<li>允许展开单项证据和原始数据摘要。</li>
+<li>提供报告导出和检测记录追溯入口。</li>
+</ul>
+
+<h3>13.6 验收标准</h3>
+<ul class="checklist">
+<li>用户能清楚区分检测未执行、检测失败和检测不适用。</li>
+<li>每个异常结果能展开查看原因。</li>
+<li>高级检测具备明确操作指导。</li>
+<li>界面不会自行覆盖核心判定结果。</li>
+<li>基础、深度、高级三级结果独立呈现。</li>
+</ul>
+</section>
+
+<section>
+<h2>十四、第十一阶段：测试体系全面建设</h2>
+<p><span class="badge p0">P0</span></p>
+
+<h3>14.1 当前测试体系需要补齐的方面</h3>
+<p>现有工具脚本包含 ArduPilot、实例归属、采样率模型、Readiness 等测试，但核心 PX4 传感器、动态算法、存储、硬件接口和 CAN 逻辑的自动化覆盖仍需加强。</p>
+
+<h3>14.2 新增测试文件建议</h3>
+<span class="file">js-app/tools/test-device-inventory.mjs</span>
+<span class="file">js-app/tools/test-device-identity.mjs</span>
+<span class="file">js-app/tools/test-data-quality.mjs</span>
+<span class="file">js-app/tools/test-judgment-engine.mjs</span>
+<span class="file">js-app/tools/test-px4-sensors.mjs</span>
+<span class="file">js-app/tools/test-ap-sensors.mjs</span>
+<span class="file">js-app/tools/test-storage-safety.mjs</span>
+<span class="file">js-app/tools/test-can-loopback.mjs</span>
+<span class="file">js-app/tools/test-dynamic-accel.mjs</span>
+<span class="file">js-app/tools/test-dynamic-mag.mjs</span>
+<span class="file">js-app/tools/test-dynamic-gyro.mjs</span>
+<span class="file">js-app/tools/test-report-schema.mjs</span>
+<span class="file">js-app/tools/test-regression.mjs</span>
+
+<h3>14.3 必须覆盖的测试类型</h3>
+<table>
+<tr><th>测试类型</th><th>测试目标</th></tr>
+<tr><td>单元测试</td><td>单个算法、阈值和状态转换</td></tr>
+<tr><td>边界测试</td><td>阈值上下边界、空数据、极端值</td></tr>
+<tr><td>异常注入</td><td>传感器缺失、数据冻结、NaN、断流</td></tr>
+<tr><td>实例测试</td><td>多个设备、实例编号不连续、设备错配</td></tr>
+<tr><td>回归测试</td><td>保证旧功能未因整改发生错误退化</td></tr>
+<tr><td>集成测试</td><td>数据采集、检测执行、判定和报告完整链路</td></tr>
+<tr><td>硬件实测</td><td>真实飞控板和外部夹具验证</td></tr>
+</table>
+
+<h3>14.4 P0 缺陷必须建立专用回归测试</h3>
+<ol>
+<li>预期三颗陀螺仪、实际只有两颗发布数据：缺失项必须被发现。</li>
+<li>实例编号 #0、#2：不能发生错误重排。</li>
+<li>磁力计完整 360°：不能因为首尾相似而失败。</li>
+<li>磁力计只旋转 90°：不能冒充完整 360°。</li>
+<li>六面加速度计某面 WARN：不能被自动升级成 FAIL。</li>
+<li>陀螺仪噪声异常：不能在运动门控中被错误跳过。</li>
+<li>单个 CAN 端口活动：不能判定双向回环通过。</li>
+</ol>
+
+<h3>14.5 建立统一测试命令</h3>
+<p>在 <code>package.json</code> 中建立统一测试入口，按实际测试文件组织。</p>
+<pre>
+{
+  "scripts": {
+    "test": "node tools/run-tests.mjs",
+    "test:unit": "node tools/run-tests.mjs --group unit",
+    "test:integration": "node tools/run-tests.mjs --group integration",
+    "test:regression": "node tools/run-tests.mjs --group regression",
+    "test:hardware": "node tools/run-tests.mjs --group hardware"
+  }
+}
+</pre>
+<p>上述命令是目标设计。具体实现时必须检查项目当前的运行环境、模块格式、依赖和脚本约定，不得直接覆盖原有 scripts。</p>
+
+<h3>14.6 验收标准</h3>
+<ul class="checklist">
+<li>所有 P0 缺陷都有自动化回归测试。</li>
+<li>核心算法具备正常、异常和边界测试。</li>
+<li>测试失败会以非零退出码报告。</li>
+<li>测试结果能明确说明通过数量和失败数量。</li>
+<li>测试执行不会连接真实硬件并意外写入数据。</li>
+<li>硬件实测与模拟测试明确区分。</li>
+</ul>
+</section>
+
+<section>
+<h2>十五、第十二阶段：硬件实测、故障注入和阈值验证</h2>
+
+<h3>15.1 建立测试矩阵</h3>
+<p>必须至少覆盖以下设备状态，不能仅凭模拟数据宣布工程完成。</p>
+<table>
+<tr><th>场景</th><th>验证内容</th></tr>
+<tr><td>正常板</td><td>全部预期设备能够识别，基本指标稳定</td></tr>
+<tr><td>传感器缺失</td><td>预期设备缺失能够被发现</td></tr>
+<tr><td>传感器断流</td><td>新鲜度和断流检测有效</td></tr>
+<tr><td>传感器冻结</td><td>数据重复、静态冻结能被识别</td></tr>
+<tr><td>数据异常</td><td>NaN、Infinity、极端值处理正确</td></tr>
+<tr><td>多实例错配</td><td>设备身份与检测项目匹配</td></tr>
+<tr><td>接口断开</td><td>物理链路异常不会被错误 PASS</td></tr>
+<tr><td>存储异常</td><td>读写失败、恢复失败能够被识别</td></tr>
+<tr><td>操作不完整</td><td>高级检测能够正确提示用户操作不足</td></tr>
+</table>
+
+<h3>15.2 阈值验证流程</h3>
+<ol>
+<li>确认目标飞控板型号和传感器芯片。</li>
+<li>收集芯片数据手册、硬件设计规格和适用平台说明。</li>
+<li>记录正常硬件样本。</li>
+<li>记录已知异常硬件样本。</li>
+<li>在一致的采样条件下比较正常和异常数据。</li>
+<li>确定 WARN 和 FAIL 的候选阈值。</li>
+<li>评估误报率、漏报率和环境影响。</li>
+<li>将通过验证的阈值标记为已验证。</li>
+<li>无法验证的阈值继续标记为经验阈值或待验证。</li>
+</ol>
+
+<h3>15.3 必须形成的实测材料</h3>
+<ul>
+<li>测试设备清单。</li>
+<li>硬件版本和传感器型号。</li>
+<li>测试环境和连接方式。</li>
+<li>正常样本和故障样本。</li>
+<li>每个测试项的原始数据。</li>
+<li>算法判定结果。</li>
+<li>人工复核结论。</li>
+<li>误报、漏报和边界案例记录。</li>
+</ul>
+
+<div class="warning">
+模拟测试只能证明程序在给定输入下按预期工作，不能证明真实硬件的故障检出率。没有真实板卡和已知故障样本时，不能把阈值标记为已经完成硬件验证。
+</div>
+</section>
+
+<section>
+<h2>十六、第十三阶段：文档、版本和工程规范</h2>
+
+<h3>16.1 需要建立或更新的文档</h3>
+<ul>
+<li><strong>README：</strong>项目用途、安装、运行和检测能力。</li>
+<li><strong>ARCHITECTURE：</strong>系统架构、模块职责和数据流。</li>
+<li><strong>DETECTION-MATRIX：</strong>检测项目、平台、硬件要求和判定条件。</li>
+<li><strong>HARDWARE-PROFILES：</strong>支持板型和预期硬件清单。</li>
+<li><strong>THRESHOLDS：</strong>阈值、来源、适用范围和验证状态。</li>
+<li><strong>TEST-PLAN：</strong>单元、集成、回归和硬件实测计划。</li>
+<li><strong>SAFETY：</strong>持久化写入、接口输出和人工操作安全要求。</li>
+<li><strong>RELEASE-CHECKLIST：</strong>发布前验收清单。</li>
+<li><strong>CHANGELOG：</strong>每次代码和检测规则变化记录。</li>
+</ul>
+
+<h3>16.2 版本管理规则</h3>
+<ol>
+<li>检测软件版本、硬件 Profile 版本和阈值版本分别管理。</li>
+<li>每次发布记录 Git commit。</li>
+<li>每次阈值变更记录变更原因和验证证据。</li>
+<li>每次新增检测项必须更新检测矩阵。</li>
+<li>每次删除或改变旧检测项必须记录兼容性影响。</li>
+<li>文档版本不得落后于实际代码状态。</li>
+</ol>
+</section>
+
+<section>
+<h2>十七、完整实施顺序与交付里程碑</h2>
+
+<p>所有修改应集中在一个有明确边界的工程实施周期内完成。实施期间允许内部运行测试和修复，但不在每个小阶段结束时把项目宣称为最终完成。全部整改完成后，统一开展最终审计。</p>
+
+<table>
+<tr><th>阶段</th><th>工作内容</th><th>主要交付物</th><th>完成条件</th></tr>
+<tr><td>0</td><td>重新读取仓库、确认分支和基线</td><td>文件清单、基线记录</td><td>代码版本明确</td></tr>
+<tr><td>1</td><td>硬件 Profile 和设备清单</td><td>设备拓扑模块</td><td>设备缺失可被发现</td></tr>
+<tr><td>2</td><td>数据采集和质量控制</td><td>统一测量模型</td><td>无效数据无法 PASS</td></tr>
+<tr><td>3</td><td>判定引擎</td><td>统一结果模型</td><td>状态语义一致</td></tr>
+<tr><td>4</td><td>PX4 基础检测</td><td>PX4 检测整改</td><td>原有项目全部重新验证</td></tr>
+<tr><td>5</td><td>ArduPilot 检测</td><td>AP 检测整改</td><td>参数、传感器和接口判定可靠</td></tr>
+<tr><td>6</td><td>高级动态检测</td><td>动态算法整改</td><td>核心算法缺陷修复</td></tr>
+<tr><td>7</td><td>检测注册和调度</td><td>统一执行器</td><td>检测流程可追踪</td></tr>
+<tr><td>8</td><td>报告和证据体系</td><td>JSON/HTML 报告</td><td>结果可追溯</td></tr>
+<tr><td>9</td><td>界面升级</td><td>三级检测界面</td><td>状态展示准确</td></tr>
+<tr><td>10</td><td>自动化测试</td><td>统一测试套件</td><td>回归测试通过</td></tr>
+<tr><td>11</td><td>真实硬件验证</td><td>实测报告</td><td>验证边界明确</td></tr>
+<tr><td>12</td><td>文档和版本规范</td><td>工程文档</td><td>文档与代码一致</td></tr>
+<tr><td>13</td><td>全仓最终审计</td><td>最终审计报告</td><td>所有交付门槛满足</td></tr>
+</table>
+
+<h3>17.1 实施过程中的强制要求</h3>
+<ol>
+<li>实施前重新读取所有相关源文件，确认最新代码。</li>
+<li>先整理文件依赖和调用关系，再开始跨模块修改。</li>
+<li>一次性完成全部计划范围内的代码改造。</li>
+<li>每个模块内部可以运行测试，但不能以局部测试通过替代最终审计。</li>
+<li>不擅自扩大范围，不引入固件烧录或升级功能。</li>
+<li>不删除未确认用途的原有代码。</li>
+<li>每个新模块必须有测试和文档。</li>
+<li>发现原计划未覆盖的问题时，记录后纳入整改范围，不能绕过。</li>
+<li>无法在没有真实硬件的情况下验证的内容，明确标记为待实测。</li>
+<li>最终审计前冻结代码修改，记录审计提交号。</li>
+</ol>
+</section>
+
+<section>
+<h2>十八、最终审计方案</h2>
+<p><span class="badge p0">最终交付门槛</span></p>
+
+<h3>18.1 第一轮：代码静态审计</h3>
+<ul>
+<li>检查所有检测项是否都有唯一 ID。</li>
+<li>检查是否存在重复检测、失效检测和未注册检测。</li>
+<li>检查设备清单是否覆盖所有应有硬件。</li>
+<li>检查实例身份映射是否正确。</li>
+<li>检查所有判定是否经过统一引擎。</li>
+<li>检查是否存在缺少数据仍 PASS 的路径。</li>
+<li>检查阈值是否有来源、单位和版本。</li>
+<li>检查所有异常路径和错误处理。</li>
+<li>检查持久化写入是否有授权和恢复保护。</li>
+</ul>
+
+<h3>18.2 第二轮：自动化测试审计</h3>
+<ul>
+<li>运行全部单元测试。</li>
+<li>运行全部集成测试。</li>
+<li>运行全部 P0 回归测试。</li>
+<li>运行数据异常和故障注入测试。</li>
+<li>运行报告格式和证据完整性测试。</li>
+<li>检查测试命令是否能完整覆盖所有测试文件。</li>
+</ul>
+
+<h3>18.3 第三轮：检测项目逐项审计</h3>
+<p>每个检测项必须逐项检查以下十个问题：</p>
+<ol>
+<li>检测对象是否真实存在于适用硬件清单中？</li>
+<li>是否存在设备缺失却没有生成检测项的情况？</li>
+<li>数据是否来自正确的设备实例？</li>
+<li>数据是否足够新鲜、有效和完整？</li>
+<li>算法是否符合物理意义？</li>
+<li>阈值是否有依据且适用于目标设备？</li>
+<li>PASS、WARN、FAIL、SKIP 是否合理？</li>
+<li>异常时是否有复测和证据？</li>
+<li>是否有自动化测试覆盖？</li>
+<li>是否存在真实硬件验证证据？</li>
+</ol>
+
+<h3>18.4 第四轮：硬件实测审计</h3>
+<ul>
+<li>正常板卡测试。</li>
+<li>已知异常板卡测试。</li>
+<li>传感器缺失和断流测试。</li>
+<li>存储与接口异常测试。</li>
+<li>高级动态操作测试。</li>
+<li>人工操作和自动采集一致性测试。</li>
+</ul>
+
+<h3>18.5 最终交付物</h3>
+<table>
+<tr><th>交付物</th><th>内容</th></tr>
+<tr><td>完整代码</td><td>全部检测模块、公共模块、界面和测试代码</td></tr>
+<tr><td>检测矩阵</td><td>每个检测项目、适用平台、判定条件和限制</td></tr>
+<tr><td>硬件 Profile</td><td>板型、设备清单和能力配置</td></tr>
+<tr><td>阈值规范</td><td>阈值来源、单位、适用条件和验证状态</td></tr>
+<tr><td>自动化测试报告</td><td>单元、集成、回归、异常注入测试结果</td></tr>
+<tr><td>硬件实测报告</td><td>真实设备和已知异常样本的验证结果</td></tr>
+<tr><td>最终审计报告</td><td>缺陷清单、风险等级、修复情况和剩余限制</td></tr>
+<tr><td>版本说明</td><td>Git commit、软件版本、Profile 和阈值版本</td></tr>
+</table>
+</section>
+
+<section>
+<h2>十九、最终工程验收门槛</h2>
+
+<h3>19.1 必须全部满足的代码门槛</h3>
+<ul class="checklist">
+<li>P0 缺陷全部修复。</li>
+<li>P0 缺陷全部有自动化回归测试。</li>
+<li>设备预期清单不再依赖当前发布者数量生成。</li>
+<li>设备实例不会发生错误重排。</li>
+<li>数据质量检查覆盖所有关键检测项。</li>
+<li>统一判定引擎能够防止缺少证据的 PASS。</li>
+<li>磁力计 360°算法已修复并有完整回归测试。</li>
+<li>六面加速度计状态聚合逻辑正确。</li>
+<li>ArduPilot 运动门控与噪声判定不再冲突。</li>
+<li>CAN 测试具有明确的方向和路径证据。</li>
+<li>存储测试有安全保护和恢复机制。</li>
+<li>报告可以追溯到检测数据和代码版本。</li>
+</ul>
+
+<h3>19.2 必须满足的工程门槛</h3>
+<ul class="checklist">
+<li>基础、深度、高级检测体系边界明确。</li>
+<li>所有检测项有统一定义和唯一 ID。</li>
+<li>所有必需检测项均能追踪执行状态。</li>
+<li>测试套件具有统一入口。</li>
+<li>文档与代码版本一致。</li>
+<li>没有未经说明的功能退化。</li>
+<li>没有引入本次禁止的固件烧录或升级功能。</li>
+</ul>
+
+<h3>19.3 必须明确区分的完成状态</h3>
+<table>
+<tr><th>完成状态</th><th>允许使用的结论</th></tr>
+<tr><td>代码整改完成</td><td>代码结构和检测逻辑已按计划修改</td></tr>
+<tr><td>自动化验证完成</td><td>模拟和自动化测试达到验收要求</td></tr>
+<tr><td>硬件验证完成</td><td>目标真实硬件及测试夹具已完成验证</td></tr>
+<tr><td>工程交付完成</td><td>代码、测试、文档、证据和审计均通过</td></tr>
+</table>
+
+<div class="danger">
+<strong>严禁把“代码修改完成”写成“检测系统已经通过真实硬件验证”。</strong>
+只有实际完成硬件验证，才可以对相应板型、传感器和检测能力作出真实硬件层面的合格声明。
+</div>
+</section>
+
+<section>
+<h2>二十、执行指令与最终工作边界</h2>
+
+<h3>20.1 后续执行的总指令</h3>
+<ol>
+<li>重新读取 GitHub 仓库最新分支和完整文件树。</li>
+<li>确认当前代码是否与本计划使用的审计基线一致。</li>
+<li>逐个读取所有涉及的源码、配置、测试和文档。</li>
+<li>根据真实代码结构调整本计划中的具体文件路径，但不得缩小整改目标。</li>
+<li>完成所有公共基础设施、PX4、ArduPilot、高级动态检测的代码修改。</li>
+<li>完成界面、报告、测试、文档和版本信息同步。</li>
+<li>运行完整自动化测试，修复全部由修改引入的回归问题。</li>
+<li>冻结完整代码，形成唯一待审计提交。</li>
+<li>对整个仓库进行一次全面、独立的最终审计。</li>
+<li>输出完整整改清单、测试结果、遗留问题和工程交付结论。</li>
+</ol>
+
+<h3>20.2 本次改造不允许出现的情况</h3>
+<ul>
+<li>只修复最明显的几个 Bug，就宣布全部整改完成。</li>
+<li>只修改界面而不修复底层检测算法。</li>
+<li>只修改检测算法而不补充测试。</li>
+<li>只通过模拟数据测试就宣布真实硬件检测合格。</li>
+<li>把无法检测、无法采集或未完成操作统一标记为 PASS。</li>
+<li>为了减少失败数量而放宽阈值或隐藏检测项。</li>
+<li>将人工辅助检查包装成自动检测。</li>
+<li>在没有依据时虚构硬件规格、传感器数量和阈值。</li>
+<li>擅自删除原有检测能力。</li>
+<li>加入固件烧录、升级和刷机相关功能。</li>
+</ul>
+
+<h3>20.3 最终项目定位</h3>
+<p>完成改造后，Pixhawk Tester 应成为一套面向 Pixhawk 飞控硬件的工程检测平台，具备以下能力：</p>
+<ul>
+<li>按硬件型号识别应检测的设备。</li>
+<li>准确识别传感器实例和接口。</li>
+<li>执行基础功能检查。</li>
+<li>执行深度数据质量和稳定性检测。</li>
+<li>执行高级动态和人工辅助检测。</li>
+<li>对检测数据进行统计、分析和统一判定。</li>
+<li>保留完整的检测证据和历史记录。</li>
+<li>通过自动化测试和真实硬件测试持续验证检测能力。</li>
+<li>能够增加新飞控型号、新传感器和新检测项目。</li>
+<li>能够明确说明每个检测结论的可信范围和限制。</li>
+</ul>
+
+<div class="note">
+<strong>最终原则：</strong>
+不以检测项目数量衡量系统水平，而以检测覆盖是否完整、数据是否可靠、算法是否正确、判定是否可信、异常是否能被发现、证据是否能够复核来衡量工程质量。
+</div>
+</section>
+
+</main>
+
+<footer>
+<div class="footer-inner">
+<p>Pixhawk Tester 检测系统工程化改造计划 V1.0</p>
+<p>范围：硬件检测体系整改，不包含固件烧录、升级和刷机。</p>
+<p>执行方式：完整实施 → 全量自动化验证 → 代码冻结 → 全仓最终审计。</p>
+<p>本计划是工程实施基准，不代表尚未执行的代码整改或硬件验证已经完成。</p>
+</div>
+</footer>
+
+</body>
+</html>

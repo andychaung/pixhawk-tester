@@ -11,6 +11,8 @@
 
 import { stripAnsi } from './link.js';
 import { peerRelation, relationNote, PEER_MODE } from './instances.js';
+import { assessSnapshot, qualityGate } from './data-quality.js';
+import { createSampleBuffer } from './sample-buffer.js';
 
 export const PASS = 'PASS';
 export const FAIL = 'FAIL';
@@ -88,8 +90,16 @@ const TEMP_MAX = 85.0;
 const GPS_RATE_MIN = 2.0;
 const BATT_AGE_MAX = 3.0;
 
+// 数据质量阈值（改造计划 5）：全部 EMPIRICAL / UNVERIFIED——硬件实测（阶段 11）
+// 完成前不得标记为已验证，也不得包装成厂商规格（计划 6.4）。
+export const VEC_QUALITY_POLICY = { maxAgeSec: 2.0, minSamples: 8, requiredValues: 3, source: 'EMPIRICAL', validationStatus: 'UNVERIFIED' };
+export const BARO_QUALITY_POLICY = { maxAgeSec: 0.2, minSamples: null, requiredValues: 1, source: 'EMPIRICAL', validationStatus: 'UNVERIFIED' };
+export const GPS_QUALITY_POLICY = { maxAgeSec: 1.5, minSamples: null, requiredValues: 0, source: 'EMPIRICAL', validationStatus: 'UNVERIFIED' };
+export const BATT_QUALITY_POLICY = { maxAgeSec: BATT_AGE_MAX, minSamples: null, requiredValues: 1, source: 'EMPIRICAL', validationStatus: 'UNVERIFIED' };
+
 export function clearSensorCache(state) {
   state.sensorCache = new Map();
+  state.sensorFetchedAt = new Map();   // 快照实际获取时刻（陈旧缓存检测，计划 5.3-1）
 }
 
 const NUM = '([-+]?(?:nan|inf|\\d+(?:\\.\\d*)?(?:\\.\\d+)?(?:[eE][-+]?\\d+)?))';
@@ -309,6 +319,10 @@ export async function sampleTopic(conn, state, topic, { force = false } = {}) {
   const out = await conn.sendNshCommand(`listener ${topic}`, { timeout: 6.0 });
   const map = parseListener(out);
   state.sensorCache.set(topic, map);
+  // 记录真实获取时刻：缓存命中时不得刷新，否则缓存驻留时间丢失，
+  // 旧快照会因平台 age 不增长而冒充新数据（计划 5.3-1 新鲜度）。
+  state.sensorFetchedAt ||= new Map();
+  state.sensorFetchedAt.set(topic, Date.now());
   return map;
 }
 
@@ -330,10 +344,20 @@ export function apSampleTopic(t, topic) {
   const last = recs[recs.length - 1];
   const v = last[key];
   const age = (Date.now() - last.t) / 1000;
+  // 采样窗口统计（计划 5.3）：时长/率/断流/回拨/非法轴值——
+  // MAVLink 传输频率不等于传感器采样率，这里按记录到达时刻统计传输侧口径。
+  const buf = createSampleBuffer({ maxGapMs: 1500 });
+  let invalidAxes = 0;
+  for (const r of recs) {
+    buf.push(1, r.t);
+    for (const x of r[key]) if (typeof x !== 'number' || !Number.isFinite(x)) invalidAxes++;
+  }
+  const ws = buf.stats();
   return {
     0: {
       x: v[0], y: v[1], z: v[2],
       age,
+      ts: last.t,
       temperature: last.tempSrc === 'imu' ? last.temp : null,
       pressure: last.press,
       _raw: `MAVLink ${src.name} ${last.t ? new Date(last.t).toISOString() : ''}`,
@@ -344,6 +368,15 @@ export function apSampleTopic(t, topic) {
       error_count: null,
       clip: null,
       samples: recs.length,
+      _windowStats: {
+        count: recs.length,
+        durationMs: ws.durationMs,
+        rateHz: ws.rateHz,
+        invalidCount: invalidAxes,
+        gaps: ws.gaps,
+        regressions: ws.regressions,
+        maxGapMsSeen: ws.maxGapMsSeen,
+      },
     },
   };
 }
@@ -740,23 +773,41 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
 
   if (topicRates[instance] === undefined) {
     const avail = Object.keys(topicRates).sort().join(',') || '无';
+    // 计划 7.5：链路/固件配置问题不得被解释为该路器件硬件故障；缺数据 → 明确待复测。
+    if (Object.keys(table).length === 0) {
+      // uorb top 整表为空 = 链路或 Shell 未就绪：无器件证据，不判硬件
+      return { name, status: SKIP, device: '',
+        evidence: { kind, instance, topic, metric: '数据源不可用', peerMode: '', peerNote: '', peers: [] },
+        detail: `uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件`
+          + '（数据源不可用 ≠ 该路异常），待复测' };
+    }
+    if (table[topic] === undefined) {
+      // 整个 topic 不发布 = 固件配置或驱动问题：不解释为该路 IMU 硬件故障
+      const miss0 = missingDevice(registry, topic, state, instMap);
+      return { name, status: SKIP, device: miss0.model,
+        evidence: { kind, instance, topic, metric: 'topic 未发布', peerMode: '', peerNote: '', peers: [] },
+        detail: `固件未发布 ${topic}（固件配置或驱动问题，不判该路硬件故障）——待复测/查固件配置`
+          + `（uorb top 仅见实例 ${avail}）${miss0.text ? `；${miss0.text}` : ''}` };
+    }
+    // topic 在发布、该实例缺席：链路已被同主题兄弟实例证明存活 → 本路局部异常（未焊/未驱动/该实例失效）
     const miss = missingDevice(registry, topic, state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
-    const hint = Object.keys(table).length ? '' : '（uorb top 表为空：链路忙或 shell 未就绪，请重试）';
     return { name, status: FAIL, device: miss.model,
       evidence: { kind, instance, topic, metric: '实例不存在', peerMode: '', peerNote: '', peers: [] },
       detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）不存在`
-        + `（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${missTxt}${hint}` };
+        + `（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${missTxt}` };
   }
 
   if (!instMap || instMap[instance] === undefined) {
+    // uorb top 说该实例在发布、listener 快照却取不到 → 链路瞬时/解析问题：
+    // 缺数据按待复测处理，不当成该路器件故障（计划 7.5）
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
     const miss = missingDevice(registry, topic, state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
-    return { name, status: FAIL, device: miss.model,
-      evidence: { kind, instance, topic, metric: '无数据', peerMode: '', peerNote: '', peers: [] },
-      detail: `uorb 实例 ${instance}（=项目名 #${instance + 1}）无数据`
-        + `（listener 快照仅见实例 ${avail}）${missTxt}` };
+    return { name, status: SKIP, device: miss.model,
+      evidence: { kind, instance, topic, metric: '快照无数据', peerMode: '', peerNote: '', peers: [] },
+      detail: `uorb top 显示实例 ${instance} 在发布，但 listener 快照取不到该实例`
+        + `（快照仅见实例 ${avail}；链路瞬时问题或解析失败）——待复测，不判该路器件故障${missTxt}` };
   }
 
   const rate = topicRates[instance];
@@ -843,6 +894,29 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       text: p.v.text || '',
     })),
   };
+
+  // 数据质量门控（计划 5）：先做统一质量检查，证据挂测量模型（可追溯）；
+  // 质量不合格（STALE/INVALID/INSUFFICIENT/身份不符）不得进入内容判定或 PASS。
+  const meas = assessSnapshot({
+    sample: instMap[instance],
+    metric: `${kind}_sample`,
+    unit,
+    source: state?.apTelemetry ? 'MAVLINK' : 'PX4_LISTENER',
+    topic, instance,
+    rateHz: rate,
+    policy: VEC_QUALITY_POLICY,
+    fetchedAtMs: state?.sensorFetchedAt?.get(topic) ?? null,
+    windowStats: instMap[instance]?._windowStats || null,
+  });
+  if (meas) evidence.measurement = meas;
+  const qGate = meas ? qualityGate(meas) : null;
+  if (qGate) {
+    const content = [...fails, ...warns, ...notes];
+    return {
+      name, status: qGate.status, device: devModel, evidence,
+      detail: `${devLead}${qGate.detail}${content.length ? `；内容判据：${content.join('；')}` : ''}`,
+    };
+  }
 
   if (fails.length) {
     return { name, status: FAIL, device: devModel, evidence,
@@ -1036,6 +1110,29 @@ export async function testBaro(conn, state, instance) {
         text: Number.isFinite(instMap[i]?.pressure) ? `${instMap[i].pressure.toFixed(1)} Pa` : '无数据',
       })),
   };
+  // 数据质量门控（计划 5）：证据挂测量模型；质量不合格不得进入内容判定或 PASS
+  const meas = assessSnapshot({
+    sample: s,
+    metric: 'pressure',
+    unit: 'Pa',
+    source: state?.apTelemetry ? 'MAVLINK' : 'PX4_LISTENER',
+    topic: 'sensor_baro',
+    instance,
+    rateHz: rate,
+    policy: BARO_QUALITY_POLICY,
+    fetchedAtMs: state?.sensorFetchedAt?.get('sensor_baro') ?? null,
+    windowStats: s._windowStats || null,
+  });
+  if (meas) evidence.measurement = meas;
+  const qGate = meas ? qualityGate(meas) : null;
+  if (qGate) {
+    const content = [...fails, ...warns, ...notes];
+    return {
+      name, status: qGate.status, device: devModel, evidence,
+      detail: `${devLead}${qGate.detail}${content.length ? `；内容判据：${content.join('；')}` : ''}`,
+    };
+  }
+
   if (fails.length) {
     return { name, status: FAIL, device: devModel, evidence,
       detail: `${devLead}${[...fails, ...warns, ...notes].join('；')} (${detail}${note})` };
@@ -1069,13 +1166,35 @@ export async function testGps(conn, state, instance) {
     return { name, status: FAIL, detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）` };
   }
   const s = instMap[instance];
+  // 数据质量（计划 5）：GPS 数值字段（fix_type/satellites）由下方 numField 单独取，
+  // 质量模型聚焦新鲜度与来源；结论一律带可追溯测量证据。
+  const meas = assessSnapshot({
+    sample: s,
+    metric: 'gps_frame',
+    unit: '',
+    source: state?.apTelemetry ? 'MAVLINK' : 'PX4_LISTENER',
+    topic: 'sensor_gps',
+    instance,
+    rateHz: rate,
+    policy: GPS_QUALITY_POLICY,
+    fetchedAtMs: state?.sensorFetchedAt?.get('sensor_gps') ?? null,
+    windowStats: s._windowStats || null,
+  });
   const fails = [];
   if (rate < GPS_RATE_MIN) fails.push(`发布率 ${rate} Hz < ${GPS_RATE_MIN} Hz`);
   if (s.age === null || s.age === undefined || s.age > 1.5) fails.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
-  if (fails.length) return { name, status: FAIL, detail: fails.join('；') };
+  if (fails.length) {
+    return { name, status: FAIL, evidence: meas ? { measurement: meas } : {},
+      detail: fails.join('；') };
+  }
+  const qGate = meas ? qualityGate(meas) : null;
+  if (qGate) {
+    return { name, status: qGate.status, evidence: { measurement: meas }, detail: qGate.detail };
+  }
   const fix = numField(s, 'fix_type');
   const sats = numField(s, 'satellites_visible');
-  return { name, status: PASS, detail: `GPS 在位并以 ${rate} Hz 更新`
+  return { name, status: PASS, evidence: meas ? { measurement: meas } : {},
+    detail: `GPS 在位并以 ${rate} Hz 更新`
     + `（定位类型 ${fix ?? '?'}/可见卫星 ${sats !== null ? Math.trunc(sats) : '?'}；${s.age.toFixed(2)}s 内有帧）` };
 }
 
@@ -1100,12 +1219,31 @@ export async function testBattery(conn, state) {
     if (s.age === null || s.age === undefined || s.age > BATT_AGE_MAX) {
       return { name, status: FAIL, detail: `电压 ${v.toFixed(2)} V 但数据不新鲜（${s.age ?? '?'}s 前更新）` };
     }
+    // 数据质量（计划 5）：电压测量挂统一质量模型，结论可追溯
+    const meas = assessSnapshot({
+      sample: s,
+      metric: 'voltage_v',
+      unit: 'V',
+      source: state?.apTelemetry ? 'MAVLINK' : 'PX4_LISTENER',
+      topic: 'battery_status',
+      instance: inst,
+      rateHz: rates[inst] ?? null,
+      values: [v],
+      policy: BATT_QUALITY_POLICY,
+      fetchedAtMs: state?.sensorFetchedAt?.get('battery_status') ?? null,
+      windowStats: s._windowStats || null,
+    });
+    const qGate = meas ? qualityGate(meas) : null;
+    if (qGate) {
+      return { name, status: qGate.status, evidence: { measurement: meas }, detail: qGate.detail };
+    }
     const extra = [];
     const cur = numField(s, 'current_a');
     const rem = numField(s, 'remaining');
     if (cur !== null) extra.push(`电流 ${cur.toFixed(2)} A`);
     if (rem !== null && rem >= 0) extra.push(`电量 ${(rem * 100).toFixed(0)}%`);
-    return { name, status: PASS, detail: `电压 ${v.toFixed(2)} V${extra.length ? `, ${extra.join(' ')}` : ''}（${s.age.toFixed(2)}s 内有帧）` };
+    return { name, status: PASS, evidence: meas ? { measurement: meas } : {},
+      detail: `电压 ${v.toFixed(2)} V${extra.length ? `, ${extra.join(' ')}` : ''}（${s.age.toFixed(2)}s 内有帧）` };
   }
   return { name, status: FAIL, detail: 'battery_status 无 voltage_v 字段' };
 }

@@ -7,111 +7,303 @@ import { testCanLoopback } from './can.js';
 import { buildApGroups, ensureApTelemetry } from './ardupilot.js';
 import { FW } from './fwdetect.js';
 import { defaultTopology } from './topology.js';
+import { profileForTopology } from './hardware-profile.js';
+import { buildExpectedInventory, diffInventory } from './device-inventory.js';
+import { alignInstances } from './device-identity.js';
+import { dependencyOrder } from './test-dependencies.js';
+import { executeItem } from './test-runner.js';
 
 export const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'gps', 'battery', 'storage', 'hardware', 'can'];
 
 /**
- * 按探测到的拓扑生成检测项目组。
- * 路数（陀螺/加计/磁/气压/GPS）来自实际在位器件，别的板型不会被硬套 V6X 的 3 路 IMU。
- * 板上没有的功能件（EEPROM、IO、以太网、SD、CAN）不生成"必然失败"的项目，
+ * 传感器槽位生成（P0-01 / P0-02 核心，计划 4.3）。
+ *
+ * - Profile 模式：检测项 = 预期槽位 ∪ 实际发现实例。预期有、实际没发现的槽位
+ *   照常生成检测项（由 judgeVecSensor 判「实例不存在」→ FAIL，缺失不得 PASS）；
+ *   实际发现、Profile 没有的实例也生成检测项（额外设备记录，不静默忽略）。
+ *   实例号一律用真实编号，不压缩重排（#0、#2 不会变成 #0、#1）。
+ * - 无 Profile（板型未识别）：退化为按实际发现路数生成（旧行为），
+ *   覆盖完整性由 planMeta 标注「未配置」，不当正常也不当故障。
+ */
+function sensorSlots(kind, profile, inventory, topology, t) {
+  const entry = inventory.find((e) => e.type === kind) || null;
+  if (!profile) {
+    const n = Number(t[kind]) || 0;
+    const slots = Array.from({ length: n }, (_, i) => i);
+    return { mode: 'actual', entry: null, align: null, slots, expectedSlots: slots };
+  }
+  const expectedSlots = entry ? [...entry.slots] : [];
+  const discovered = Array.isArray(topology?.instances?.[kind]) ? topology.instances[kind] : null;
+  const align = alignInstances(expectedSlots, discovered);
+  const slots = [...new Set([...expectedSlots, ...(discovered || [])])].sort((a, b) => a - b);
+  return { mode: 'profile', entry, align, slots, expectedSlots };
+}
+
+/** 传感器组 hint：Profile 模式给「预期 vs 发现」，否则沿用旧文案。 */
+function sensorHint(kind, s, t, model) {
+  if (s.mode !== 'profile') {
+    const n = Number(t[kind]) || 0;
+    if (kind === 'gyro') return n ? `${n} 路 IMU` : '本板未识别到陀螺';
+    if (kind === 'accel') return n ? `${n} 路 IMU` : '本板未识别到加速度计';
+    if (kind === 'mag') return n ? `${n} 路` : '本板未识别到磁力计';
+    if (kind === 'baro') return n ? `${n} 路` : '本板未识别到气压计';
+    return '';
+  }
+  const exp = s.entry?.expectedCount ?? 0;
+  let hint = `${model} 预期 ${exp} 路`;
+  if (!s.align?.confirmed) return `${hint}（实际发现未确认）`;
+  hint += s.align.missing.length ? `，发现缺失 ${s.align.missing.length} 路` : '，预期槽位均有实例';
+  if (s.align.extras.length) hint += `，Profile 外 ${s.align.extras.length} 路`;
+  return hint;
+}
+
+/** 可选设备（GPS/电池）组 hint。 */
+function optionalHint(kind, s, t, model, fallbackHint) {
+  if (s.mode !== 'profile') return fallbackHint;
+  const exp = s.entry?.expectedCount ?? 0;
+  const unit = kind === 'gps' ? '座' : '路';
+  let hint = `${model} 预期 ${exp} ${unit}`;
+  if (s.entry?.note) hint += `（${s.entry.note}）`;
+  if (!s.align?.confirmed) return `${hint}，实际未确认`;
+  hint += `，发现 ${exp - s.align.missing.length}`;
+  if (s.align.extras.length) hint += `，Profile 外 ${s.align.extras.length}`;
+  return hint;
+}
+
+/**
+ * 按 Profile 预期清单 + 实际发现生成检测项目组（计划 §4）。
+ *
+ * 传感器组（陀螺/加计/磁/气压/GPS/电池）由 Profile 预期清单驱动；没有 Profile
+ * 时退化为按实际路数生成（旧行为），由 planMeta 标注「未配置」。板上没有的
+ * 功能件（EEPROM、IO、以太网、SD、CAN）不生成"必然失败"的项目，
  * 由各自检测项在板上确认「不存在」后判 SKIP。
  */
 export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
   // ArduPilot 与自定义固件都没有 NSH shell：检测项全部走 MAVLink 数据源，项目清单也不同。
   if (firmware === FW.ARDUPILOT || firmware === FW.GENERIC) return buildApGroups(topology);
   const t = { ...defaultTopology(), ...(topology || {}) };
+  const profile = profileForTopology(topology);
+  const inventory = buildExpectedInventory(profile);
+  const model = profile?.board?.model || '';
   const groups = [];
 
   groups.push({
     id: 'boot', label: '启动日志', hint: '必须整轮最先跑', accent: 'blue',
-    items: [{ id: 'boot:dmesg', label: '启动日志检查 (dmesg)', default: true, run: (c) => testDmesg(c) }],
+    items: [{ id: 'boot:dmesg', label: '启动日志检查 (dmesg)', default: true, required: true, run: (c) => testDmesg(c) }],
   });
 
-  groups.push({
-    id: 'gyro', label: '陀螺仪', hint: t.gyro ? `${t.gyro} 路 IMU` : '本板未识别到陀螺', accent: 'cyan',
-    items: Array.from({ length: t.gyro }, (_, i) => ({
-      id: `gyro:${i}`, label: `IMU #${i + 1}`, default: true,
-      run: (c, s) => judgeVecSensor(c, s, `陀螺仪 IMU#${i + 1}`, 'sensor_gyro', 'ω', 'rad/s', 'gyro', i),
-    })),
+  // 四类矢量/标量传感器组：槽位由 sensorSlots 统一给出（真实编号，不重排）。
+  // 必需性（计划 6.3）：Profile 模式按 Profile 必需性（Profile 外设备为可选）；
+  // 无 Profile 时过渡口径 = 默认勾选即必需（阶段 7 三级检测体系细化）。
+  // Profile 预期槽位默认全测——必需项必须默认执行，否则默认运行永远无法"完整通过"。
+  const pushSensorGroup = (kind, { id, label, accent, makeLabel, makeName, makeRun, defaultRule }) => {
+    const s = sensorSlots(kind, profile, inventory, topology, t);
+    const items = s.slots.map((inst) => {
+      const inProfile = s.mode !== 'profile' || (s.entry ? s.entry.slots.includes(inst) : false);
+      const extra = s.mode === 'profile' && !inProfile;
+      const fallbackDefault = defaultRule ? defaultRule(inst) : true;
+      const useDefault = extra
+        ? true
+        : (s.mode === 'profile' && inProfile ? true : fallbackDefault);
+      const required = s.mode === 'profile'
+        ? (inProfile ? !!s.entry?.required : false)
+        : fallbackDefault;
+      const item = {
+        id: `${id}:${inst}`,
+        label: makeLabel(inst, extra),
+        default: useDefault,
+        required,
+        instance: inst,
+        run: (c, st) => makeRun(c, st, inst, makeName(inst)),
+      };
+      if (s.mode === 'profile') item.profileExpected = inProfile;
+      if (extra) item.extraDevice = true;
+      return item;
+    });
+    groups.push({ id, label, hint: sensorHint(kind, s, t, model), accent, items });
+  };
+
+  pushSensorGroup('gyro', {
+    id: 'gyro', label: '陀螺仪', accent: 'cyan',
+    makeLabel: (i, extra) => `IMU #${i + 1}${extra ? '（Profile 外）' : ''}`,
+    makeName: (i) => `陀螺仪 IMU#${i + 1}`,
+    makeRun: (c, s, i, name) => judgeVecSensor(c, s, name, 'sensor_gyro', 'ω', 'rad/s', 'gyro', i),
+    defaultRule: () => true,
   });
 
-  groups.push({
-    id: 'accel', label: '加速度计', hint: t.accel ? `${t.accel} 路 IMU` : '本板未识别到加速度计', accent: 'cyan',
-    items: Array.from({ length: t.accel }, (_, i) => ({
-      id: `accel:${i}`, label: `IMU #${i + 1}`, default: true,
-      run: (c, s) => judgeVecSensor(c, s, `加速度计 IMU#${i + 1}`, 'sensor_accel', 'a', 'm/s²', 'accel', i),
-    })),
+  pushSensorGroup('accel', {
+    id: 'accel', label: '加速度计', accent: 'cyan',
+    makeLabel: (i, extra) => `IMU #${i + 1}${extra ? '（Profile 外）' : ''}`,
+    makeName: (i) => `加速度计 IMU#${i + 1}`,
+    makeRun: (c, s, i, name) => judgeVecSensor(c, s, name, 'sensor_accel', 'a', 'm/s²', 'accel', i),
+    defaultRule: () => true,
   });
 
-  groups.push({
-    id: 'mag', label: '磁力计', hint: t.mag ? `${t.mag} 路` : '本板未识别到磁力计', accent: 'cyan',
-    items: Array.from({ length: t.mag }, (_, i) => ({
-      id: `mag:${i}`, label: `#${i + 1}`, default: i === 0,
-      run: (c, s) => judgeVecSensor(c, s, `磁力计 #${i + 1}`, 'sensor_mag', 'm', 'Ga', 'mag', i),
-    })),
+  pushSensorGroup('mag', {
+    id: 'mag', label: '磁力计', accent: 'cyan',
+    makeLabel: (i, extra) => `#${i + 1}${extra ? '（Profile 外）' : ''}`,
+    makeName: (i) => `磁力计 #${i + 1}`,
+    makeRun: (c, s, i, name) => judgeVecSensor(c, s, name, 'sensor_mag', 'm', 'Ga', 'mag', i),
+    defaultRule: (i) => i === 0,
   });
 
-  groups.push({
-    id: 'baro', label: '气压计', hint: t.baro ? `${t.baro} 路` : '本板未识别到气压计', accent: 'cyan',
-    items: Array.from({ length: t.baro }, (_, i) => ({
-      id: `baro:${i}`, label: `气压 #${i + 1}`, default: true,
-      run: (c, s) => testBaro(c, s, i),
-    })),
+  pushSensorGroup('baro', {
+    id: 'baro', label: '气压计', accent: 'cyan',
+    makeLabel: (i, extra) => `气压 #${i + 1}${extra ? '（Profile 外）' : ''}`,
+    makeName: (i) => `气压计 #${i + 1}`,
+    makeRun: (c, s, i) => testBaro(c, s, i),
+    defaultRule: () => true,
   });
 
-  if (t.gps > 0) {
+  // GPS：可选设备（外接模块）。Profile 模式下预期槽位始终生成检测项；
+  // 确认未发现 → SKIP（不隐藏未执行项，也不把未接入判成 FAIL）。
+  const gpsS = sensorSlots('gps', profile, inventory, topology, t);
+  if (profile || t.gps > 0) {
+    const items = gpsS.slots.map((inst) => {
+      const inProfile = gpsS.mode !== 'profile' || (gpsS.entry ? gpsS.entry.slots.includes(inst) : false);
+      const extra = gpsS.mode === 'profile' && !inProfile;
+      const found = gpsS.align?.confirmed
+        ? (gpsS.align.pairs.find((p) => p.slot === inst)?.found ?? false)
+        : null;
+      const item = {
+        id: `gps:${inst}`,
+        label: `GPS #${inst + 1}${extra ? '（Profile 外）' : ''}`,
+        default: false,
+        required: false,          // 外接模块，可选（计划 6.3-6）
+        instance: inst,
+        run: (c, s) => testGps(c, s, inst),
+      };
+      if (gpsS.mode === 'profile') {
+        item.profileExpected = inProfile;
+        if (found === false) item.skip = '未发现 GPS 实例（外接模块未接入或未发布）';
+      }
+      if (extra) item.extraDevice = true;
+      return item;
+    });
     groups.push({
-      id: 'gps', label: 'GPS', hint: '需外接模块', accent: 'cyan',
-      items: Array.from({ length: t.gps }, (_, i) => ({
-        id: `gps:${i}`, label: `GPS #${i + 1}`, default: false,
-        run: (c, s) => testGps(c, s, i),
-      })),
+      id: 'gps', label: 'GPS', accent: 'cyan',
+      hint: optionalHint('gps', gpsS, t, model, '需外接模块'),
+      items,
     });
   }
 
-  if (t.battery > 0) {
+  // 电池：可选设备（需电源模块），处置同 GPS。
+  const batS = sensorSlots('battery', profile, inventory, topology, t);
+  if (profile || t.battery > 0) {
+    const items = batS.slots.map((inst) => {
+      const inProfile = batS.mode !== 'profile' || (batS.entry ? batS.entry.slots.includes(inst) : false);
+      const extra = batS.mode === 'profile' && !inProfile;
+      const found = batS.align?.confirmed
+        ? (batS.align.pairs.find((p) => p.slot === inst)?.found ?? false)
+        : null;
+      const item = {
+        id: `battery:${inst}`,
+        label: inst === 0 && !extra ? '电压/电流' : `电池 #${inst + 1}${extra ? '（Profile 外）' : ''}`,
+        default: false,
+        required: false,          // 需电源模块，可选（计划 6.3-6）
+        instance: inst,
+        run: (c, s) => testBattery(c, s),
+      };
+      if (batS.mode === 'profile') {
+        item.profileExpected = inProfile;
+        if (found === false) item.skip = '未发现电池实例（需电源模块或未发布）';
+      }
+      if (extra) item.extraDevice = true;
+      return item;
+    });
     groups.push({
-      id: 'battery', label: '电池', hint: '需电源模块', accent: 'cyan',
-      items: [{ id: 'battery:0', label: '电压/电流', default: false, run: (c, s) => testBattery(c, s) }],
+      id: 'battery', label: '电池', accent: 'cyan',
+      hint: optionalHint('battery', batS, t, model, '需电源模块'),
+      items,
     });
   }
 
   groups.push({
     id: 'storage', label: '存储器', hint: 'FRAM / EEPROM / SD', accent: 'violet',
     items: [
-      { id: 'storage:fram', label: 'FRAM (FMU) 读通路', default: true, run: (c) => testFramRead(c) },
-      { id: 'storage:param', label: '参数区可读性 (bsondump)', default: true, run: (c, s) => testParamStoreReadable(c, s) },
-      { id: 'storage:write', label: 'FRAM 写通路自检 (param save→复读)', default: true, run: (c) => testFramWriteRoundtrip(c) },
-      { id: 'storage:base', label: 'BASE 板 EEPROM', default: true, run: (c) => testBaseEeprom(c) },
-      { id: 'storage:imu', label: 'IMU 板 EEPROM', default: true, run: (c) => testImuEeprom(c) },
-      { id: 'storage:sd', label: 'SD 卡', default: true, run: (c) => testSdCard(c) },
+      { id: 'storage:fram', label: 'FRAM (FMU) 读通路', default: true, required: true, run: (c) => testFramRead(c) },
+      { id: 'storage:param', label: '参数区可读性 (bsondump)', default: true, required: true, run: (c, s) => testParamStoreReadable(c, s) },
+      { id: 'storage:write', label: 'FRAM 写通路自检 (param save→复读)', default: true, required: true, run: (c) => testFramWriteRoundtrip(c) },
+      { id: 'storage:base', label: 'BASE 板 EEPROM', default: true, required: true, run: (c) => testBaseEeprom(c) },
+      { id: 'storage:imu', label: 'IMU 板 EEPROM', default: true, required: true, run: (c) => testImuEeprom(c) },
+      { id: 'storage:sd', label: 'SD 卡', default: true, required: true, run: (c) => testSdCard(c) },
     ],
   });
 
   groups.push({
     id: 'hardware', label: '硬件检测', hint: 'IO / 以太网', accent: 'amber',
     items: [
-      { id: 'hardware:io', label: 'IO 协处理器', default: true, run: (c) => testIo(c) },
-      { id: 'hardware:phy', label: '以太网 PHY', default: true, run: (c, s) => testEthernetPhy(c, { pingSelected: s.pingSelected }) },
-      { id: 'hardware:ping', label: '以太网 ping (需网线)', default: false, run: (c) => testEthernetPing(c) },
+      { id: 'hardware:io', label: 'IO 协处理器', default: true, required: true, run: (c) => testIo(c) },
+      { id: 'hardware:phy', label: '以太网 PHY', default: true, required: true, run: (c, s) => testEthernetPhy(c, { pingSelected: s.pingSelected }) },
+      { id: 'hardware:ping', label: '以太网 ping (需网线)', default: false, required: false, run: (c) => testEthernetPing(c) },
     ],
   });
 
   groups.push({
     id: 'can', label: 'CAN 总线', hint: '需 CAN1↔CAN2 跳线', accent: 'rose',
     items: [
-      { id: 'can:loop', label: 'CAN 环回收发 (CAN1<->CAN2)', default: false, run: (c, s) => testCanLoopback(c, s) },
+      { id: 'can:loop', label: 'CAN 环回收发 (CAN1<->CAN2)', default: false, required: false, run: (c, s) => testCanLoopback(c, s) },
     ],
   });
+
+  // 统一元数据（计划 11.2）：三级检测等级 + 前置条件。
+  // 等级口径（计划 10.1/10.2）：基础 = 识别/启动/接口可访问性；
+  // 深度 = 传感器统计、参数与存储读写一致性、通信质量（未列出的传感器项归深度）。
+  for (const g of groups) {
+    for (const it of g.items) {
+      it.level = PX4_ITEM_LEVEL[it.id] || 'deep';
+      it.preconditions = g.id === 'boot' ? [] : ['device_identified'];
+    }
+  }
 
   return groups;
 }
 
-/** 项目清单（组 + 扁平列表）。 */
+/** PX4 检测项三级归属（计划 10.1/10.2）；未列出的传感器/统计项归 deep。 */
+const PX4_ITEM_LEVEL = {
+  'boot:dmesg': 'basic',
+  'storage:fram': 'basic', 'storage:param': 'basic', 'storage:write': 'deep',
+  'storage:base': 'basic', 'storage:imu': 'basic', 'storage:sd': 'basic',
+  'hardware:io': 'basic', 'hardware:phy': 'basic', 'hardware:ping': 'basic',
+  'can:loop': 'deep',
+};
+
+/** 项目清单（组 + 扁平列表）+ 计划元数据（Profile 身份与预期/实际差异）。 */
 export function buildPlan(topology, opts = {}) {
   const groups = buildGroups(topology, opts);
   const items = groups.flatMap((g) => g.items.map((it) => ({ ...it, groupId: g.id, groupLabel: g.label })));
-  return { groups, items };
+  return { groups, items, ...planMeta(topology) };
+}
+
+/**
+ * 计划元数据：Profile 身份 + 预期/实际清单差异。
+ * 进入 state（state.profile / state.inventoryDiff），供报告追溯（计划 4.5、12.2）。
+ * 板型未识别 → profile.configured=false 并写明「覆盖完整性未验证」，不虚构。
+ */
+export function planMeta(topology) {
+  const profile = profileForTopology(topology);
+  if (!profile) {
+    return {
+      profile: {
+        profileId: null,
+        configured: false,
+        note: '板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证',
+      },
+      inventory: null,
+    };
+  }
+  const inventory = buildExpectedInventory(profile);
+  const diff = diffInventory(inventory, topology?.instances ?? null);
+  return {
+    profile: {
+      profileId: profile.profileId,
+      profileVersion: profile.profileVersion,
+      board: profile.board,
+      source: profile.source,
+      configured: true,
+    },
+    inventory: diff,
+  };
 }
 
 export function defaultSelection(items) {
@@ -139,6 +331,28 @@ export async function runSelected(conn, state, selectedIds, {
   const results = [];
   // 检测项之间要能互相印证（如健康位 vs 数据流结论），把已跑结果挂到 state 上
   state.lastResults = results;
+
+  // Profile 身份与预期/实际差异挂到 state（报告追溯用，计划 4.5/12.2）；
+  // 缺失/Profile 外设备在开跑前先如实告知，不等结果出来才暴露（不隐藏未执行项）。
+  const meta = plan?.profile ? plan : planMeta(state.topology);
+  state.profile = meta.profile || null;
+  state.inventoryDiff = meta.inventory || null;
+  if (state.profile) {
+    if (!state.profile.configured) {
+      onLog('warn', state.profile.note);
+    } else if (state.inventoryDiff) {
+      const d = state.inventoryDiff;
+      if (d.confirmed) {
+        const miss = d.missing.map((m) => `${m.type}#${m.instance + 1}`).join('、');
+        onLog(d.missing.length ? 'warn' : 'info',
+          `预期清单比对（Profile ${state.profile.profileId} v${state.profile.profileVersion}）：命中 ${d.matched.length}`
+          + (d.missing.length ? `，缺失 ${d.missing.length}（${miss}）` : '')
+          + (d.extra.length ? `，Profile 外设备 ${d.extra.length}（${d.extra.map((m) => `${m.type}#${m.instance + 1}`).join('、')}）` : ''));
+      } else {
+        onLog('warn', `Profile ${state.profile.profileId} 已配置，但实例明细不可用，预期/实际比对未确认`);
+      }
+    }
+  }
 
   const needsUorb = [...selected].some((id) => /^(gyro|accel|mag|baro|gps|battery):/.test(id));
   if (state.firmwareType === FW.ARDUPILOT) {
@@ -175,29 +389,24 @@ export async function runSelected(conn, state, selectedIds, {
     }
   }
 
-  for (const groupId of GROUP_ORDER) {
-    const group = groups.find((g) => g.id === groupId);
-    if (!group) continue;
-    for (const item of group.items) {
-      if (!selected.has(item.id)) continue;
-      if (isAborted()) { onLog('warn', '已停止：未执行的项目保持未测'); return results; }
-      onStart(item);
-      const t0 = performance.now();
-      let result;
-      try {
-        if (item.skip) {
-          result = { name: item.label, status: 'SKIP', detail: item.skip };
-        } else {
-          result = await item.run(conn, state);
-        }
-      } catch (err) {
-        result = { name: item.label, status: 'FAIL', detail: `Exception: ${err?.message || err}` };
-      }
-      const duration = (performance.now() - t0) / 1000;
-      const final = { ...result, id: item.id, groupId: group.id, groupLabel: group.label, label: item.label, duration };
-      results.push(final);
-      onResult(final);
-    }
+  // 执行顺序由依赖关系决定（计划 11.3-3）：稳定拓扑——提供者（boot 组）先行，
+  // 其余保持声明顺序；只对选中项排序，未选中的提供者不构成阻塞。
+  const ordered = dependencyOrder(
+    GROUP_ORDER.flatMap((gid) => {
+      const g = groups.find((x) => x.id === gid);
+      return g ? g.items.map((it) => ({ ...it, groupId: g.id, groupLabel: g.label })) : [];
+    }).filter((it) => selected.has(it.id)),
+  );
+
+  for (const item of ordered) {
+    if (isAborted()) { onLog('warn', '已停止：未执行的项目保持未测'); return results; }
+    onStart(item);
+    // 单项执行统一走执行器（计划 11.3/11.4）：超时/异常 → ERROR 独立态，
+    // 归一 + 入史都在执行器内完成（复测只增不覆盖）。
+    const { final, execError } = await executeItem(item, conn, state);
+    results.push(final);
+    onResult(final);
+    if (execError) onLog('err', `✗ ${item.label}: 检测程序异常 ${execError?.message || execError}（代码故障，不是硬件故障）`);
   }
   return results;
 }

@@ -1,0 +1,12 @@
+=== round 1 stdout/stderr ===
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/537ec9f4-1a91-4cf2-affc-5dc3106203bf
+[18352:1217/140242.703:ERROR:gpu\ipc\client\command_buffer_proxy_impl.cc:476] GPU state invalid after WaitForGetOffsetInRange.
+[18352:1217/140242.703:ERROR:gpu\ipc\client\command_buffer_proxy_impl.cc:476] GPU state invalid after WaitForGetOffsetInRange.
+
+=== round 2 stdout/stderr ===
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/3d42553f-9589-41cc-9a57-cf6f9a6ff6f7
+

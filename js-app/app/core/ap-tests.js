@@ -96,16 +96,26 @@ async function judgeWithRecheck(t, firstWin, judge, { timeoutMs = 4000 } = {}) {
   };
 }
 
-/** 运动门：板子被碰过/还在动 → 本轮数据不能用于器件判定。 */
-function gateSkip(records, th, srcName) {
+/** 运动门：板子被碰过/还在动 → 本轮数据不能用于器件判定。
+ *  gateOn（P0-05 交叉门控，计划 8）：
+ *    'accel' —— 用加计侧运动证据作门（陀螺噪声判定：陀螺 σ 本身是被测对象，不能当自己的门）；
+ *    'gyro'  —— 用陀螺侧抖动作门（备用）；
+ *    'both'  —— 双侧合并（加计/磁等静止类判据）。 */
+function gateSkip(records, th, srcName, gateOn = 'both') {
   const gate = motionGate(records, th);
-  if (gate.ok) return null;
+  const part = gateOn === 'accel' ? gate.accelMotion
+    : gateOn === 'gyro' ? gate.gyroMotion
+      : { ok: gate.ok, reasons: gate.reasons };
+  if (part.ok) return null;
   const hintTxt = gate.hints?.length ? `；${gate.hints.join('；')}` : '';
+  const what = gateOn === 'accel' ? '加计侧运动证据'
+    : gateOn === 'gyro' ? '陀螺侧抖动证据'
+      : '运动证据';
   return {
     status: SKIP,
-    detail: `采集窗口内板子未静止：${gate.reasons.join('；')}${hintTxt}——`
+    detail: `采集窗口内板子未静止（${what}）：${part.reasons.join('；')}${hintTxt}——`
       + '本轮数据不能用于器件判定，请把板子静置在台面上复测',
-    evidence: { motion: gate.reasons, hints: gate.hints || [], src: srcName },
+    evidence: { motion: part.reasons, hints: gate.hints || [], src: srcName, gateOn },
   };
 }
 
@@ -330,7 +340,12 @@ async function runSensorItem(state, { name, kind, judge, waitMs }) {
     const records = t.recordsFor(win, inst, kind);
     if (!records.length) continue;
     if (!isBaro) {
-      const skip = gateSkip(records, th, src);
+      // P0-05 交叉门控（计划 8）：陀螺噪声判定以加计侧运动为门——
+      // 陀螺 σ 本身是被测对象，绝不能当自己的门（噪声越大越不判的循环屏蔽）。
+      // 加计/磁保持双侧合并门："偏离且在抖 → SKIP 不判器件"是 R15 既有背书语义；
+      // 合并门对加计噪声不存在循环屏蔽（norm 在容差内的抖动只进 hint，不拦停）。
+      const gateOn = kind === 'gyro' ? 'accel' : 'both';
+      const skip = gateSkip(records, th, src, gateOn);
       if (skip) {
         rows.push({ inst, src, status: SKIP, detail: skip.detail, evidence: skip.evidence, verdict: null });
         continue;
@@ -563,7 +578,8 @@ export async function testApStillness(conn, state) {
     return {
       name,
       status: WARN,
-      detail: `板子未静止：${gate.reasons.join('；')}${hintTxt}——静止类判据本轮会判跳过，请把板子静置在台面后重测（${srcTxt}）`,
+      detail: `板子未静止：${gate.reasons.join('；')}${hintTxt}——静止类判据（磁/气压）本轮会判跳过，`
+        + `陀螺/加计按对侧信号交叉门控（见对应项结论），请把板子静置在台面后重测（${srcTxt}）`,
       evidence: { frames: picked.records.length, reasons: gate.reasons, hints: gate.hints || [] },
     };
   }
@@ -1348,8 +1364,25 @@ export function buildApGroups(topology) {
     items: [{ id: 'ap:can', label: 'CAN 帧转发状态', default: false, run: (c, s) => testApCan(c, s) }],
   });
 
+  // 统一元数据（计划 11.2）：三级检测等级 + 前置条件（计划 10.1/10.2 口径：
+  // 基础 = 身份/链路/启动/存在性/采样率；深度 = 传感器统计、参数系统、通信质量）。
+  // required 显式化（终审 18.1-1）：缺省按 default===true 过渡口径固化到定义上。
+  for (const g of groups) {
+    for (const it of g.items) {
+      it.level = AP_ITEM_LEVEL[it.id] || 'deep';
+      it.preconditions = g.id === 'boot' ? [] : ['device_identified'];
+      it.required = it.required ?? (it.default === true);
+    }
+  }
+
   return groups;
 }
+
+/** ArduPilot 检测项三级归属（计划 10.1/10.2）；未列出的传感器/参数项归 deep。 */
+const AP_ITEM_LEVEL = {
+  'ap:bootstate': 'basic', 'ap:link': 'basic', 'ap:firmware': 'basic', 'ap:still': 'basic',
+  'ap:sensors': 'basic', 'ap:rate': 'basic', 'ap:px4-storage': 'basic', 'ap:px4-hw': 'basic',
+};
 
 /** 报告用的判据说明。 */
 export function apJudgeSummary() {
