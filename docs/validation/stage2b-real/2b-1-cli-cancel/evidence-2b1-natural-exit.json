@@ -1,0 +1,126 @@
+{
+  "startedAt": "2026-12-17T02:25:18.515Z",
+  "checks": [
+    {
+      "id": "S1 只读枚举命令正常执行（exit 0）",
+      "pass": true,
+      "extra": null
+    },
+    {
+      "id": "S2 无 DFU 写入目标在场（安全前提成立，否则拒绝运行烧录命令）",
+      "pass": true,
+      "extra": null
+    },
+    {
+      "id": "M1 真实 main.js handler 已注册（未 mock child_process）",
+      "pass": true,
+      "extra": null
+    },
+    {
+      "id": "T1a 真实 CLI 进程已启动并登记 taskId→child",
+      "pass": true,
+      "extra": {
+        "registeredAtMs": 14
+      }
+    },
+    {
+      "id": "T1b/bis 进程已自然退出时取消返回合法幂等语义（如实退化，不伪造运行中取消）",
+      "pass": true,
+      "extra": {
+        "stopped": true,
+        "reason": "not_running"
+      }
+    },
+    {
+      "id": "T1c/bis CLI 600 ms 内自然退出（无设备快速报错）——运行中窗口按实测记录",
+      "pass": true,
+      "extra": null
+    },
+    {
+      "id": "T1d 退出后登记表句柄清理",
+      "pass": true,
+      "extra": null
+    },
+    {
+      "id": "T1e 重复取消幂等 not_running",
+      "pass": true,
+      "extra": {
+        "stopped": true,
+        "reason": "not_running"
+      }
+    },
+    {
+      "id": "T1f 实际产生的进度事件（5 条）身份三字段全部一致",
+      "pass": true,
+      "extra": {
+        "count": 5
+      }
+    },
+    {
+      "id": "T2a 第二任务退出后登记表再次清空（无残留）",
+      "pass": true,
+      "extra": null
+    },
+    {
+      "id": "T2b 第二任务取消结果语义合法",
+      "pass": true,
+      "extra": {
+        "stopped": true,
+        "reason": "exited"
+      }
+    }
+  ],
+  "safety": {
+    "enumeration": {
+      "exitCode": 0,
+      "output": "-------------------------------------------------------------------\r\n                       STM32CubeProgrammer v2.24.0                  \r\n      -------------------------------------------------------------------\r\n\r\n=====  DFU Interface   =====\r\n\r\nNo STM32 device in DFU mode connected"
+    }
+  },
+  "timeline": [
+    {
+      "t": "2026-12-17T02:25:18.645Z",
+      "step": "spawn-issued",
+      "data": {
+        "taskId": "real-2b1-a"
+      }
+    },
+    {
+      "t": "2026-12-17T02:25:19.250Z",
+      "step": "pre-abort",
+      "data": {
+        "alive": false,
+        "pid": null,
+        "sinceSpawnMs": 619
+      }
+    },
+    {
+      "t": "2026-12-17T02:25:19.250Z",
+      "step": "abort-result",
+      "data": {
+        "stopped": true,
+        "reason": "not_running"
+      }
+    },
+    {
+      "t": "2026-12-17T02:25:19.250Z",
+      "step": "handler-resolved",
+      "data": {
+        "code": 1,
+        "signal": null
+      }
+    },
+    {
+      "t": "2026-12-17T02:25:19.250Z",
+      "step": "progress-events",
+      "data": {
+        "count": 5
+      }
+    }
+  ],
+  "finishedAt": "2026-12-17T02:25:19.268Z",
+  "summary": {
+    "total": 11,
+    "passed": 11,
+    "failed": 0
+  }
+}

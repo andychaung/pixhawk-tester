@@ -1,0 +1,115 @@
+{
+  "startedAt": "2026-12-17T02:28:42.772Z",
+  "safety": {
+    "exitCode": 0,
+    "output": "-------------------------------------------------------------------\r\n                       STM32CubeProgrammer v2.24.0                  \r\n      -------------------------------------------------------------------\r\n\r\n=====  DFU Interface   =====\r\n\r\nNo STM32 device in DFU mode connected",
+    "noDevice": true
+  },
+  "task": "dev-2b2-a",
+  "evaluateResult": {
+    "events": [
+      {
+        "source": "bootloader",
+        "taskId": "dev-2b2-a",
+        "productionTaskId": "pt-2b2",
+        "line": "      -------------------------------------------------------------------"
+      },
+      {
+        "source": "bootloader",
+        "taskId": "dev-2b2-a",
+        "productionTaskId": "pt-2b2",
+        "line": "                       STM32CubeProgrammer v2.24.0"
+      },
+      {
+        "source": "bootloader",
+        "taskId": "dev-2b2-a",
+        "productionTaskId": "pt-2b2",
+        "line": "      -------------------------------------------------------------------"
+      },
+      {
+        "source": "bootloader",
+        "taskId": "dev-2b2-a",
+        "productionTaskId": "pt-2b2",
+        "line": "Error: Target device not found."
+      },
+      {
+        "source": "bootloader",
+        "taskId": "dev-2b2-a",
+        "productionTaskId": "pt-2b2",
+        "line": "Establishing connection with the device failed."
+      }
+    ],
+    "flashSettled": true,
+    "flashResult": {
+      "ok": false,
+      "verified": false,
+      "ran": false,
+      "code": 1,
+      "output": "      -------------------------------------------------------------------\n                       STM32CubeProgrammer v2.24.0\n      -------------------------------------------------------------------\nError: Target device not found.\nEstablishing connection with the device failed."
+    },
+    "abortRes": {
+      "stopped": true,
+      "reason": "not_running"
+    },
+    "totalEvents": 5,
+    "identityOk": true,
+    "abortAgain": {
+      "stopped": true,
+      "reason": "not_running"
+    }
+  },
+  "evaluateError": null,
+  "appLogTail": [
+    "\r",
+    "\r",
+    "DevTools listening on ws://127.0.0.1:9334/devtools/browser/d8dc5003-9c90-4d8a-9cd5-a921682bd71d\r",
+    ""
+  ],
+  "summary": {
+    "total": 8,
+    "passed": 8,
+    "failed": 0
+  },
+  "checks": [
+    {
+      "id": "S1 枚举执行",
+      "pass": true,
+      "detail": "exit=0"
+    },
+    {
+      "id": "S2 无 DFU 写入目标（安全前提）",
+      "pass": true,
+      "detail": "No STM32 device in DFU mode connected"
+    },
+    {
+      "id": "E1 链路执行",
+      "pass": true,
+      "detail": "CDP 表达式完成"
+    },
+    {
+      "id": "E2 flash IPC 以真实结果收尾",
+      "pass": true,
+      "detail": "{\"result\":{\"ok\":false,\"verified\":false,\"ran\":false,\"code\":1,\"output\":\"      -------------------------------------------------------------------\\n                       STM32CubeProgrammer v2.24.0\\n      -------------------------------------------------------------------\\nError: Target device not found.\\nEstablishing connection with the device failed.\"},\"error\":null}"
+    },
+    {
+      "id": "E3 运行中取消（真实 close 确认）或如实退化",
+      "pass": true,
+      "detail": "{\"abortRes\":{\"stopped\":true,\"reason\":\"not_running\"},\"mode\":\"degraded-natural-exit\"}"
+    },
+    {
+      "id": "E4 取消后无悬挂：重复取消幂等",
+      "pass": true,
+      "detail": "{\"stopped\":true,\"reason\":\"not_running\"}"
+    },
+    {
+      "id": "E5 全部真实事件身份三字段一致（经 preload 到达渲染层）",
+      "pass": true,
+      "detail": "events=5"
+    },
+    {
+      "id": "E6 事件确实产生（真实 CLI 输出解析）",
+      "pass": true,
+      "detail": "events=5"
+    }
+  ]
+}

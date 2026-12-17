@@ -15,6 +15,11 @@ files:
   - package.json
   - app/**/*
 
+# 随附 STM32CubeProgrammer CLI（ST 许可仅限最终用户使用，随产线工具分发由项目方负责）
+extraResources:
+  - from: vendor/stm32cubeprogrammer
+    to: stm32cubeprogrammer
+
 # 与便携版保持同一目录结构，不做 asar 打包
 asar: false
 npmRebuild: false

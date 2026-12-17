@@ -1,0 +1,85 @@
+{
+  "step": "Step 4B-2A-R",
+  "purpose": "identity_schema_and_evidence_compatibility_readonly_review",
+  "executedAt": "2026-12-16T17:35:00+08:00",
+  "timezone": "China Standard Time (UTC+8)",
+  "executor": "Codex",
+  "mode": "read_only",
+  "git": {
+    "branch": "feature/v2.0.2-firmware-security",
+    "head": "8786fb7e07fecd6845b310ff9efc7b5c5f434e74",
+    "appVersion": "2.0.1",
+    "workspaceBefore": "20 porcelain lines",
+    "workspaceAfter": "20 porcelain lines (unchanged)",
+    "businessSourceChanges": 0
+  },
+  "hardwareOperations": 0,
+  "schemaCheck": {
+    "schemaVersion2Defined": "file_self_declared_only",
+    "formalSchemaFileExists": false,
+    "validatorExists": false,
+    "codeConsumers": 0,
+    "docConsumers": 4,
+    "profileSchemaVersionUnrelated": true,
+    "historicalV1": "device-identity-gaps.json schemaVersion=1 原状保留（只读快照）",
+    "migrationNeeded": false,
+    "evidenceStructuralUpgrade": "string -> object；唯一历史消费方只断言 Array.isArray 且已删除，无残留假设",
+    "conclusion": "PASS（兼容）；已知限制：schemaVersion 2 仅文件内自声明，无强制约束"
+  },
+  "evidenceQuality": {
+    "confirmedFields": 5,
+    "confirmedWithDirectEvidence": 5,
+    "userStatementEntries": 6,
+    "historicalRecordEntries": 7,
+    "physicalLabelEntries": 0,
+    "confirmedMissingEvidence": 0,
+    "structureViolations": 0,
+    "unknownWithNonNullValue": 0
+  },
+  "boardMapping": {
+    "jsonRows": 5,
+    "mdRows": 5,
+    "purposeVsOwnershipSeparated": true,
+    "modelNotExpandedToRevision": true,
+    "allRowsHaveStatusEvidenceCloseBy": true
+  },
+  "g1g2Review": {
+    "g1": "OPEN（5 项逐条：型号✓ Revision✗ 标识✗ 对应✗ 处理器✗ — 仅 1 项满足）",
+    "g2": "OPEN（4 项逐条：A用途✗ B用途△ 标识✗ 关联✗ — 0 项完全满足）",
+    "countsAreProgressOnly": true,
+    "serialMissingRiskDocumented": true,
+    "serialValuesAllNull": true
+  },
+  "processDisclosure": {
+    "firstRun": "4B2AR-04a FAIL——检查脚本正则断言字面 1/5、0/4，reason 为逐条文字表述；属脚本断言缺陷非数据缺陷",
+    "fix": "断言改为逐条关键词+满足计数表述，重跑后 14/14 PASS",
+    "failurePreserved": "本节文字记录（临时结果文件为中间产物已由终版覆盖）"
+  },
+  "checks": [
+    { "id": "4B2AR-01a", "result": "PASS" },
+    { "id": "4B2AR-01b", "result": "PASS" },
+    { "id": "4B2AR-01c", "result": "PASS" },
+    { "id": "4B2AR-02a", "result": "PASS" },
+    { "id": "4B2AR-02b", "result": "PASS" },
+    { "id": "4B2AR-02c", "result": "PASS" },
+    { "id": "4B2AR-02d", "result": "PASS" },
+    { "id": "4B2AR-03a", "result": "PASS" },
+    { "id": "4B2AR-03b", "result": "PASS" },
+    { "id": "4B2AR-03c", "result": "PASS" },
+    { "id": "4B2AR-03d", "result": "PASS" },
+    { "id": "4B2AR-04a", "result": "PASS" },
+    { "id": "4B2AR-04b", "result": "PASS" },
+    { "id": "4B2AR-04c", "result": "PASS" }
+  ],
+  "total": 14,
+  "passed": 14,
+  "failed": 0,
+  "conclusion": "PASS",
+  "reports": {
+    "markdown": "docs/validation/stage2b/summary/step4b-2a-r-review.md",
+    "markdownSha256": "bcaf3d5159437b90bfe4fc36075a21893d8728a86c72b8354a1ccefb66e6c7b9",
+    "json": "docs/validation/stage2b/summary/step4b-2a-r-review.json"
+  },
+  "notExecuted": ["Step 4B-2A-D 用户资料登记（U-01~U-07 待提供）", "G1/G2 关闭裁决", "Step 5/G3", "Step 6/G4", "Step 7/G5", "Step 8", "任何硬件操作"],
+  "frozenStatesUnchanged": { "G1": "OPEN", "G2": "OPEN", "G3": "NOT VERIFIED", "G4": "NOT VERIFIED", "G5": "NOT VERIFIED", "HW-03": "BLOCKED" }
+}

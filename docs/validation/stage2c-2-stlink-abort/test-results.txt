@@ -1,0 +1,53 @@
+Stage 2C-2 ST-LINK 取消链路 — 测试结果
+执行时间：2026-12-16 17:55-18:00 (China Standard Time, UTC+8)
+执行方式：node 直跑（全部离线 Mock / 无硬件；Mock 通过 ≠ 真实硬件通过）
+
+== 专项测试 test-v203-stage2c2-stlink-abort.mjs（新增）==
+总计 59 项，失败 0 项 → PASS
+
+T01  kill 后立即 close → stopped:true/exited，句柄清理            ACTUAL PASS
+T02  kill 成功 3s 无退出 → stopped:false/timeout，句柄保留         ACTUAL PASS
+      （迟到 close 的清理由真实 handler 生命周期覆盖 → 见 T06d）
+T03  kill 抛错随后 close → 按真实证据确认停止                      ACTUAL PASS
+T04  先 exit 后 close → exitCode 预检确认，不发 kill、不白等       ACTUAL PASS
+T05  error(有pid) 后 close → error 不清句柄、close 后任务表释放     ACTUAL PASS
+T06  error 后无 close → abort stopped:false（不虚构确认），最终退出释放  ACTUAL PASS
+T07  段1完成、段2启动前取消 → 不 spawn 段2，cancelled:true         ACTUAL PASS
+T08  段2运行中取消 → 等真实 close 确认，spawned=2，ok:false        ACTUAL PASS
+T09  段间连续两次取消 → 幂等 stopped:true，二次结算拒绝             ACTUAL PASS
+T10  旧 child 迟到 close、新任务已启动 → 新任务句柄/任务表不受影响   ACTUAL PASS
+T11  终态后迟到事件不覆盖（模块级 settle + 渲染层静态断言3项）       ACTUAL PASS
+T12  正常完成 → PASSED（单路=该路，10.4 兼容）                     ACTUAL PASS
+T13  自然失败 → FAILED 不误报 CANCELLED；FAILED 优先聚合保持        ACTUAL PASS
+T14  重复 abort IPC → 幂等 stopped:true（not_running/no_active_process）  ACTUAL PASS
+
+== 既有回归（第七节，全部未改判据）==
+test-v203-stage2a-task-management.mjs  总计 141 项，失败 0 → PASS
+test-v201-profiles.mjs                 总计 147 项，失败 0 → PASS
+test-v202-firmware-security.mjs        总计 139 项，失败 0 → PASS
+test-firmware-plan.mjs                 通过 40 / 失败 0 → PASS
+test-ardupilot.mjs                     108 项通过，0 失败 → PASS
+test-readiness.mjs                     58 assertions, 0 failed → PASS
+smoke-electron-ipc.mjs                 PASS（仅限无硬件冒烟范围 18/18）
+合计既有 492 项 + 专项 59 项 = 551 项，0 失败
+
+== 语法检查 ==
+node --check：main.js / flash.js / preload.js(未改) → 全部 OK
+
+== 边界声明 ==
+- 全部为 Mock/FakeChild 断言：真实 CLI spawn/kill/退出、真实 ST-LINK、
+  真实 Pixhawk 均未执行，保持 NOT VERIFIED。
+- 执行期间未连接、未操作任何 USB/COM/ST-LINK/Pixhawk 设备；
+  未执行真实烧录、破坏性取消、NRST/Boot/供电操作。
+- 未修改固件地址/烧录参数/检测判据/PASS-FAIL 语义/版本号；
+  未执行 checkout/reset/clean/stash/commit/push。
+
+== SHA256SUMS.txt 实际校验输出（Get-FileHash 独立复算）==
+OK  js-app/main.js
+OK  js-app/app/views/flash.js
+OK  js-app/tools/test-v203-stage2c2-stlink-abort.mjs
+OK  docs/validation/stage2c-2-stlink-abort/diff-review.txt
+OK  docs/validation/stage2c-2-stlink-abort/test-results.txt
+OK  docs/validation/stage2c-2-stlink-abort/implementation-report.md
+OK  docs/validation/stage2c-2-stlink-abort/verification.json
+（7/7 MATCH，0 MISMATCH；SHA256SUMS.txt 自身不入清单）

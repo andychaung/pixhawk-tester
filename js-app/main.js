@@ -28,6 +28,85 @@ let mainWindow = null;
 let server = null;
 let serverPort = 0;
 
+// Stage 2A：cube:flash-bootloader 活动子进程登记表（按 taskId 隔离，
+// 与 ST-LINK 单任务 stlinkTask 完全独立）。模块顶层声明，供测试注入假 child。
+const bootloaderChildren = new Map();
+
+// ST-LINK 单任务生命周期（2C-2）：任务身份与当前段子进程分离——段间
+// child=null 但任务仍活动，取消请求能定位任务并阻止后续段启动。
+// 模块顶层声明，供测试经 stlinkTaskRef 注入/断言。
+let stlinkTask = null;
+
+// IO/Main 烧录执行互斥（2C-3）：主进程持有唯一互斥状态，IO 与 Main 共用。
+// 申请/释放全部在事件循环内同步完成（无 await 间隙）→ 原子；
+// 释放以真实子进程证据裁决：停止未确认（句柄仍在）不释放。
+const flashExecution = { owner: null, taskId: null, state: 'IDLE' };
+
+function broadcastFlashMutex() {
+  try {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('flash:mutex', { owner: flashExecution.owner, state: flashExecution.state });
+    }
+  } catch (_) { /* 窗口可能已关闭 */ }
+}
+
+/** 原子申请执行资源。同 owner 同 taskId（或任一为 null）幂等 granted。 */
+function acquireFlash(owner, taskId) {
+  if (!owner) return { granted: false, error: '缺少执行资源归属' };
+  if (flashExecution.state === 'IDLE') {
+    flashExecution.owner = owner;
+    flashExecution.taskId = taskId ?? null;
+    flashExecution.state = 'RUNNING';
+    broadcastFlashMutex();
+    return { granted: true, owner, taskId: flashExecution.taskId };
+  }
+  const sameOwner = flashExecution.owner === owner;
+  const sameTask = taskId == null || flashExecution.taskId == null || flashExecution.taskId === taskId;
+  if (sameOwner && sameTask) return { granted: true, owner, taskId: flashExecution.taskId, reentrant: true };
+  const holder = flashExecution.owner === 'IO' ? 'IO' : 'Main';
+  const target = owner === 'IO' ? 'IO' : 'Main';
+  return { granted: false, owner: flashExecution.owner, error: `${holder} 烧录正在执行，当前不能启动 ${target} 烧录` };
+}
+
+/**
+ * 释放执行资源。仅当 owner+taskId 匹配且无该任务的活动子进程句柄才真正释放；
+ * 停止未确认（句柄仍在）→ held:true，资源继续占用（2C-3 步骤 3）。
+ */
+function releaseFlash(owner, taskId) {
+  if (flashExecution.state === 'IDLE') return { released: false, reason: 'already_idle' };
+  if (flashExecution.owner !== owner) return { released: false, reason: 'owner_mismatch' };
+  if (taskId != null && flashExecution.taskId != null && flashExecution.taskId !== taskId) {
+    // 旧任务的迟到释放不得清掉新任务的资源（T13）
+    return { released: false, reason: 'task_mismatch' };
+  }
+  const liveHandle = owner === 'IO'
+    ? Boolean(stlinkTask && stlinkTask.taskId === flashExecution.taskId)
+    : (taskId != null && bootloaderChildren.has(taskId));
+  if (liveHandle) return { released: false, held: true, reason: 'stop_unconfirmed' };
+  flashExecution.owner = null;
+  flashExecution.taskId = null;
+  flashExecution.state = 'IDLE';
+  broadcastFlashMutex();
+  return { released: true };
+}
+
+/** IO 任务表释放点 = 互斥释放点（同一判据：任务已收尾且无未确认退出的子进程）。 */
+function releaseStlinkSlot(task) {
+  if (stlinkTask === task && !task.child) {
+    stlinkTask = null;
+    releaseFlash('IO', task.taskId);
+  }
+}
+
+/** Main bootloader 子进程生命周期终点（error/close）：删句柄并兜底释放互斥。 */
+function dropBootloaderChild(taskId) {
+  if (!taskId) return;
+  bootloaderChildren.delete(taskId);
+  if (flashExecution.owner === 'MAIN' && flashExecution.taskId === taskId && !bootloaderChildren.has(taskId)) {
+    releaseFlash('MAIN', taskId);   // 渲染层 release 若 held（停止未确认），由这里在真实退出后补释放
+  }
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -692,8 +771,20 @@ function createWindow() {
 // STM32CubeProgrammer CLI
 // ---------------------------------------------------------------------------
 
+// 随附 CLI 的候选路径（优先级：环境变量 > 随附 > 系统安装）：
+// - resources/stm32cubeprogrammer/bin/…：electron-builder extraResources 与便携版
+//   build.js 都放在 resources 同级，process.resourcesPath 指向 resources；
+// - vendor/…：开发模式（npm start）下从项目目录直接找。
+const bundledCliPaths = [
+  process.resourcesPath
+    ? path.join(process.resourcesPath, 'stm32cubeprogrammer', 'bin', 'STM32_Programmer_CLI.exe')
+    : '',
+  path.join(__dirname, 'vendor', 'stm32cubeprogrammer', 'bin', 'STM32_Programmer_CLI.exe'),
+].filter(Boolean);
+
 const CUBE_CLI_PATHS = [
   process.env.STM32_PROGRAMMER_CLI,
+  ...bundledCliPaths,
   'C:\\Program Files\\STMicroelectronics\\STM32Cube\\STM32CubeProgrammer\\bin\\STM32_Programmer_CLI.exe',
   'C:\\Program Files (x86)\\STMicroelectronics\\STM32Cube\\STM32CubeProgrammer\\bin\\STM32_Programmer_CLI.exe',
   'D:\\Program Files\\STMicroelectronics\\STM32Cube\\STM32CubeProgrammer\\bin\\STM32_Programmer_CLI.exe',
@@ -790,10 +881,21 @@ function registerIpc() {
   // 芯片不会复位，反而会把设备留在不响应类请求的状态（实测 13:30 那次就死在这里）。
   // 让 bootloader 跑起来要用 GUI「烧录后运行」同款的 `-g <address>`（见下方 args）。
 
-  ipcMain.handle('cube:flash-bootloader', async (event, { data, address = 0x08000000, serial = '' } = {}) => {
+  // Stage 2A：Main Cube bootloader 子进程按 taskId 登记（表在模块顶层声明，
+  // 见下方 module.exports，供测试注入假 child）。竞态安全由 handler 内
+  // settled 守卫 + 本表的增删时序保证。
+
+  ipcMain.handle('cube:flash-bootloader', async (event, { data, address = 0x08000000, serial = '', taskId = null, productionTaskId = null } = {}) => {
     const cli = findCubeCli();
     if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
     if (!data || !data.length) return { ok: false, error: 'bootloader 数据为空' };
+    // 主进程互斥最终防线（2C-3）：同 owner 同 taskId 幂等；被 IO 占用即拒绝，
+    // 不进入 spawn（渲染层未拦住时主进程仍拒绝非法启动——T15）。
+    if (taskId && bootloaderChildren.has(taskId)) {
+      return { ok: false, rejected: true, error: '同一任务的重复烧录请求（已有子进程在运行）' };
+    }
+    const acq = acquireFlash('MAIN', taskId);
+    if (!acq.granted) return { ok: false, rejected: true, error: acq.error };
     const tmp = path.join(app.getPath('temp'), `px4-boot-${process.pid}-${Date.now()}.bin`);
     try {
       fs.writeFileSync(tmp, Buffer.from(data));
@@ -815,6 +917,8 @@ function registerIpc() {
     const args = [...connectArgs, '-e', 'all', '-w', tmp, addr, '-v', '-g', addr];
     const lines = [];
     let pending = '';
+    // Stage 2A：事件身份在产生时由本 handler 闭包绑定（不读任何全局活动任务状态）
+    const evIds = { source: 'bootloader', taskId, productionTaskId };
     // CLI 的进度条不按行刷新（既不用 \n 也不总是用 \r），整段会粘成一行，
     // 所以这里直接在数据流里抓百分比，另外单独发结构化事件给界面。
     let phase = '连接';
@@ -844,7 +948,7 @@ function registerIpc() {
         const prev = lastPctByPhase.get(phase);
         if (prev !== undefined && v <= prev) continue;
         lastPctByPhase.set(phase, v);
-        try { event.sender.send('cube:progress', { pct: v, phase }); } catch (_) { /* 渲染进程可能已关闭 */ }
+        try { event.sender.send('cube:progress', { ...evIds, pct: v, phase }); } catch (_) { /* 渲染进程可能已关闭 */ }
       }
     };
     const pushLine = (raw) => {
@@ -857,7 +961,7 @@ function registerIpc() {
       // 纯进度条（0% [====]）不写日志，只更新进度；带文字的保留
       if (pctHits.length && !/[A-Za-z]{3,}/.test(line.replace(/\d{1,3}\s*%/g, ''))) return;
       lines.push(line);
-      try { event.sender.send('cube:progress', { line }); } catch (_) { /* noop */ }
+      try { event.sender.send('cube:progress', { ...evIds, line }); } catch (_) { /* noop */ }
     };
     // chunk 边界可能落在半行中间：按 \r/\n 一起切，半行留到下一块。
     const emit = (text) => {
@@ -871,7 +975,14 @@ function registerIpc() {
     const flush = () => { if (pending) { const p = pending; pending = ''; pushLine(p); } };
     const code = await new Promise((resolve) => {
       let settled = false;
-      const done = (v) => { if (!settled) { settled = true; resolve(v); } };
+      // 2A.1：done 只负责 resolve（settled 守卫防重复结算），不再清理登记表——
+      // 句柄清理只发生在"确认进程不存在"的事件（close / error）里；
+      // 180 s 看门狗强制收尾时进程可能仍未退出，此时必须保留唯一追踪句柄。
+      const done = (v) => {
+        if (settled) return;                 // 防重复 resolve / 重复终态
+        settled = true;
+        resolve(v);
+      };
       let child;
       try {
         child = spawn(cli, args, { windowsHide: true });
@@ -880,6 +991,7 @@ function registerIpc() {
         done(-1);
         return;
       }
+      if (taskId) bootloaderChildren.set(taskId, child);
       const killTree = () => {
         try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
         // child.kill 在 Windows 上偶尔杀不掉卡在驱动里的 CLI，再用 taskkill 兜底
@@ -910,8 +1022,16 @@ function registerIpc() {
       const stopTimers = () => { clearInterval(stallTimer); clearTimeout(killTimer); };
       child.stdout.on('data', (b) => { lastDataAt = Date.now(); emit(b.toString('utf8')); });
       child.stderr.on('data', (b) => { lastDataAt = Date.now(); emit(b.toString('utf8')); });
-      child.on('error', (err) => { stopTimers(); flush(); emit(`CLI 错误：${err.message || err}`); done(-1); });
-      child.on('close', (c) => { stopTimers(); flush(); done(c); });
+      child.on('error', (err) => {
+        // error 不等于退出，但 spawn 失败等场景不会再有 close：句柄在此清理（delete 幂等）
+        dropBootloaderChild(taskId);
+        stopTimers(); flush(); emit(`CLI 错误：${err.message || err}`); done(-1);
+      });
+      child.on('close', (c) => {
+        // close = 进程确认退出（exit + stdio 关闭），唯一可安全删表的正常路径
+        dropBootloaderChild(taskId);
+        stopTimers(); flush(); done(c);
+      });
     });
     try { fs.unlinkSync(tmp); } catch (_) { /* noop */ }
     // 某些 CLI/ROM 组合会在写完并校验通过后仍返回非 0（例如运行程序后设备复位、
@@ -920,11 +1040,48 @@ function registerIpc() {
     const text = lines.join('\n');
     const verified = /Download verified successfully/i.test(text);
     const ran = /(RUNNING Program|Run program|Running program|运行程序|Automatic program start|自动程序启动|Start operation achieved)/i.test(text);
+    // 启动/执行失败且无活动句柄：释放执行资源（2C-3 T08 防泄漏）。
+    // 正常路径 close 已经释放，此处 already_idle 幂等；句柄仍在（停止未确认）不释放。
+    if (!bootloaderChildren.has(taskId)) releaseFlash('MAIN', taskId);
     return { ok: code === 0 || verified, verified, ran, code, output: text };
   });
 
-  // ST-LINK 烧录子进程引用：渲染层「中止」时直接杀掉当前 CLI
-  let stlinkChild = null;
+  // Stage 2A：Main Cube bootloader 子进程取消（按 taskId 精确定位，绝不碰 stlinkTask）。
+  // - 只查 bootloaderChildren 表：重复取消 / 已退出 / 未创建 → not_running（幂等）；
+  // - stopped:true 仅代表"已确认进程不存在"：观察到 close、或 exitCode/signalCode 已置位；
+  // - kill 抛错 ≠ 进程已退出：记录后继续观察 close，3 s 未确认 → stopped:false；
+  // - stopped:false 时句柄保留（进程可能仍在运行，不能清除唯一追踪手段）；
+  // - 自然退出与取消并发：finish 守卫 + handler settled 守卫只结算一次。
+  ipcMain.handle('cube:flash-bootloader-abort', async (event, taskId) => {
+    if (!taskId) return { stopped: true, reason: 'no_task_id' };
+    const child = bootloaderChildren.get(taskId);
+    if (!child) return { stopped: true, reason: 'not_running' };
+    // 进程已退出（exit 已发生、close 处理中）：幂等确认停止，不再重复 kill
+    if (child.exitCode !== null || child.signalCode !== null) {
+      bootloaderChildren.delete(taskId);
+      return { stopped: true, reason: 'exited' };
+    }
+    const result = await new Promise((resolve) => {
+      let done = false;
+      let timer = null;
+      let killError = null;
+      const finish = (r) => {
+        if (done) return;                 // 迟到的 close / 超时只认第一次
+        done = true;
+        if (timer) clearTimeout(timer);
+        resolve(r);
+      };
+      child.once('close', () => finish({ stopped: true, reason: 'exited' }));
+      timer = setTimeout(() => finish({ stopped: false, reason: killError ? 'kill_error' : 'timeout' }), 3000);
+      // kill 失败不等于进程已退出：记录错误后继续观察 close，由超时如实上报
+      try { child.kill(); } catch (err) { killError = err; }
+    });
+    // 仅确认停止才清理句柄；未确认停止必须保留唯一追踪句柄供后续取消/观察
+    if (result.stopped) bootloaderChildren.delete(taskId);
+    return result;
+  });
+
+  // ST-LINK 枚举与烧录见下方 handler；单任务生命周期 stlinkTask 声明在模块顶层。
 
   // 枚举 ST-LINK（SWD 调试器）。注意：`-l usb` 只列 DFU，ST-LINK 出现在
   // 裸 `-l` 的「STLink Interface」段里，格式是 `ST-Link Probe N :` + `ST-LINK SN :`，
@@ -976,18 +1133,38 @@ function registerIpc() {
   // ST-LINK（SWD）烧录：逐段 `-c port=SWD mode=UR -w <file> <addr> [-v] [-g]`。
   // 与 DFU 路径的区别只在连接方式；第一段按需 `-e all` 全片擦除（SWD 下可靠），
   // 段按地址从小到大依次写入，进度按「已完成字节 + 当前段百分比」折算成总进度。
-  ipcMain.handle('cube:flash-stlink', async (event, { segments, erase = true, verify = true, run = true, serial = '', runAddress = null } = {}) => {
+  ipcMain.handle('cube:flash-stlink', async (event, { segments, erase = true, verify = true, run = true, serial = '', runAddress = null, taskId = null, productionTaskId = null } = {}) => {
     const cli = findCubeCli();
     if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
     if (!Array.isArray(segments) || !segments.length) return { ok: false, error: '没有可写入的固件段' };
     const segs = segments.filter((s) => s && s.data && s.data.length);
     const total = segs.reduce((n, s) => n + s.data.length, 0);
     if (!total) return { ok: false, error: '固件数据为空' };
+    // 主进程互斥最终防线（2C-3）：同一活动任务的重复请求不产生第二个子进程；
+    // 被 Main 占用即拒绝，不进入 spawn（T01/T04/T15）。
+    if (stlinkTask && stlinkTask.active && stlinkTask.taskId === taskId) {
+      return { ok: false, rejected: true, error: '同一任务的重复烧录请求（已有子进程在运行）' };
+    }
+    const acq = acquireFlash('IO', taskId);
+    if (!acq.granted) return { ok: false, rejected: true, error: acq.error };
 
     const addrHex = (a) => `0x${(Number(a) >>> 0).toString(16).padStart(8, '0')}`;
-    const send = (payload) => { try { event.sender.send('cube:progress', payload); } catch (_) { /* 渲染进程可能已关闭 */ } };
+    // 事件身份在产生时由闭包绑定：本 handler 发出的所有 progress 都带
+    // source='stlink' + 本次调用的 taskId/productionTaskId，渲染层据此路由。
+    // 2A.1：evIds 放在最后——身份是主进程可信上下文绑定的路由元数据，
+    // 不允许被业务 payload（line/pct/phase）覆盖。
+    const evIds = { source: 'stlink', taskId, productionTaskId };
+    const send = (payload) => { try { event.sender.send('cube:progress', { ...payload, ...evIds }); } catch (_) { /* 渲染进程可能已关闭 */ } };
     const logs = [];
     let doneBytes = 0;
+    // 本次调用的任务身份：段间保持活动；取消标记跨段传递（2C-2 §4.3）。
+    const task = {
+      taskId: taskId || `stlink-${Date.now().toString(36)}`,
+      active: true,
+      child: null,
+      cancelRequested: false,
+    };
+    stlinkTask = task;
 
     const runOne = async (tmp, args, segLen) => {
       let pending = '';
@@ -1031,7 +1208,7 @@ function registerIpc() {
           done(-1);
           return;
         }
-        stlinkChild = child;
+        task.child = child;
         const killTree = () => {
           try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
           try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) { /* noop */ }
@@ -1054,8 +1231,27 @@ function registerIpc() {
         const stopTimers = () => { clearInterval(stallTimer); clearTimeout(killTimer); };
         child.stdout.on('data', (b) => { lastDataAt = Date.now(); onText(b.toString('utf8')); });
         child.stderr.on('data', (b) => { lastDataAt = Date.now(); onText(b.toString('utf8')); });
-        child.on('error', (err) => { stopTimers(); flush(); onText(`CLI 错误：${err.message || err}`); done(-1); });
-        child.on('close', (c) => { stopTimers(); flush(); if (stlinkChild === child) stlinkChild = null; done(c); });
+        child.on('error', (err) => {
+          // error ≠ 进程已退出（2C-2 §4.5/P2-01）：仅当无 pid（spawn 失败、
+          // 进程从未存在）才清理句柄；有 pid 的 error 保留，等待 close 证据。
+          stopTimers();
+          flush();
+          if (task.child === child && child.pid == null) {
+            task.child = null;
+            if (!task.active) releaseStlinkSlot(task);
+          }
+          onText(`CLI 错误：${err.message || err}`);
+          done(-1);
+        });
+        child.on('close', (c) => {
+          // 句柄按身份清理：只有仍是本任务当前段的 child 才动——迟到的旧段
+          // close 不得清掉新任务的句柄（2C-2 T10）。
+          stopTimers();
+          flush();
+          if (task.child === child) task.child = null;
+          if (!task.active) releaseStlinkSlot(task);
+          done(c);
+        });
       });
       // CLI 退出后再删临时文件：spawn 后立刻删会让 CLI 打不开 -w 的输入
       try { fs.unlinkSync(tmp); } catch (_) { /* noop */ }
@@ -1065,12 +1261,24 @@ function registerIpc() {
     const sn = String(serial || '').trim();
     let verified = false;
     let ran = false;
+    // 任务收尾：段间 child=null 且无未确认退出的子进程才释放任务表；
+    // task.child 仍存在（停止未确认/看门狗后 close 未到）时保留，供停止确认观察。
+    const finishTask = () => {
+      task.active = false;
+      releaseStlinkSlot(task);
+    };
     for (let i = 0; i < segs.length; i++) {
+      // 段间取消（2C-2 AC-05）：收到取消后不启动后续段，任务层面停止。
+      if (task.cancelRequested) {
+        finishTask();
+        return { ok: false, cancelled: true, code: -1, error: `已中止（段 ${i + 1} 未启动）`, output: logs.join('\n') };
+      }
       const seg = segs[i];
       const tmp = path.join(app.getPath('temp'), `px4-stlink-${process.pid}-${Date.now()}-${i}.bin`);
       try {
         fs.writeFileSync(tmp, Buffer.from(seg.data));
       } catch (err) {
+        finishTask();
         return { ok: false, error: `写临时文件失败：${err.message || err}`, output: logs.join('\n') };
       }
       const args = ['-c', 'port=SWD', 'mode=UR'];
@@ -1097,8 +1305,10 @@ function registerIpc() {
       // 写完跑 -g 时设备复位会把 CLI 的退出码带成非 0（与 DFU 路径同款），以输出为准
       const segOk = code === 0 || segVerified || (run && i === segs.length - 1 && segRan);
       if (!segOk) {
+        finishTask();
         return {
           ok: false,
+          cancelled: task.cancelRequested === true,
           code,
           error: code === -2 ? 'CLI 超时被终止' : `第 ${i + 1} 段写入失败（退出码 ${code}）`,
           output: text,
@@ -1106,17 +1316,62 @@ function registerIpc() {
       }
     }
     send({ pct: 100, phase: '完成' });
-    return { ok: true, verified, ran, code: 0, output: logs.join('\n') };
+    finishTask();
+    return { ok: true, cancelled: task.cancelRequested === true, verified, ran, code: 0, output: logs.join('\n') };
   });
 
-  // 中止当前 ST-LINK 烧录：杀掉正在跑的 CLI，渲染层按「已中止」收尾
-  ipcMain.handle('cube:stlink-abort', () => {
-    const child = stlinkChild;
-    if (!child) return { ok: false, error: '没有正在进行的 ST-LINK 烧录' };
-    try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
-    try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) { /* noop */ }
-    return { ok: true };
+  // 中止当前 ST-LINK 烧录（2C-2）：与 cube:flash-bootloader-abort 同款
+  // "真实停止确认"模型——kill 请求本身不是停止证据，只有观察到真实退出
+  // 证据（close / exitCode / signalCode）才返回 stopped:true。
+  ipcMain.handle('cube:stlink-abort', async () => {
+    const task = stlinkTask;
+    if (!task) return { ok: true, stopped: true, reason: 'not_running' };
+    if (!task.active && !task.child) {
+      // 任务已彻底结束（无进程、无未确认退出）：幂等确认。
+      if (stlinkTask === task) stlinkTask = null;
+      return { ok: true, stopped: true, reason: 'not_running' };
+    }
+    // 先置取消标记：段间时阻止后续段启动（任务层面停止，2C-2 §4.3）。
+    task.cancelRequested = true;
+    const child = task.child;
+    if (!child) {
+      // 任务在段间且无子进程：不存在需要停止的进程 → 进程层停止确认成立；
+      // 任务层由 cancelRequested 保证不再启动后续段。
+      return { ok: true, stopped: true, reason: 'no_active_process' };
+    }
+    if (child.exitCode !== null || child.signalCode !== null) {
+      // 退出状态已写入（close 尚未派发的窗口）：真实退出证据成立。
+      if (task.child === child) task.child = null;
+      if (!task.active) releaseStlinkSlot(task);
+      return { ok: true, stopped: true, reason: 'exited' };
+    }
+    const result = await new Promise((resolve) => {
+      let done = false;
+      const finish = (r) => { if (!done) { done = true; resolve(r); } };
+      child.once('close', () => finish({ ok: true, stopped: true, reason: 'exited' }));
+      try {
+        child.kill('SIGKILL');
+        try { spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }); } catch (_) { /* noop */ }
+        // 观察窗口与 bootloader abort 一致：3 秒无退出证据 → 未确认。
+        setTimeout(() => finish({ ok: false, stopped: false, reason: 'timeout' }), 3000);
+      } catch (_) {
+        // kill 抛错 ≠ 进程已停：继续观察 close，窗口内无证据同样未确认。
+        setTimeout(() => finish({ ok: false, stopped: false, reason: 'kill_error' }), 3000);
+      }
+    });
+    // 停止未确认（stopped:false）：句柄保留，供后续退出观察/再次取消；
+    // 只有确认退出才按身份清理。
+    if (result.stopped && task.child === child) {
+      task.child = null;
+      if (!task.active) releaseStlinkSlot(task);
+    }
+    return result;
   });
+
+  // IO/Main 烧录执行互斥（2C-3）：渲染层入口申请/释放统一经主进程裁决；
+  // handler 内部 acquireFlash 为最终防线（UI 与主进程不一致时仍拒绝非法启动）。
+  ipcMain.handle('cube:flash-acquire', (event, owner, taskId = null) => acquireFlash(owner, taskId));
+  ipcMain.handle('cube:flash-release', (event, owner, taskId = null) => releaseFlash(owner, taskId));
 
   // 烧录流程中需要自动等待 bootloader 串口。requestPort 必须带用户手势，
   // 这里由主进程以 userGesture=true 代调用；select-serial-port 会自动选中 PX4 端口。
@@ -1306,3 +1561,15 @@ app.on('window-all-closed', () => {
   if (server) { try { server.close(); } catch (_) { /* noop */ } }
   if (process.platform !== 'darwin') app.quit();
 });
+
+// 供 Stage 2A 自动化测试：注入假 child（验证取消/退出竞态）、直接注册 IPC handler
+// （不走 app 生命周期）。运行时无副作用。
+module.exports = {
+  bootloaderChildren,
+  registerIpc,
+  // 2C-2：ST-LINK 单任务生命周期的测试注入/断言访问器
+  get stlinkTaskRef() { return stlinkTask; },
+  set stlinkTaskRef(v) { stlinkTask = v; },
+  // 2C-3：IO/Main 执行互斥状态的测试断言访问器
+  get flashExecutionRef() { return flashExecution; },
+};

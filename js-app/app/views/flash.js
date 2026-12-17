@@ -20,6 +20,182 @@ const DFU_FILTERS = [
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// ============================================================================
+// V2.0.3 Stage 2A：生产任务身份与整板结果聚合（模块顶层，供自动化测试直测）
+// - IO / Main 各自持有独立 taskId（闭包传递，禁止单一全局 currentTaskId）；
+// - 状态机：PENDING → RUNNING → {PASSED|FAILED|CANCELLED|INCOMPLETE}，终态不可逆；
+// - 终态只结算一次；重复/迟到事件被拒；聚合按 6.2 组合表且只结算一次。
+// ============================================================================
+let _taskSeq = 0;
+export function newTaskId(prefix) {
+  // 时间戳 + 进程内计数 + 随机：禁止单纯时间戳作为唯一 ID
+  _taskSeq += 1;
+  return `${prefix}-${Date.now().toString(36)}-${_taskSeq.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+const TERMINAL_STATES = new Set(['PASSED', 'FAILED', 'CANCELLED', 'INCOMPLETE']);
+const CHILD_TRANSITIONS = {
+  PENDING: ['RUNNING', 'CANCELLED', 'INCOMPLETE'],
+  RUNNING: ['PASSED', 'FAILED', 'CANCELLED', 'INCOMPLETE'],
+  PASSED: [], FAILED: [], CANCELLED: [], INCOMPLETE: [],
+};
+export function isTerminalState(s) { return TERMINAL_STATES.has(s); }
+export function canTransition(from, to) {
+  return Boolean(CHILD_TRANSITIONS[from] && CHILD_TRANSITIONS[from].includes(to));
+}
+export function createProductionTask() {
+  const now = new Date().toISOString();
+  return {
+    productionTaskId: newTaskId('pt'),
+    createdAt: now, startedAt: now, finishedAt: null,
+    status: 'RUNNING',          // RUNNING | COMPLETED
+    io: null, main: null,
+    result: null,               // PASSED | FAILED | INCOMPLETE | CANCELLED | null(未结算)
+  };
+}
+export function createChildTask(productionTask, kind, route = null) {
+  const child = {
+    taskId: newTaskId(kind === 'io' ? 'io' : 'main'),
+    productionTaskId: productionTask.productionTaskId,
+    source: kind === 'io' ? 'stlink' : 'main',
+    route,                      // main：webusb-dfu | cube-dfu-serial | serial
+    status: 'PENDING',
+    progress: 0,
+    startedAt: null, finishedAt: null,
+    result: null, error: null,
+  };
+  child.status = 'RUNNING';
+  child.startedAt = new Date().toISOString();
+  productionTask[kind] = child;
+  return child;
+}
+/** 结算子任务：终态只结算一次、非法转换拒绝。返回是否真正结算。 */
+export function settleChildTask(child, result, error = null) {
+  if (!child || isTerminalState(child.status)) return false;
+  if (!canTransition(child.status, result)) return false;
+  child.status = result;
+  child.result = result;
+  child.error = error;
+  child.finishedAt = new Date().toISOString();
+  return true;
+}
+/** cube:progress 事件路由：source / taskId / 父任务任一不符即丢弃（绝不更新 UI）。 */
+export function routeCubeEvent(ev, expect) {
+  if (!ev || typeof ev !== 'object') return false;
+  if (expect.source && ev.source !== expect.source) return false;
+  if (expect.taskId && ev.taskId !== expect.taskId) return false;
+  if (expect.productionTaskId && ev.productionTaskId && ev.productionTaskId !== expect.productionTaskId) return false;
+  return true;
+}
+/**
+ * 整板聚合（任务书 6.2 + Stage 2A.2 用户裁决）：
+ * - 双任务：都到终态才结算；PASSED 仅当双方各自原有成功判据（PASSED）；
+ * - 任一 RUNNING/PENDING 不提前结算；
+ * - 2A.2 裁决：任一 FAILED → 整板 FAILED（明确失败不被取消/不完整掩盖），
+ *   只有没有 FAILED 时才继续判断 INCOMPLETE、CANCELLED 或 PASSED；
+ * - 单任务（10.4 单路兼容）：整板 = 该路结果；
+ * - 整板只结算一次（result 已有值即拒绝）。
+ * 聚合只组合子任务已有结果，不改变任何单个处理器的检测判据与原始状态。
+ */
+export function aggregateProductionTask(pt) {
+  if (!pt || pt.result !== null) return false;
+  const io = pt.io;
+  const main = pt.main;
+  if (!io && !main) return false;
+  const done = (t) => t && isTerminalState(t.status);
+  let overall = null;
+  if (io && main) {
+    if (!done(io) || !done(main)) return false;
+    if (io.status === 'PASSED' && main.status === 'PASSED') overall = 'PASSED';
+    // 2A.2 裁决：任一 FAILED → FAILED（原 FAILED+CANCELLED=INCOMPLETE 已废止）
+    else if (io.status === 'FAILED' || main.status === 'FAILED') overall = 'FAILED';
+    // 无 FAILED：先看 INCOMPLETE，再双 CANCELLED
+    else if (io.status === 'INCOMPLETE' || main.status === 'INCOMPLETE') overall = 'INCOMPLETE';
+    else if (io.status === 'CANCELLED' && main.status === 'CANCELLED') overall = 'CANCELLED';
+    else overall = 'INCOMPLETE';   // CANCELLED × PASSED（任务书 6.2）
+  } else {
+    const only = io || main;
+    if (!done(only)) return false;
+    overall = only.status;
+  }
+  pt.result = overall;
+  pt.status = 'COMPLETED';
+  pt.finishedAt = new Date().toISOString();
+  return true;
+}
+
+// 当前整板生产任务（一块板一个任务；结算后下一次烧录自动开新任务）
+let productionTask = null;
+export function ensureProductionTask() {
+  if (!productionTask || productionTask.status === 'COMPLETED') {
+    productionTask = createProductionTask();
+  }
+  return productionTask;
+}
+export function getProductionTask() { return productionTask; }
+
+/**
+ * 整板结果展示数据（P2-03，仅聚合展示——不改聚合规则、不改判据）：
+ * 从 ProductionTask 提取 UI 所需的只读快照，供渲染与自动化测试共用。
+ */
+export function summarizeBoard(pt) {
+  if (!pt) return null;
+  return {
+    taskId: pt.productionTaskId,
+    status: pt.status,
+    overall: pt.result,            // null = 尚未结算
+    io: pt.io ? { status: pt.io.status, source: pt.io.source } : null,
+    main: pt.main ? { status: pt.main.status, route: pt.main.route } : null,
+  };
+}
+
+/**
+ * DFU 设备检测的世代守卫（P2-06，导出供自动化测试直测）：
+ *  - begin() 发起一次检测并返回唯一世代号；旧世代的迟到结果一律作废
+ *    （旧轮询不得覆盖新轮询的状态与渲染）；
+ *  - release(my) 仅当前世代可释放 busy——旧调用的释放被忽略；
+ *  - canPoll() 供轮询定时器做 in-flight 守卫：上一次检测未结束时跳过本轮，
+ *    避免枚举慢时 2.5 s tick 堆叠并发枚举。
+ */
+export function createDetectGuard() {
+  let gen = 0;
+  let busy = false;
+  return {
+    begin() { const my = ++gen; busy = true; return my; },
+    isCurrent: (my) => gen === my,
+    generation: () => gen,
+    release: (my) => { if (gen === my) busy = false; },
+    canPoll: () => !busy,
+  };
+}
+
+/**
+ * Stage 2A.1：Cube CLI 取消轮询器（可单测的纯逻辑，视图闭包内无法离线驱动）。
+ * - in-flight 守卫：上一次 abort IPC 未返回前不发起下一次，杜绝并发取消请求；
+ * - 停止确认状态只在变化时回调一次（stopped:false 记录为 unconfirmed:*，不结算）；
+ * - 本器只负责"请求停止并如实记录"，CANCELLED/INCOMPLETE 结算由调用方
+ *   在观察到真实退出后决定，绝不由轮询结果直接决定。
+ */
+export function createAbortPoll({ intervalMs = 400, isAborted, sendAbort, onState = null }) {
+  let inFlight = false;
+  let lastState = null;
+  const timer = setInterval(() => {
+    if (!isAborted() || inFlight) return;
+    inFlight = true;
+    Promise.resolve()
+      .then(() => sendAbort())
+      .then((r) => {
+        const state = r && r.stopped ? 'stopped' : `unconfirmed:${(r && r.reason) || 'no_result'}`;
+        if (state !== lastState) {
+          lastState = state;
+          if (onState) onState(r || null);
+        }
+      })
+      .catch(() => { /* IPC 异常不中断轮询 */ })
+      .finally(() => { inFlight = false; });
+  }, intervalMs);
+  return { stop: () => clearInterval(timer) };
+}
+
 export function createFlashView(root) {
   let mode = 'auto';                 // auto | manual
   let dfuDevice = null;
@@ -27,6 +203,8 @@ export function createFlashView(root) {
   let otherDfu = [];                 // 已授权但不是 PX4/STM32 的 DFU 设备
   let autoDetect = true;
   let detectTimer = null;
+  let detectRetryTimer = null;       // runAfter 后的延时重检句柄（P2-06：deactivate 必须清）
+  const detectGuard = createDetectGuard();   // 检测世代守卫（P2-06）
   let bootFile = null;               // { name, path, size, sha256, parsed }（Bootloader 只有 DFU 列一份）
   let px4File = null;                // 流程用的应用固件（开始烧录时按通道从 laneFiles 取）
   // 每条通道独立的应用固件选择：DFU 与串口各选各的，互不影响；
@@ -49,6 +227,17 @@ export function createFlashView(root) {
     probed: new Map(), baseline: new Set(), baselineReady: false, key: '', info: null, busy: false,
     rebootTried: new Set(), hot: new Set(), cooldownUntil: 0, ignoreConnectUntil: 0,
   };
+  // Stage 2A：子任务结算 + 整板聚合。PASSED 只在现有业务成功点调用本函数写入
+  // （不以子进程 exit code 代替原有成功判据）；整板只结算一次。
+  function settleAndAggregate(task, result, error = null) {
+    if (!task || !settleChildTask(task, result, error)) return;
+    renderBoardResult();   // 子任务状态变化即刷新整板展示（P2-03）
+    const pt = productionTask;
+    if (pt && pt.productionTaskId === task.productionTaskId && aggregateProductionTask(pt)) {
+      log('info', `===== 整板生产结果：${pt.result}（任务 ${pt.productionTaskId}）=====`);
+      renderBoardResult();   // 整板结算后再刷一次（overall 落定）
+    }
+  }
   let flashing = false;
   let aborted = false;
   let active = false;
@@ -80,6 +269,34 @@ export function createFlashView(root) {
     serial: { erase: true, verify: true, runAfter: true },
     stlink: { erase: true, verify: true, runAfter: true },
   };
+
+  // ---- 整板结果展示条（P2-03：仅聚合展示，不参与判定） --------------------
+  const boardResultBox = h('div', {
+    style: 'display:none;margin:10px 0 0;padding:8px 12px;border-radius:8px;'
+      + 'border:1px solid var(--line,#dce3ed);background:#f8fafc;font-size:13px;',
+  });
+  const BOARD_COLORS = {
+    PASSED: '#16835d', FAILED: '#b42318',
+    CANCELLED: '#b76b12', INCOMPLETE: '#b76b12',
+    RUNNING: '#2459a6', PENDING: '#66758a',
+  };
+  function renderBoardResult() {
+    const s = summarizeBoard(productionTask);
+    if (!s) { boardResultBox.style.display = 'none'; return; }
+    const chip = (label, st, suffix = '') => h('span', {
+      style: `margin-right:14px;color:${BOARD_COLORS[st] || '#66758a'};font-weight:600`,
+      text: `${label}: ${st || '未开始'}${suffix}`,
+    });
+    const overall = s.overall || 'RUNNING';   // 未结算 = RUNNING（任务进行中）
+    clear(boardResultBox);
+    boardResultBox.append(
+      h('span', { style: 'color:#66758a;margin-right:14px', text: `整板任务 ${s.taskId}` }),
+      chip('整板', overall),
+      chip('IO', s.io?.status),
+      chip('Main', s.main?.status, s.main?.route ? `（${s.main.route}）` : ''),
+    );
+    boardResultBox.style.display = '';
+  }
 
   // ---------------------------------------------------------------------
   // 骨架
@@ -819,8 +1036,13 @@ export function createFlashView(root) {
 
   async function detectDfu({ prompt = false } = {}) {
     if (!hasWebUsb()) { renderDfu(); return; }
+    // P2-06：世代归属 + 作废守卫——本次调用有自己的世代号；任何 await 之后，
+    // 若已有更新的检测发起（世代前进）或视图已关闭（active=false），
+    // 本次结果一律作废：不写状态、不渲染、不触发自动烧录。
+    const gen = detectGuard.begin();
     try {
       let devices = await getGrantedDfuDevices();
+      if (gen !== detectGuard.generation() || !active) return;
       lastDetectErr = { msg: '', at: 0 };
       dfuEnumTimeoutAt = 0;
       if (!devices.length && prompt) {
@@ -830,6 +1052,7 @@ export function createFlashView(root) {
         } catch (err) {
           if (err?.name !== 'NotFoundError') log('warn', `选择 USB 设备失败：${err.message || err}`);
         }
+        if (gen !== detectGuard.generation() || !active) return;
       }
       // 已知厂商优先；自动轮询只接受已知厂商，避免把固件写进键盘/摄像头等 DFU 设备
       devices.sort((a, b) => Number(isTrustedDfuVendor(b)) - Number(isTrustedDfuVendor(a)));
@@ -881,6 +1104,8 @@ export function createFlashView(root) {
         multiDfuList = [];
       }
     } catch (err) {
+      // 失败结果同样受世代/窗口守卫：旧调用的失败不得覆盖新轮询的状态（T04）
+      if (gen !== detectGuard.generation() || !active) return;
       const msg = String(err?.message || err);
       dfuDevice = null;
       dfuInfo = null;
@@ -893,7 +1118,10 @@ export function createFlashView(root) {
           log('err', 'DFU 设备无响应，请断电后重新上电');
         }
       }
+    } finally {
+      detectGuard.release(gen);   // 仅当前世代释放 busy；旧调用的释放被忽略
     }
+    if (gen !== detectGuard.generation() || !active) return;   // render 前终查
     renderDfu();
     if (autoFlashArmed && dfuDevice) maybeAutoFlash();
   }
@@ -941,7 +1169,10 @@ export function createFlashView(root) {
   function scheduleDetect() {
     if (detectTimer) { clearInterval(detectTimer); detectTimer = null; }
     if (active && autoDetect) {
-      detectTimer = setInterval(() => { if (active && autoDetect && !flashing) detectDfu(); }, 2500);
+      // in-flight 守卫（P2-06）：上一次检测未结束时跳过本轮 tick，不叠加并发枚举
+      detectTimer = setInterval(() => {
+        if (active && autoDetect && !flashing && detectGuard.canPoll()) detectDfu();
+      }, 2500);
     }
   }
 
@@ -999,13 +1230,29 @@ export function createFlashView(root) {
     }
   }
 
-  async function closeBootloaderSerial() {
-    const link = blLink;
-    blLink = null;
-    if (link) {
-      try { await link.close(); } catch (_) { /* noop */ }
-      log('info', 'Bootloader 串口已关闭');
+  /**
+   * 统一串口清理入口（P2-04）：
+   *  - 幂等：无连接重复调用零副作用；
+   *  - 身份校验：expectedLink 与当前 blLink 不符 = 旧任务迟到清理，不碰新连接；
+   *  - 只有 close 真正成功才摘槽 blLink（失败保留真实 isOpen 状态，不伪报关闭）；
+   *  - close 失败向上抛，由调用方决定附加还是结算（原始烧录错误优先，见调用点）。
+   */
+  async function closeBootloaderSerial(expectedLink = null) {
+    const link = expectedLink || blLink;
+    if (!link) { renderBlStatus(); return; }
+    if (expectedLink && blLink !== expectedLink) {
+      // 旧任务迟到事件：blLink 已是新任务的连接，不得释放新任务资源（T08）
+      return;
     }
+    try {
+      await link.close();          // 失败会 throw（SerialLink.close 不伪报）
+    } catch (err) {
+      log('err', `Bootloader 串口关闭失败：${err.message || err}（连接状态以实际为准）`);
+      renderBlStatus();
+      throw err;
+    }
+    if (blLink === link) blLink = null;   // 成功且仍是同一连接才摘槽（防期间被替换）
+    log('info', 'Bootloader 串口已关闭');
     renderBlStatus();
   }
 
@@ -1441,7 +1688,7 @@ export function createFlashView(root) {
   });
 
   openBlBtn.addEventListener('click', connectBootloaderSerial);
-  closeBlBtn.addEventListener('click', closeBootloaderSerial);
+  closeBlBtn.addEventListener('click', () => { closeBootloaderSerial().catch(() => {}); });
   autoIdCheck.addEventListener('change', () => {
     autoIdentify = autoIdCheck.checked;
     log('info', autoIdentify ? '插入自动识别已开启' : '插入自动识别已关闭');
@@ -2119,7 +2366,7 @@ export function createFlashView(root) {
    * 3) 用 QGC 上传协议写应用（CHIP_ERASE → PROG_MULTI 252 B → GET_CRC）。
    * 应用走 USB CDC 串口，比整包 1.9 MB 走 ROM DFU 快得多。
    */
-  async function flashCubeThenSerial(started) {
+  async function flashCubeThenSerial(started, mainTask) {
     const image = serialImage();
     if (!image) throw new Error('PX4 文件不能走串口 bootloader（只支持 .px4 / .bin）');
     const bin = bootBinary();
@@ -2139,6 +2386,10 @@ export function createFlashView(root) {
       // 主进程会发两类事件：{pct, phase}（百分比，CLI 的进度条不按行刷新）
       // 和 {line}（普通日志行）。
       if (ev && typeof ev === 'object') {
+        // Stage 2A 事件隔离：只接受本 Main 子任务的 bootloader 来源事件；
+        // 终态后的迟到事件与旧任务事件一律丢弃，不更新进度/日志/状态。
+        if (!routeCubeEvent(ev, { source: 'bootloader', taskId: mainTask?.taskId, productionTaskId: mainTask?.productionTaskId })) return;
+        if (mainTask && isTerminalState(mainTask.status)) return;
         if (ev.pct !== undefined && ev.pct !== null) {
           phase = ev.phase || phase;
           const pct = Math.max(0, Math.min(99, Number(ev.pct)));
@@ -2199,8 +2450,20 @@ export function createFlashView(root) {
     }
     const flashOnce = (sn) => window.native.flashBootloaderCli({
       data: bin, address: bootAddress, serial: sn,
+      taskId: mainTask?.taskId, productionTaskId: mainTask?.productionTaskId,
     });
     let res;
+    // Stage 2A.1：Cube CLI 阶段可取消。轮询到 aborted 即按 taskId 精确发 abort；
+    // in-flight 守卫保证上一次 IPC 未返回时不并发重复请求；停止确认状态只记录
+    // 不结算——flashBootloaderCli 只在子进程真实 close（或看门狗强杀）后才 resolve，
+    // CANCELLED 的最终结算还要经过下方的统一停止确认。
+    const cancelPoll = createAbortPoll({
+      isAborted: () => aborted,
+      sendAbort: () => window.native.abortCubeBootloader?.(mainTask?.taskId),
+      onState: (r) => {
+        if (!(r && r.stopped)) log('warn', `取消请求未确认停止（${(r && r.reason) || '无响应'}），继续观察进程退出`);
+      },
+    });
     try {
       res = await flashOnce(targetSn);
       if (!res?.ok && /Target device not found/i.test(String(res?.output || ''))) {
@@ -2213,9 +2476,24 @@ export function createFlashView(root) {
         res = await flashOnce('');
       }
     } finally {
+      cancelPoll.stop();
       try { off(); } catch (_) { /* noop */ }
     }
-    if (aborted) throw new Error('已中止（bootloader 已写入，应用未写入）');
+    if (aborted) {
+      // Stage 2A.1：只有真实停止得到确认后才允许结算 CANCELLED。对已退出任务
+      // abort 返回 not_running = 确认停止（幂等无害）；看门狗强杀（code=-2）等
+      // 未确认场景 → 抛 stopUnconfirmed，由 catch 结算 INCOMPLETE，不谎报取消成功，
+      // 句柄留在主进程登记表继续观察真实退出。
+      let confirmed = false;
+      try {
+        const r = await window.native.abortCubeBootloader?.(mainTask?.taskId);
+        confirmed = Boolean(r && r.stopped);
+      } catch (_) { confirmed = false; }
+      if (confirmed) throw new Error('已中止（bootloader 已写入，应用未写入）');
+      const e = new Error('已中止，但停止未确认（CLI 可能仍在运行，追踪句柄已保留）');
+      e.stopUnconfirmed = true;
+      throw e;
+    }
     if (!res?.ok) {
       if (/Target device not found/i.test(String(res?.output || ''))) {
         log('err', '找不到 DFU 设备，请按住 BOOT 重新上电');
@@ -2266,39 +2544,54 @@ export function createFlashView(root) {
         + (stillDfu ? '板子仍在 DFU，请松开 BOOT 后拔插 USB' : '请拔插一次 USB 后重试'));
     }
     adoptBootloaderLink(found.link, found.port);
-    // V2.0.1 身份门禁（验收 12）：cube 产线流程在写应用前同样要过身份关——
-    // 等识别出 boardId，未知/冲突/与工单不符即中止，不让问题板混进产线。
-    if (blIdentifyTask) await blIdentifyTask.catch(() => {});
-    else await identifyAdoptedLink(found.port);
-    const idGate = evaluateFlashGate({
-      stage: 'bootloader', expectedProfileId,
-      observed: { boardId: idState.info?.boardId },
-    });
-    if (!idGate.allow) throw new Error(idGate.message);
-    log('info', `身份门禁：${idGate.message}`);
-    setStage('串口 · 擦除并写入 PX4 应用');
+    // 任务中创建的串口资源（P2-04）：失败/中止必须清理；身份校验防止误清新连接。
+    const adoptedLink = found.link;
+    try {
+      // V2.0.1 身份门禁（验收 12）：cube 产线流程在写应用前同样要过身份关——
+      // 等识别出 boardId，未知/冲突/与工单不符即中止，不让问题板混进产线。
+      if (blIdentifyTask) await blIdentifyTask.catch(() => {});
+      else await identifyAdoptedLink(found.port);
+      const idGate = evaluateFlashGate({
+        stage: 'bootloader', expectedProfileId,
+        observed: { boardId: idState.info?.boardId },
+      });
+      if (!idGate.allow) throw new Error(idGate.message);
+      log('info', `身份门禁：${idGate.message}`);
+      setStage('串口 · 擦除并写入 PX4 应用');
 
-    // bootloader 的写指针初值是 fw_size，PROG_MULTI 之前必须先 CHIP_ERASE（否则一律回 INVALID），
-    // QGC 的 px_uploader 也是每次都擦。这里擦的是应用区，不会碰刚写好的 bootloader。
-    setProgress(0, image.length, '擦除应用区…');
-    const r = await flashPx4(found.link, image, {
-      expectedBoardId,
-      verify: laneOpts.dfu.verify,
-      runAfter: laneOpts.dfu.runAfter,
-      erase: true,
-      onProgress: (w) => setProgress(w, image.length,
-        `串口 · 写入 PX4 应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
-      log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
-      aborted: () => aborted,
-    });
-    setProgress(image.length, image.length, '烧录完成：Bootloader + PX4 应用');
-    setProgressState('done');
-    log('ok', `烧录完成：应用 ${r.bytes} B，耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
-    toast('Bootloader + PX4 应用烧录完成', 'ok', 4500);
-    ctx.status('烧录完成，等待飞控重启', 'ok');
-    if (laneOpts.dfu.runAfter) {
-      await sleep(800);
-      await closeBootloaderSerial();
+      // bootloader 的写指针初值是 fw_size，PROG_MULTI 之前必须先 CHIP_ERASE（否则一律回 INVALID），
+      // QGC 的 px_uploader 也是每次都擦。这里擦的是应用区，不会碰刚写好的 bootloader。
+      setProgress(0, image.length, '擦除应用区…');
+      const r = await flashPx4(found.link, image, {
+        expectedBoardId,
+        verify: laneOpts.dfu.verify,
+        runAfter: laneOpts.dfu.runAfter,
+        erase: true,
+        onProgress: (w) => setProgress(w, image.length,
+          `串口 · 写入 PX4 应用（${fmtBytes(w)} / ${fmtBytes(image.length)}）`),
+        log: (level, msg) => log(level === 'info' ? 'info' : level, msg),
+        aborted: () => aborted,
+      });
+      setProgress(image.length, image.length, '烧录完成：Bootloader + PX4 应用');
+      setProgressState('done');
+      log('ok', `烧录完成：应用 ${r.bytes} B，耗时 ${((Date.now() - started) / 1000).toFixed(1)} s`);
+      toast('Bootloader + PX4 应用烧录完成', 'ok', 4500);
+      ctx.status('烧录完成，等待飞控重启', 'ok');
+      if (laneOpts.dfu.runAfter) {
+        await sleep(800);
+        // 成功路径的收尾关闭：关不掉不改判成功（保持原语义），但如实记录清理错误
+        try { await closeBootloaderSerial(adoptedLink); }
+        catch (closeErr) { log('warn', `收尾关闭串口失败（烧录已成功）：${closeErr.message || closeErr}`); }
+      }
+    } catch (err) {
+      // 失败/中止（含身份门禁拒绝、烧录异常、中止）：清理任务中 adopt 的串口。
+      // 清理异常只附加记录，绝不覆盖原始烧录错误（T09）。
+      try {
+        if (blLink === adoptedLink) await closeBootloaderSerial(adoptedLink);
+      } catch (closeErr) {
+        log('warn', `清理串口失败（不影响原始错误：${err.message || err}）：${closeErr.message || closeErr}`);
+      }
+      throw err;
     }
   }
 
@@ -2327,12 +2620,29 @@ export function createFlashView(root) {
   }
 
   stlinkStartBtn.addEventListener('click', () => startStlinkFlash());
+
+  // 2C-3：主进程互斥状态驱动另一条入口禁用（UI 联动只是提示——
+  // 被拒时 acquire/handler 仍在主进程拒绝，UI 不能替代主进程判断）。
+  window.native.onFlashMutex?.((ev) => {
+    if (!ev || typeof ev !== 'object') return;
+    const ioBusy = ev.owner === 'IO';
+    const mainBusy = ev.owner === 'MAIN';
+    dfuStartBtn.disabled = ioBusy;
+    serialStartBtn.disabled = ioBusy;
+    stlinkStartBtn.disabled = mainBusy;
+    if (ev.state !== 'IDLE') {
+      log('info', ev.owner === 'IO'
+        ? 'IO 烧录占用执行资源：Main 入口已禁用'
+        : 'Main 烧录占用执行资源：IO 入口已禁用');
+    }
+  });
   stlinkStopBtn.addEventListener('click', async () => {
+    // 只发起中止并显示"正在停止"：最终状态由结算路径按停止确认结果设置，
+    // 不以点击事件直接判定终态（2C-2 §五）。abort 重复调用幂等。
     stlinkAborted = true;
+    setStlinkProgress(0, 'ST-LINK · 正在停止…（等待进程真实退出）');
+    log('warn', 'ST-LINK 烧录：已请求中止，等待进程退出确认', 'stlink');
     try { await window.native.abortStlink?.(); } catch (_) { /* noop */ }
-    setStlinkProgressState('failed');
-    setStlinkProgress(0, 'ST-LINK · 正在停止…');
-    log('warn', 'ST-LINK 烧录：已请求中止', 'stlink');
   });
 
   async function startStlinkFlash() {
@@ -2345,21 +2655,37 @@ export function createFlashView(root) {
     const segs = stlinkSegments();
     if (!segs.length) { toast('没有可写入的段', 'err'); return; }
     stlinkAborted = false;
+    const ioTask = createChildTask(ensureProductionTask(), 'io');
+    renderBoardResult();   // 任务创建即显示（P2-03）
+    // 主进程互斥申请（2C-3）：被 Main 占用即拒绝，不产生子进程；
+    // denied 时本任务记 INCOMPLETE（如实反映未执行），不谎报 FAILED/CANCELLED。
+    const acq = await window.native.acquireFlash?.('IO', ioTask.taskId);
+    if (acq && !acq.granted) {
+      const reason = acq.error || '烧录执行资源被占用';
+      toast(reason, 'err');
+      log('err', `IO 烧录被拒绝：${reason}`);
+      settleAndAggregate(ioTask, 'INCOMPLETE', reason);
+      return;
+    }
     setStlinkFlashing(true);
     setStlinkProgressState('');
     try {
-      await flashStlinkFlow(segs, Date.now());
+      await flashStlinkFlow(segs, Date.now(), ioTask);
     } finally {
       setStlinkFlashing(false);
     }
   }
 
-  async function flashStlinkFlow(segs, started) {
+  async function flashStlinkFlow(segs, started, ioTask) {
     const total = segs.reduce((n, s) => n + s.data.length, 0);
     log('warn', `===== ST-LINK 烧录（${segs.length} 段 / ${fmtBytes(total)}）=====`, 'stlink');
     setStlinkProgress(0, 'ST-LINK · 连接中…');
     const off = window.native.onCubeCliProgress((ev) => {
       if (!ev || typeof ev !== 'object') return;
+      // Stage 2A 事件隔离：非本任务 / 非 stlink 来源的事件一律丢弃；
+      // 本任务已终态后的迟到事件同样丢弃，绝不改变任务结果。
+      if (!routeCubeEvent(ev, { source: 'stlink', taskId: ioTask?.taskId, productionTaskId: ioTask?.productionTaskId })) return;
+      if (ioTask && isTerminalState(ioTask.status)) return;
       if (ev.pct !== undefined && ev.pct !== null) {
         const pct = Math.max(0, Math.min(100, Number(ev.pct)));
         setStlinkProgress(pct, `ST-LINK · ${ev.phase || '烧录'} ${pct}%`);
@@ -2373,6 +2699,8 @@ export function createFlashView(root) {
     });
     try {
       const res = await window.native.flashStlink({
+        taskId: ioTask?.taskId,
+        productionTaskId: ioTask?.productionTaskId,
         segments: segs.map((s) => ({ address: s.address, data: s.data })),
         erase: laneOpts.stlink.erase,
         verify: laneOpts.stlink.verify,
@@ -2382,9 +2710,23 @@ export function createFlashView(root) {
         runAddress: segs[0].address,
       });
       if (stlinkAborted) {
+        // 停止确认（2C-2）：以 abort 返回的真实退出证据决定终态——
+        // 不以点击事件或 kill 请求本身作为停止证据。
+        let confirmed = false;
+        try {
+          const r = await window.native.abortStlink?.();
+          confirmed = Boolean(r && r.stopped);
+        } catch (_) { confirmed = false; }
         setStlinkProgressState('failed');
-        setStlinkProgress(0, 'ST-LINK · 已中止');
-        log('warn', 'ST-LINK 烧录已中止', 'stlink');
+        if (confirmed) {
+          setStlinkProgress(0, 'ST-LINK · 已安全停止（进程已确认退出）');
+          log('warn', 'ST-LINK 烧录已中止（进程已确认退出）', 'stlink');
+          settleAndAggregate(ioTask, 'CANCELLED');
+        } else {
+          setStlinkProgress(0, 'ST-LINK · 停止未确认（进程可能仍在运行）');
+          log('err', 'ST-LINK 停止未确认：未观察到子进程真实退出，任务记为 INCOMPLETE', 'stlink');
+          settleAndAggregate(ioTask, 'INCOMPLETE', '停止未确认：未观察到子进程真实退出');
+        }
         return;
       }
       if (!res?.ok) {
@@ -2395,6 +2737,7 @@ export function createFlashView(root) {
         setStlinkProgress(100, 'ST-LINK · 烧录失败');
         log('err', `ST-LINK 烧录失败：${res?.error || `退出码 ${res?.code ?? '?'}`}`, 'stlink');
         ctx.status('ST-LINK 烧录失败', 'bad');
+        settleAndAggregate(ioTask, 'FAILED', res?.error || `退出码 ${res?.code ?? '?'}`);
         return;
       }
       setStlinkProgress(100, 'ST-LINK · 烧录完成');
@@ -2403,11 +2746,24 @@ export function createFlashView(root) {
       log('ok', `ST-LINK 烧录完成${res.verified ? '，校验通过' : ''}（${secs} s）`, 'stlink');
       toast('ST-LINK 烧录完成', 'ok', 4500);
       ctx.status('ST-LINK 烧录完成', 'ok');
+      settleAndAggregate(ioTask, 'PASSED');
     } catch (err) {
       setStlinkProgressState('failed');
       setStlinkProgress(100, 'ST-LINK · 烧录失败');
       log('err', `ST-LINK 烧录失败：${err.message || err}`, 'stlink');
       ctx.status('ST-LINK 烧录失败', 'bad');
+      if (stlinkAborted) {
+        // 中止路径同样必须有停止确认：未确认不谎报 CANCELLED（2C-2）。
+        let confirmed = false;
+        try {
+          const r = await window.native.abortStlink?.();
+          confirmed = Boolean(r && r.stopped);
+        } catch (_) { confirmed = false; }
+        if (confirmed) settleAndAggregate(ioTask, 'CANCELLED');
+        else settleAndAggregate(ioTask, 'INCOMPLETE', '停止未确认：未观察到子进程真实退出');
+      } else {
+        settleAndAggregate(ioTask, 'FAILED', String(err?.message || err));
+      }
     } finally {
       off();
     }
@@ -2514,6 +2870,20 @@ export function createFlashView(root) {
 
     aborted = false;
     autoFlashArmed = false;
+    // Stage 2A：本次烧录的 Main 子任务（route 由已定分支得出；校验未过不会走到这里）
+    const mainTask = createChildTask(ensureProductionTask(), 'main',
+      ch === 'dfu' ? (useCubeFlow ? 'cube-dfu-serial' : 'webusb-dfu') : 'serial');
+    renderBoardResult();   // 任务创建即显示（P2-03）
+    // 主进程互斥申请（2C-3）：被 IO 占用即拒绝，不进入任何一条烧录路径；
+    // denied 时本任务记 INCOMPLETE（如实反映未执行）。
+    const acq = await window.native.acquireFlash?.('MAIN', mainTask.taskId);
+    if (acq && !acq.granted) {
+      const reason = acq.error || '烧录执行资源被占用';
+      toast(reason, 'err');
+      log('err', `Main 烧录被拒绝：${reason}`);
+      settleAndAggregate(mainTask, 'INCOMPLETE', reason);
+      return;
+    }
     setFlashing(true);
     setProgressState(null);
 
@@ -2526,7 +2896,7 @@ export function createFlashView(root) {
 
     try {
       if (ch === 'dfu' && useCubeFlow) {
-        await flashCubeThenSerial(started);
+        await flashCubeThenSerial(started, mainTask);
       } else if (ch === 'dfu') {
         // 没有 CubeProgrammer、或只选了其中一段：所有段都在同一个 ROM DFU 会话里写完再跳转。
         // 不再"先跳转、再用串口写应用"：只要旧应用还留在 Flash 里，bootloader
@@ -2553,7 +2923,11 @@ export function createFlashView(root) {
         log('ok', `DFU 烧录完成（${((Date.now() - started) / 1000).toFixed(1)} s）`);
         toast('DFU 烧录完成', 'ok', 4500);
         ctx.status('DFU 烧录完成', 'ok');
-        if (laneOpts.dfu.runAfter) setTimeout(() => detectDfu(), 1800);
+        if (laneOpts.dfu.runAfter) {
+          // 延时重检句柄化（P2-06）：deactivate 时可清理，窗口关闭后不再触发状态写入
+          if (detectRetryTimer) clearTimeout(detectRetryTimer);
+          detectRetryTimer = setTimeout(() => { detectRetryTimer = null; detectDfu(); }, 1800);
+        }
       } else {
         // 后台识别若还没结束，先等它：避免与烧录抢同一个串口的应答
         if (blIdentifyTask) await blIdentifyTask.catch(() => {});
@@ -2580,18 +2954,24 @@ export function createFlashView(root) {
         ctx.status(`${fam.name} 烧录完成`, 'ok');
         if (laneOpts.serial.runAfter) {
           await sleep(800);
-          await closeBootloaderSerial();
+          // 成功路径收尾关闭：关不掉不改判成功（保持原语义），如实记录清理错误（P2-04）
+          try { await closeBootloaderSerial(); }
+          catch (closeErr) { log('warn', `收尾关闭串口失败（烧录已成功）：${closeErr.message || closeErr}`); }
         }
       }
+      // Stage 2A：三分支任一走完 = 业务原有成功判据达成（不看 CLI exit code）
+      settleAndAggregate(mainTask, 'PASSED');
       log('ok', '===== 烧录流程结束 =====');
     } catch (err) {
+      // 2A.1：停止未确认时不得谎报 CANCELLED（任务书 4.1 / 六）
+      const unconfirmed = Boolean(aborted && err && err.stopUnconfirmed);
       // 失败/中止时保留中断处的百分比：进度条停在哪里，操作员就知道写到了哪里。
       setProgressState('failed');
       if (aborted) {
-        setStage('已中止（Flash 可能半写）');
-        log('warn', '已中止，请重新完整烧录');
+        setStage(unconfirmed ? '已中止（停止未确认，Flash 可能半写）' : '已中止（Flash 可能半写）');
+        log('warn', unconfirmed ? `已中止，停止未确认：${err.message || err}` : '已中止，请重新完整烧录');
         toast('已中止烧录，请重新完整烧录', 'warn', 5200);
-        ctx.status('烧录中止（可能半写）', 'err');
+        ctx.status(unconfirmed ? '烧录中止（停止未确认）' : '烧录中止（可能半写）', 'err');
       } else {
         setStage('烧录失败');
         log('err', `烧录失败：${err.message || err}`);
@@ -2601,8 +2981,19 @@ export function createFlashView(root) {
         toast(`烧录失败：${err.message || err}`, 'err', 6000);
         ctx.status(`烧录失败：${err.message || err}`, 'err');
       }
+      // Stage 2A.1：以流程真实结束为准结算——已确认停止 → CANCELLED；
+      // 停止未确认 → INCOMPLETE（保留明确错误状态，不谎报取消成功）；非中止 → FAILED
+      settleAndAggregate(mainTask,
+        aborted ? (unconfirmed ? 'INCOMPLETE' : 'CANCELLED') : 'FAILED',
+        (aborted && !unconfirmed) ? null : String(err?.message || err));
     } finally {
       setFlashing(false);
+      // 释放执行资源（2C-3）：主进程按真实子进程证据裁决——停止未确认（句柄仍在）
+      // 返回 held，资源继续占用（Main 入口保持禁用），由主进程在真实退出后兜底释放。
+      try {
+        const rel = await window.native.releaseFlash?.('MAIN', mainTask?.taskId);
+        if (rel && rel.held) log('warn', '执行资源暂不释放：子进程停止未确认，Main 入口保持禁用');
+      } catch (_) { /* noop */ }
       logLane = null;   // 流程结束，后续日志回到系统日志
       // 烧完先冷却：若板子又回到 DFU（比如 BOOT 键没松），不要在下一轮轮询里
       // 立刻再写一遍；重新插拔才会再次自动烧录。
@@ -2665,6 +3056,7 @@ export function createFlashView(root) {
 
   root.append(h('div', { class: 'flash-view' },
     hero,
+    boardResultBox,
     h('div', { class: 'flash-grid' }, dfuLaneCard, serialLaneCard, stlinkLaneCard),
     buildLogCard(),
     partHead('官方固件'),
@@ -2703,6 +3095,7 @@ export function createFlashView(root) {
     deactivate() {
       active = false;
       if (detectTimer) { clearInterval(detectTimer); detectTimer = null; }
+      if (detectRetryTimer) { clearTimeout(detectRetryTimer); detectRetryTimer = null; }
       if (idTimer) { clearInterval(idTimer); idTimer = null; }
     },
   };

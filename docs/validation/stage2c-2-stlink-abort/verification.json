@@ -1,0 +1,92 @@
+{
+  "taskId": "STAGE-2C-2-P1-02",
+  "title": "ST-LINK 取消链路可靠性修复",
+  "execution": {
+    "start": "2026-12-16T17:39:44+08:00",
+    "end": "2026-12-16T18:05:00+08:00",
+    "timezone": "China Standard Time (UTC+8)",
+    "executor": "Codex",
+    "mode": "offline-mock-only",
+    "hardwareTouched": false,
+    "realCliExecuted": false
+  },
+  "git": {
+    "branch": "feature/v2.0.2-firmware-security",
+    "head": "8786fb7e07fecd6845b310ff9efc7b5c5f434e74",
+    "appVersion": "2.0.1",
+    "branchUnchanged": true,
+    "headUnchanged": true,
+    "versionUnchanged": true,
+    "workspaceBefore": 21,
+    "workspaceAfter": 22,
+    "delta": "+1 = 本轮新增测试文件（交付目录位于既有 docs/validation/ 内）",
+    "userChangesPreserved": true
+  },
+  "files": [
+    {
+      "path": "js-app/main.js",
+      "sha256Before": "3d784e26ad1f28ffe9ebd7d5584349f3b1164347ffb07ce0f98ab72013a45a95",
+      "sha256After": "53219071f9dc656241a3d39f963aedfc090aaf8b1f56d4c2687e8c9e98e451c1",
+      "changed": true,
+      "scope": "stlink task lifecycle + abort stop-confirmation + error/close handle identity + exports"
+    },
+    {
+      "path": "js-app/app/views/flash.js",
+      "sha256Before": "98ed4ba8433c075dd5b524c0dc195c55105c724a0ae97eceae75f66e0504189f",
+      "sha256After": "0913bdcdeb78b4f6eac4f293c4c57054fe585826ebac4548b3fc666df5b98e49",
+      "changed": true,
+      "scope": "stop-click no longer sets terminal state + stop-confirmation settle (CANCELLED/INCOMPLETE)"
+    },
+    {
+      "path": "js-app/preload.js",
+      "changed": false,
+      "note": "zero modification; abortStlink channel reused without signature change"
+    },
+    {
+      "path": "js-app/tools/test-v203-stage2c2-stlink-abort.mjs",
+      "sha256After": "573e51a38e9380a84b507765a7354db1494db88c4b2b34fbd8ea56b29d5234bb",
+      "changed": true,
+      "note": "new file, 59 assertions"
+    }
+  ],
+  "stopConfirmationModel": {
+    "rules": [
+      "kill request is not stop evidence",
+      "kill success is not stop evidence",
+      "stopped:true only on real exit evidence (close / exitCode / signalCode)",
+      "3s observation window -> stopped:false (timeout|kill_error)",
+      "unconfirmed stop keeps handle and settles INCOMPLETE"
+    ],
+    "reasons": ["not_running", "no_active_process", "exited", "timeout", "kill_error"],
+    "windowMs": 3000
+  },
+  "tests": {
+    "specialized": { "file": "tools/test-v203-stage2c2-stlink-abort.mjs", "total": 59, "failed": 0, "result": "PASS", "cases": "T01-T14 all ACTUAL PASS, 0 NOT_RUN" },
+    "regression": [
+      { "file": "test-v203-stage2a-task-management.mjs", "total": 141, "failed": 0 },
+      { "file": "test-v201-profiles.mjs", "total": 147, "failed": 0 },
+      { "file": "test-v202-firmware-security.mjs", "total": 139, "failed": 0 },
+      { "file": "test-firmware-plan.mjs", "total": 40, "failed": 0 },
+      { "file": "test-ardupilot.mjs", "total": 108, "failed": 0 },
+      { "file": "test-readiness.mjs", "total": 58, "failed": 0 },
+      { "file": "smoke-electron-ipc.mjs", "total": 18, "failed": 0, "note": "no-hardware scope only" }
+    ],
+    "regressionTotal": 492,
+    "syntaxCheck": "node --check main.js/flash.js/preload.js all OK"
+  },
+  "acceptance": {
+    "AC-01": "PASS", "AC-02": "PASS", "AC-03": "PASS", "AC-04": "PASS",
+    "AC-05": "PASS", "AC-06": "PASS", "AC-07": "PASS", "AC-08": "PASS",
+    "AC-09": "PASS", "AC-10": "PASS", "AC-11": "PASS", "AC-12": "PASS"
+  },
+  "notModifiedThisRound": ["P1-01 (IO/Main mutex)", "P1-03 (DFU descriptor timeout)", "P2-02", "P2-03", "P2-04", "P2-05", "P2-06"],
+  "notVerified": [
+    "real CLI kill/exit confirmation",
+    "real ST-LINK flashing cancellation",
+    "real Electron IPC cancel integration with live process",
+    "IO/Main parallel safety (P1-01 remains open risk)"
+  ],
+  "conclusion": "PASS",
+  "conclusionScope": "software-layer only (Mock); real hardware behavior NOT VERIFIED",
+  "stoppedAfterThisRound": true
+}

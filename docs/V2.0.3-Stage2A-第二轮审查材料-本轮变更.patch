@@ -1,0 +1,437 @@
+﻿diff --git a/js-app/app/views/flash.js b/js-app/app/views/flash.js
+index 09afc5e..f1e99e3 100644
+--- a/js-app/app/views/flash.js
++++ b/js-app/app/views/flash.js
+@@ -20,6 +20,115 @@ const DFU_FILTERS = [
+ 
+ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+ 
++// ============================================================================
++// V2.0.3 Stage 2A：生产任务身份与整板结果聚合（模块顶层，供自动化测试直测）
++// - IO / Main 各自持有独立 taskId（闭包传递，禁止单一全局 currentTaskId）；
++// - 状态机：PENDING → RUNNING → {PASSED|FAILED|CANCELLED|INCOMPLETE}，终态不可逆；
++// - 终态只结算一次；重复/迟到事件被拒；聚合按 6.2 组合表且只结算一次。
++// ============================================================================
++let _taskSeq = 0;
++export function newTaskId(prefix) {
++  // 时间戳 + 进程内计数 + 随机：禁止单纯时间戳作为唯一 ID
++  _taskSeq += 1;
++  return `${prefix}-${Date.now().toString(36)}-${_taskSeq.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
++}
++const TERMINAL_STATES = new Set(['PASSED', 'FAILED', 'CANCELLED', 'INCOMPLETE']);
++const CHILD_TRANSITIONS = {
++  PENDING: ['RUNNING', 'CANCELLED', 'INCOMPLETE'],
++  RUNNING: ['PASSED', 'FAILED', 'CANCELLED', 'INCOMPLETE'],
++  PASSED: [], FAILED: [], CANCELLED: [], INCOMPLETE: [],
++};
++export function isTerminalState(s) { return TERMINAL_STATES.has(s); }
++export function canTransition(from, to) {
++  return Boolean(CHILD_TRANSITIONS[from] && CHILD_TRANSITIONS[from].includes(to));
++}
++export function createProductionTask() {
++  const now = new Date().toISOString();
++  return {
++    productionTaskId: newTaskId('pt'),
++    createdAt: now, startedAt: now, finishedAt: null,
++    status: 'RUNNING',          // RUNNING | COMPLETED
++    io: null, main: null,
++    result: null,               // PASSED | FAILED | INCOMPLETE | CANCELLED | null(未结算)
++  };
++}
++export function createChildTask(productionTask, kind, route = null) {
++  const child = {
++    taskId: newTaskId(kind === 'io' ? 'io' : 'main'),
++    productionTaskId: productionTask.productionTaskId,
++    source: kind === 'io' ? 'stlink' : 'main',
++    route,                      // main：webusb-dfu | cube-dfu-serial | serial
++    status: 'PENDING',
++    progress: 0,
++    startedAt: null, finishedAt: null,
++    result: null, error: null,
++  };
++  child.status = 'RUNNING';
++  child.startedAt = new Date().toISOString();
++  productionTask[kind] = child;
++  return child;
++}
++/** 结算子任务：终态只结算一次、非法转换拒绝。返回是否真正结算。 */
++export function settleChildTask(child, result, error = null) {
++  if (!child || isTerminalState(child.status)) return false;
++  if (!canTransition(child.status, result)) return false;
++  child.status = result;
++  child.result = result;
++  child.error = error;
++  child.finishedAt = new Date().toISOString();
++  return true;
++}
++/** cube:progress 事件路由：source / taskId / 父任务任一不符即丢弃（绝不更新 UI）。 */
++export function routeCubeEvent(ev, expect) {
++  if (!ev || typeof ev !== 'object') return false;
++  if (expect.source && ev.source !== expect.source) return false;
++  if (expect.taskId && ev.taskId !== expect.taskId) return false;
++  if (expect.productionTaskId && ev.productionTaskId && ev.productionTaskId !== expect.productionTaskId) return false;
++  return true;
++}
++/**
++ * 整板聚合（任务书 6.2）：
++ * - 双任务：都到终态才结算；PASSED 仅当双方各自原有成功判据（PASSED）；
++ * - 任一 RUNNING/PENDING 不提前结算；
++ * - 单任务（10.4 单路兼容）：整板 = 该路结果；
++ * - 整板只结算一次（result 已有值即拒绝）。
++ */
++export function aggregateProductionTask(pt) {
++  if (!pt || pt.result !== null) return false;
++  const io = pt.io;
++  const main = pt.main;
++  if (!io && !main) return false;
++  const done = (t) => t && isTerminalState(t.status);
++  let overall = null;
++  if (io && main) {
++    if (!done(io) || !done(main)) return false;
++    if (io.status === 'PASSED' && main.status === 'PASSED') overall = 'PASSED';
++    else if (io.status === 'CANCELLED' && main.status === 'CANCELLED') overall = 'CANCELLED';
++    else if (io.status === 'FAILED' || main.status === 'FAILED') {
++      // 一失败一取消 → INCOMPLETE（部分完成）；其余失败组合 → FAILED
++      overall = (io.status === 'CANCELLED' || main.status === 'CANCELLED') ? 'INCOMPLETE' : 'FAILED';
++    } else overall = 'INCOMPLETE';   // CANCELLED/INCOMPLETE × PASSED
++  } else {
++    const only = io || main;
++    if (!done(only)) return false;
++    overall = only.status;
++  }
++  pt.result = overall;
++  pt.status = 'COMPLETED';
++  pt.finishedAt = new Date().toISOString();
++  return true;
++}
++
++// 当前整板生产任务（一块板一个任务；结算后下一次烧录自动开新任务）
++let productionTask = null;
++export function ensureProductionTask() {
++  if (!productionTask || productionTask.status === 'COMPLETED') {
++    productionTask = createProductionTask();
++  }
++  return productionTask;
++}
++export function getProductionTask() { return productionTask; }
++
+ export function createFlashView(root) {
+   let mode = 'auto';                 // auto | manual
+   let dfuDevice = null;
+@@ -49,6 +158,15 @@ export function createFlashView(root) {
+     probed: new Map(), baseline: new Set(), baselineReady: false, key: '', info: null, busy: false,
+     rebootTried: new Set(), hot: new Set(), cooldownUntil: 0, ignoreConnectUntil: 0,
+   };
++  // Stage 2A：子任务结算 + 整板聚合。PASSED 只在现有业务成功点调用本函数写入
++  // （不以子进程 exit code 代替原有成功判据）；整板只结算一次。
++  function settleAndAggregate(task, result, error = null) {
++    if (!task || !settleChildTask(task, result, error)) return;
++    const pt = productionTask;
++    if (pt && pt.productionTaskId === task.productionTaskId && aggregateProductionTask(pt)) {
++      log('info', `===== 整板生产结果：${pt.result}（任务 ${pt.productionTaskId}）=====`);
++    }
++  }
+   let flashing = false;
+   let aborted = false;
+   let active = false;
+@@ -2119,7 +2237,7 @@ export function createFlashView(root) {
+    * 3) 用 QGC 上传协议写应用（CHIP_ERASE → PROG_MULTI 252 B → GET_CRC）。
+    * 应用走 USB CDC 串口，比整包 1.9 MB 走 ROM DFU 快得多。
+    */
+-  async function flashCubeThenSerial(started) {
++  async function flashCubeThenSerial(started, mainTask) {
+     const image = serialImage();
+     if (!image) throw new Error('PX4 文件不能走串口 bootloader（只支持 .px4 / .bin）');
+     const bin = bootBinary();
+@@ -2139,6 +2257,10 @@ export function createFlashView(root) {
+       // 主进程会发两类事件：{pct, phase}（百分比，CLI 的进度条不按行刷新）
+       // 和 {line}（普通日志行）。
+       if (ev && typeof ev === 'object') {
++        // Stage 2A 事件隔离：只接受本 Main 子任务的 bootloader 来源事件；
++        // 终态后的迟到事件与旧任务事件一律丢弃，不更新进度/日志/状态。
++        if (!routeCubeEvent(ev, { source: 'bootloader', taskId: mainTask?.taskId, productionTaskId: mainTask?.productionTaskId })) return;
++        if (mainTask && isTerminalState(mainTask.status)) return;
+         if (ev.pct !== undefined && ev.pct !== null) {
+           phase = ev.phase || phase;
+           const pct = Math.max(0, Math.min(99, Number(ev.pct)));
+@@ -2199,8 +2321,15 @@ export function createFlashView(root) {
+     }
+     const flashOnce = (sn) => window.native.flashBootloaderCli({
+       data: bin, address: bootAddress, serial: sn,
++      taskId: mainTask?.taskId, productionTaskId: mainTask?.productionTaskId,
+     });
+     let res;
++    // Stage 2A：Cube CLI 阶段可取消。轮询到 aborted 即按 taskId 精确发 abort；
++    // flashBootloaderCli 只在子进程真实 close 后才 resolve——因此下面所有
++    // 后续状态（含 CANCELLED 结算）都以"进程已真实退出"为准。
++    const cancelPoll = setInterval(() => {
++      if (aborted) { try { window.native.abortCubeBootloader?.(mainTask?.taskId); } catch (_) { /* noop */ } }
++    }, 400);
+     try {
+       res = await flashOnce(targetSn);
+       if (!res?.ok && /Target device not found/i.test(String(res?.output || ''))) {
+@@ -2213,6 +2342,7 @@ export function createFlashView(root) {
+         res = await flashOnce('');
+       }
+     } finally {
++      clearInterval(cancelPoll);
+       try { off(); } catch (_) { /* noop */ }
+     }
+     if (aborted) throw new Error('已中止（bootloader 已写入，应用未写入）');
+@@ -2345,21 +2475,26 @@ export function createFlashView(root) {
+     const segs = stlinkSegments();
+     if (!segs.length) { toast('没有可写入的段', 'err'); return; }
+     stlinkAborted = false;
++    const ioTask = createChildTask(ensureProductionTask(), 'io');
+     setStlinkFlashing(true);
+     setStlinkProgressState('');
+     try {
+-      await flashStlinkFlow(segs, Date.now());
++      await flashStlinkFlow(segs, Date.now(), ioTask);
+     } finally {
+       setStlinkFlashing(false);
+     }
+   }
+ 
+-  async function flashStlinkFlow(segs, started) {
++  async function flashStlinkFlow(segs, started, ioTask) {
+     const total = segs.reduce((n, s) => n + s.data.length, 0);
+     log('warn', `===== ST-LINK 烧录（${segs.length} 段 / ${fmtBytes(total)}）=====`, 'stlink');
+     setStlinkProgress(0, 'ST-LINK · 连接中…');
+     const off = window.native.onCubeCliProgress((ev) => {
+       if (!ev || typeof ev !== 'object') return;
++      // Stage 2A 事件隔离：非本任务 / 非 stlink 来源的事件一律丢弃；
++      // 本任务已终态后的迟到事件同样丢弃，绝不改变任务结果。
++      if (!routeCubeEvent(ev, { source: 'stlink', taskId: ioTask?.taskId, productionTaskId: ioTask?.productionTaskId })) return;
++      if (ioTask && isTerminalState(ioTask.status)) return;
+       if (ev.pct !== undefined && ev.pct !== null) {
+         const pct = Math.max(0, Math.min(100, Number(ev.pct)));
+         setStlinkProgress(pct, `ST-LINK · ${ev.phase || '烧录'} ${pct}%`);
+@@ -2373,6 +2508,8 @@ export function createFlashView(root) {
+     });
+     try {
+       const res = await window.native.flashStlink({
++        taskId: ioTask?.taskId,
++        productionTaskId: ioTask?.productionTaskId,
+         segments: segs.map((s) => ({ address: s.address, data: s.data })),
+         erase: laneOpts.stlink.erase,
+         verify: laneOpts.stlink.verify,
+@@ -2385,6 +2522,7 @@ export function createFlashView(root) {
+         setStlinkProgressState('failed');
+         setStlinkProgress(0, 'ST-LINK · 已中止');
+         log('warn', 'ST-LINK 烧录已中止', 'stlink');
++        settleAndAggregate(ioTask, 'CANCELLED');
+         return;
+       }
+       if (!res?.ok) {
+@@ -2395,6 +2533,7 @@ export function createFlashView(root) {
+         setStlinkProgress(100, 'ST-LINK · 烧录失败');
+         log('err', `ST-LINK 烧录失败：${res?.error || `退出码 ${res?.code ?? '?'}`}`, 'stlink');
+         ctx.status('ST-LINK 烧录失败', 'bad');
++        settleAndAggregate(ioTask, 'FAILED', res?.error || `退出码 ${res?.code ?? '?'}`);
+         return;
+       }
+       setStlinkProgress(100, 'ST-LINK · 烧录完成');
+@@ -2403,11 +2542,13 @@ export function createFlashView(root) {
+       log('ok', `ST-LINK 烧录完成${res.verified ? '，校验通过' : ''}（${secs} s）`, 'stlink');
+       toast('ST-LINK 烧录完成', 'ok', 4500);
+       ctx.status('ST-LINK 烧录完成', 'ok');
++      settleAndAggregate(ioTask, 'PASSED');
+     } catch (err) {
+       setStlinkProgressState('failed');
+       setStlinkProgress(100, 'ST-LINK · 烧录失败');
+       log('err', `ST-LINK 烧录失败：${err.message || err}`, 'stlink');
+       ctx.status('ST-LINK 烧录失败', 'bad');
++      settleAndAggregate(ioTask, stlinkAborted ? 'CANCELLED' : 'FAILED', String(err?.message || err));
+     } finally {
+       off();
+     }
+@@ -2514,6 +2655,9 @@ export function createFlashView(root) {
+ 
+     aborted = false;
+     autoFlashArmed = false;
++    // Stage 2A：本次烧录的 Main 子任务（route 由已定分支得出；校验未过不会走到这里）
++    const mainTask = createChildTask(ensureProductionTask(), 'main',
++      ch === 'dfu' ? (useCubeFlow ? 'cube-dfu-serial' : 'webusb-dfu') : 'serial');
+     setFlashing(true);
+     setProgressState(null);
+ 
+@@ -2526,7 +2670,7 @@ export function createFlashView(root) {
+ 
+     try {
+       if (ch === 'dfu' && useCubeFlow) {
+-        await flashCubeThenSerial(started);
++        await flashCubeThenSerial(started, mainTask);
+       } else if (ch === 'dfu') {
+         // 没有 CubeProgrammer、或只选了其中一段：所有段都在同一个 ROM DFU 会话里写完再跳转。
+         // 不再"先跳转、再用串口写应用"：只要旧应用还留在 Flash 里，bootloader
+@@ -2583,6 +2727,8 @@ export function createFlashView(root) {
+           await closeBootloaderSerial();
+         }
+       }
++      // Stage 2A：三分支任一走完 = 业务原有成功判据达成（不看 CLI exit code）
++      settleAndAggregate(mainTask, 'PASSED');
+       log('ok', '===== 烧录流程结束 =====');
+     } catch (err) {
+       // 失败/中止时保留中断处的百分比：进度条停在哪里，操作员就知道写到了哪里。
+@@ -2601,6 +2747,9 @@ export function createFlashView(root) {
+         toast(`烧录失败：${err.message || err}`, 'err', 6000);
+         ctx.status(`烧录失败：${err.message || err}`, 'err');
+       }
++      // Stage 2A：以流程真实结束（含 Cube CLI 已 close）为准结算，不伪造成功
++      settleAndAggregate(mainTask, aborted ? 'CANCELLED' : 'FAILED',
++        aborted ? null : String(err?.message || err));
+     } finally {
+       setFlashing(false);
+       logLane = null;   // 流程结束，后续日志回到系统日志
+diff --git a/js-app/main.js b/js-app/main.js
+index a150e50..c88e28c 100644
+--- a/js-app/main.js
++++ b/js-app/main.js
+@@ -28,6 +28,10 @@ let mainWindow = null;
+ let server = null;
+ let serverPort = 0;
+ 
++// Stage 2A：cube:flash-bootloader 活动子进程登记表（按 taskId 隔离，
++// 与 stlinkChild 完全独立）。模块顶层声明，供测试注入假 child。
++const bootloaderChildren = new Map();
++
+ const MIME = {
+   '.html': 'text/html; charset=utf-8',
+   '.js': 'text/javascript; charset=utf-8',
+@@ -790,7 +794,11 @@ function registerIpc() {
+   // 芯片不会复位，反而会把设备留在不响应类请求的状态（实测 13:30 那次就死在这里）。
+   // 让 bootloader 跑起来要用 GUI「烧录后运行」同款的 `-g <address>`（见下方 args）。
+ 
+-  ipcMain.handle('cube:flash-bootloader', async (event, { data, address = 0x08000000, serial = '' } = {}) => {
++  // Stage 2A：Main Cube bootloader 子进程按 taskId 登记（表在模块顶层声明，
++  // 见下方 module.exports，供测试注入假 child）。竞态安全由 handler 内
++  // settled 守卫 + 本表的增删时序保证。
++
++  ipcMain.handle('cube:flash-bootloader', async (event, { data, address = 0x08000000, serial = '', taskId = null, productionTaskId = null } = {}) => {
+     const cli = findCubeCli();
+     if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
+     if (!data || !data.length) return { ok: false, error: 'bootloader 数据为空' };
+@@ -815,6 +823,8 @@ function registerIpc() {
+     const args = [...connectArgs, '-e', 'all', '-w', tmp, addr, '-v', '-g', addr];
+     const lines = [];
+     let pending = '';
++    // Stage 2A：事件身份在产生时由本 handler 闭包绑定（不读任何全局活动任务状态）
++    const evIds = { source: 'bootloader', taskId, productionTaskId };
+     // CLI 的进度条不按行刷新（既不用 \n 也不总是用 \r），整段会粘成一行，
+     // 所以这里直接在数据流里抓百分比，另外单独发结构化事件给界面。
+     let phase = '连接';
+@@ -844,7 +854,7 @@ function registerIpc() {
+         const prev = lastPctByPhase.get(phase);
+         if (prev !== undefined && v <= prev) continue;
+         lastPctByPhase.set(phase, v);
+-        try { event.sender.send('cube:progress', { pct: v, phase }); } catch (_) { /* 渲染进程可能已关闭 */ }
++        try { event.sender.send('cube:progress', { ...evIds, pct: v, phase }); } catch (_) { /* 渲染进程可能已关闭 */ }
+       }
+     };
+     const pushLine = (raw) => {
+@@ -857,7 +867,7 @@ function registerIpc() {
+       // 纯进度条（0% [====]）不写日志，只更新进度；带文字的保留
+       if (pctHits.length && !/[A-Za-z]{3,}/.test(line.replace(/\d{1,3}\s*%/g, ''))) return;
+       lines.push(line);
+-      try { event.sender.send('cube:progress', { line }); } catch (_) { /* noop */ }
++      try { event.sender.send('cube:progress', { ...evIds, line }); } catch (_) { /* noop */ }
+     };
+     // chunk 边界可能落在半行中间：按 \r/\n 一起切，半行留到下一块。
+     const emit = (text) => {
+@@ -871,7 +881,12 @@ function registerIpc() {
+     const flush = () => { if (pending) { const p = pending; pending = ''; pushLine(p); } };
+     const code = await new Promise((resolve) => {
+       let settled = false;
+-      const done = (v) => { if (!settled) { settled = true; resolve(v); } };
++      const done = (v) => {
++        if (settled) return;                 // 防重复 resolve / 重复终态
++        settled = true;
++        if (taskId) bootloaderChildren.delete(taskId);
++        resolve(v);
++      };
+       let child;
+       try {
+         child = spawn(cli, args, { windowsHide: true });
+@@ -880,6 +895,7 @@ function registerIpc() {
+         done(-1);
+         return;
+       }
++      if (taskId) bootloaderChildren.set(taskId, child);
+       const killTree = () => {
+         try { child.kill('SIGKILL'); } catch (_) { /* noop */ }
+         // child.kill 在 Windows 上偶尔杀不掉卡在驱动里的 CLI，再用 taskkill 兜底
+@@ -923,6 +939,32 @@ function registerIpc() {
+     return { ok: code === 0 || verified, verified, ran, code, output: text };
+   });
+ 
++  // Stage 2A：Main Cube bootloader 子进程取消（按 taskId 精确定位，绝不碰 stlinkChild）。
++  // - 只查 bootloaderChildren 表：重复取消 / 已退出 / 未创建 → not_running（幂等）；
++  // - kill 后必须等到真实 close 才返回 stopped:true（取消以进程退出为准）；
++  // - 3 s 未退出 → stopped:false（超时如实上报，句柄保留到 close 再清理）；
++  // - 自然退出与取消并发：handler 内 settled 守卫保证只结算一次。
++  ipcMain.handle('cube:flash-bootloader-abort', async (event, taskId) => {
++    if (!taskId) return { stopped: true, reason: 'no_task_id' };
++    const child = bootloaderChildren.get(taskId);
++    if (!child) return { stopped: true, reason: 'not_running' };
++    const result = await new Promise((resolve) => {
++      let done = false;
++      let timer = null;
++      const finish = (r) => {
++        if (done) return;                 // 迟到的 close / 超时只认第一次
++        done = true;
++        if (timer) clearTimeout(timer);
++        resolve(r);
++      };
++      child.once('close', () => finish({ stopped: true, reason: 'exited' }));
++      timer = setTimeout(() => finish({ stopped: false, reason: 'timeout' }), 3000);
++      try { child.kill(); } catch (_) { finish({ stopped: true, reason: 'kill_error' }); }
++    });
++    if (result.stopped) bootloaderChildren.delete(taskId);
++    return result;
++  });
++
+   // ST-LINK 烧录子进程引用：渲染层「中止」时直接杀掉当前 CLI
+   let stlinkChild = null;
+ 
+@@ -976,7 +1018,7 @@ function registerIpc() {
+   // ST-LINK（SWD）烧录：逐段 `-c port=SWD mode=UR -w <file> <addr> [-v] [-g]`。
+   // 与 DFU 路径的区别只在连接方式；第一段按需 `-e all` 全片擦除（SWD 下可靠），
+   // 段按地址从小到大依次写入，进度按「已完成字节 + 当前段百分比」折算成总进度。
+-  ipcMain.handle('cube:flash-stlink', async (event, { segments, erase = true, verify = true, run = true, serial = '', runAddress = null } = {}) => {
++  ipcMain.handle('cube:flash-stlink', async (event, { segments, erase = true, verify = true, run = true, serial = '', runAddress = null, taskId = null, productionTaskId = null } = {}) => {
+     const cli = findCubeCli();
+     if (!cli) return { ok: false, error: '未找到 STM32_Programmer_CLI.exe（STM32CubeProgrammer）' };
+     if (!Array.isArray(segments) || !segments.length) return { ok: false, error: '没有可写入的固件段' };
+@@ -985,7 +1027,10 @@ function registerIpc() {
+     if (!total) return { ok: false, error: '固件数据为空' };
+ 
+     const addrHex = (a) => `0x${(Number(a) >>> 0).toString(16).padStart(8, '0')}`;
+-    const send = (payload) => { try { event.sender.send('cube:progress', payload); } catch (_) { /* 渲染进程可能已关闭 */ } };
++    // 事件身份在产生时由闭包绑定：本 handler 发出的所有 progress 都带
++    // source='stlink' + 本次调用的 taskId/productionTaskId，渲染层据此路由。
++    const evIds = { source: 'stlink', taskId, productionTaskId };
++    const send = (payload) => { try { event.sender.send('cube:progress', { ...evIds, ...payload }); } catch (_) { /* 渲染进程可能已关闭 */ } };
+     const logs = [];
+     let doneBytes = 0;
+ 
+@@ -1306,3 +1351,7 @@ app.on('window-all-closed', () => {
+   if (server) { try { server.close(); } catch (_) { /* noop */ } }
+   if (process.platform !== 'darwin') app.quit();
+ });
++
++// 供 Stage 2A 自动化测试：注入假 child（验证取消/退出竞态）、直接注册 IPC handler
++// （不走 app 生命周期）。运行时无副作用。
++module.exports = { bootloaderChildren, registerIpc };
+diff --git a/js-app/preload.js b/js-app/preload.js
+index e0bdced..cd5e890 100644
+--- a/js-app/preload.js
++++ b/js-app/preload.js
+@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('native', {
+   stlinkList: () => ipcRenderer.invoke('cube:stlink-list'),
+   flashStlink: (payload) => ipcRenderer.invoke('cube:flash-stlink', payload),
+   abortStlink: () => ipcRenderer.invoke('cube:stlink-abort'),
++  abortCubeBootloader: (taskId) => ipcRenderer.invoke('cube:flash-bootloader-abort', taskId),
+   onCubeCliProgress: (cb) => {
+     const fn = (_e, line) => cb(line);
+     ipcRenderer.on('cube:progress', fn);

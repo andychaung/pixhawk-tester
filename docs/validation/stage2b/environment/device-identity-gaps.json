@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "reviewScope": "read_only_existing_evidence",
+  "reviewedAt": "2026-12-16T15:40:00+08:00",
+  "timezone": "China Standard Time (UTC+8)",
+  "evidenceBase": [
+    "docs/validation/stage2b/environment/board-identification.txt",
+    "docs/validation/stage2b/environment/host-and-tool-versions.txt",
+    "docs/validation/stage2b/README.md",
+    "docs/V2.0.3-Stage1-双处理器并行烧录审查报告.md"
+  ],
+  "devices": [
+    {
+      "id": "device_A",
+      "vid": "0C45",
+      "pid": "6747",
+      "mi": "02",
+      "instanceId": "USB\\VID_0C45&PID_6747&MI_02\\6&1775D3AD&0&0002",
+      "fields": {
+        "vidPid": { "status": "confirmed", "value": "0C45:6747", "evidence": ["board-identification.txt:L12"] },
+        "mi": { "status": "confirmed", "value": "MI_02", "evidence": ["board-identification.txt:L12"] },
+        "deviceName": { "status": "recorded", "value": "USB DFU", "evidence": ["board-identification.txt:L10-L14"], "note": "历史描述；0C45=沁恒(WCH) 非 STM32 ROM DFU，名称不证明实际功能" },
+        "manufacturer": { "status": "unknown", "value": null, "evidence": [] },
+        "product": { "status": "unknown", "value": null, "evidence": [] },
+        "serialNumber": { "status": "unknown", "value": null, "evidence": [] },
+        "actualPurpose": { "status": "pending_user_confirmation", "value": null, "evidence": ["board-identification.txt:L23-L25"], "note": "用户陈述『其中之一是工程样机』未指明是否为本台" },
+        "associatedBoard": { "status": "pending_user_confirmation", "value": null, "evidence": ["board-identification.txt:L24-L25", "README.md:L104"] }
+      }
+    },
+    {
+      "id": "device_B",
+      "vid": "3185",
+      "pid": "0035",
+      "port": "COM4",
+      "instanceId": "USB\\VID_3185&PID_0035\\0",
+      "fields": {
+        "vidPid": { "status": "confirmed", "value": "3185:0035", "evidence": ["board-identification.txt:L16"] },
+        "port": { "status": "recorded", "value": "COM4", "evidence": ["board-identification.txt:L15", "host-and-tool-versions.txt:L23"], "note": "COM 号非永久身份" },
+        "deviceName": { "status": "recorded", "value": "USB 串行设备", "evidence": ["board-identification.txt:L15"] },
+        "manufacturer": { "status": "unknown", "value": null, "evidence": [] },
+        "product": { "status": "unknown", "value": null, "evidence": [] },
+        "serialNumber": { "status": "unknown", "value": null, "evidence": [] },
+        "interfaceType": { "status": "unknown", "value": null, "evidence": [], "note": "不得仅凭 COM4 推断" },
+        "actualPurpose": { "status": "pending_user_confirmation", "value": null, "evidence": ["board-identification.txt:L23-L25"] },
+        "associatedBoard": { "status": "pending_user_confirmation", "value": null, "evidence": ["board-identification.txt:L24-L25", "README.md:L105"] }
+      }
+    }
+  ],
+  "globalFields": {
+    "pixhawkModelRevisionBoardId": { "status": "unknown", "value": null, "evidence": [], "note": "应用标题与 profiles 属工单预期，非设备实测" },
+    "ioProcessorMcu": { "status": "unknown", "value": null, "evidence": ["V2.0.3-Stage1-双处理器并行烧录审查报告.md:L55"], "note": "IO 芯片型号=UNKNOWN" },
+    "mainProcessorMcu": { "status": "unknown", "value": null, "evidence": [] },
+    "stlinkModelFirmware": { "status": "unknown", "value": null, "evidence": ["board-identification.txt:L6"], "note": "无 ST-LINK 接入，无型号/固件记录" },
+    "deviceToPrototypeMapping": { "status": "pending_user_confirmation", "value": null, "evidence": ["board-identification.txt:L23-L25"] }
+  },
+  "statusCounts": {
+    "device_A": { "confirmed": 2, "recorded": 1, "pending_user_confirmation": 2, "unknown": 3 },
+    "device_B": { "confirmed": 1, "recorded": 1, "pending_user_confirmation": 2, "unknown": 4 },
+    "globalFields": { "confirmed": 0, "recorded": 0, "pending_user_confirmation": 1, "unknown": 4 }
+  },
+  "g1Status": "OPEN",
+  "g1Reason": "缺样机实物对应关系、准确型号/Revision、板卡唯一标识、探测命中记录（README.md L104 关闭条件）",
+  "g2Status": "OPEN",
+  "g2Reason": "两台设备用途未分别确认；Manufacturer/Product/Serial 均无现有证据（README.md L105）",
+  "reviewIsFieldVerification": false,
+  "note": "本文件为资料审查结果，不构成现场设备身份验证；关闭 G1/G2 需 Step 4B 用户确认与另行授权的现场验证。"
+}

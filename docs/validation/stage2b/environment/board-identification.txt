@@ -1,0 +1,39 @@
+采集时间: 2026-12-16 14:13 (UTC+8)
+采集方式: Win32_PnPEntity 只读枚举（未连接、未烧录、未发送任何设备命令）
+
+== 目标设备搜索结果（全部未命中） ==
+STM32 ROM DFU (VID_0483 & PID_DF11):      未发现
+ST-LINK 调试器 (VID_0483 系列):           未发现
+PX4 USB bootloader (VID_3162):            未发现
+Pixhawk 相关名称设备:                      未发现
+
+== 当前接入的相关 USB 设备（身份均不明） ==
+1) 名称: USB DFU
+   PNPDeviceID: USB\VID_0C45&PID_6747&MI_02\6&1775D3AD&0&0002
+   备注: VID 0C45 = 沁恒(WCH)，非 STMicroelectronics(0483)。虽标称 "USB DFU"，
+         但与本应用识别的 STM32 ROM DFU (0483:DF11) 不符。身份未确认。
+2) 名称: USB 串行设备 (COM4)
+   PNPDeviceID: USB\VID_3185&PID_0035\0
+   备注: VID 3185 非已知 ST/PX4/ZettaTree(3162) VID。身份未确认。
+3) 名称: USB Composite Device (C108LIGHT00A)
+   PNPDeviceID: USB\VID_1A81&PID_203E\C108LIGHT00A
+   备注: 与烧录链路无关（照明类设备）。
+
+== 用户确认（2026-12-16 答复，原话记录） ==
+- 问：两个身份不明设备是什么？答："其中之一是工程样机"。
+- 即：USB\VID_0C45&PID_6747&MI_02（标称 USB DFU）与 USB\VID_3185&PID_0035（COM4）
+  之中有一台是工程样机；具体对应关系、准确型号、硬件 revision、预期识别特征：
+  待补充（用户暂未提供）。
+- 问：破坏性取消测试与并行烧录如何推进？答："暂不提供（推荐先归档）"。
+- 据此决定：恢复方案（recovery-procedure.md）暂不填写；
+  2B-1 破坏性用例（CLI-01/04/05）与 2B-3（HW-03 等）保持 NOT VERIFIED / BLOCKED；
+  本轮不对上述任何设备执行连接、擦除、写入或取消操作。
+
+== 处置 ==
+按任务书第 3 节停止条件「设备身份不明确不得继续破坏性测试」：
+- 不对上述任何设备执行连接、擦除、写入或取消测试；
+- 2B-1 / 2B-3 相关用例保持 NOT VERIFIED / BLOCKED，等待用户提供：
+  a) 工程样机对应哪一台设备（VID:PID）与准确型号、硬件 revision、板卡唯一标识；
+  b) 样机接入后的可识别特征（预期 VID:PID / 串口名）；
+  c) IO MCU 与 Main MCU 料号、ST-LINK 型号与固件；
+  d) 可恢复工程样机的完整恢复方案（见 recovery-procedure.md）。

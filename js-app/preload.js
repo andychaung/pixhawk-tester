@@ -38,6 +38,15 @@ contextBridge.exposeInMainWorld('native', {
   stlinkList: () => ipcRenderer.invoke('cube:stlink-list'),
   flashStlink: (payload) => ipcRenderer.invoke('cube:flash-stlink', payload),
   abortStlink: () => ipcRenderer.invoke('cube:stlink-abort'),
+  abortCubeBootloader: (taskId) => ipcRenderer.invoke('cube:flash-bootloader-abort', taskId),
+  // 2C-3 IO/Main 执行互斥：申请/释放经主进程裁决，状态广播驱动入口禁用
+  acquireFlash: (owner, taskId) => ipcRenderer.invoke('cube:flash-acquire', owner, taskId),
+  releaseFlash: (owner, taskId) => ipcRenderer.invoke('cube:flash-release', owner, taskId),
+  onFlashMutex: (cb) => {
+    const fn = (_e, v) => cb(v);
+    ipcRenderer.on('flash:mutex', fn);
+    return () => ipcRenderer.removeListener('flash:mutex', fn);
+  },
   onCubeCliProgress: (cb) => {
     const fn = (_e, line) => cb(line);
     ipcRenderer.on('cube:progress', fn);

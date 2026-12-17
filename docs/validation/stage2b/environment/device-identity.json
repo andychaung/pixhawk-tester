@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 2,
+  "stage": "Step 4B-2A",
+  "purpose": "device_identity_confirmation_matrix",
+  "confirmedAt": "2026-12-16T16:05:00+08:00",
+  "updatedAt": "2026-12-16T17:10:00+08:00",
+  "timezone": "China Standard Time (UTC+8)",
+  "confirmationMethod": "manual_user_qa_no_hardware_operation",
+  "hardwareOperationsPerformed": [],
+  "evidenceSchema": {
+    "evidenceType": "physical_label | user_statement | manufacturer_document | historical_record",
+    "source": "资料文件名或照片编号",
+    "observedAt": "实际采集时间",
+    "recordedBy": "记录人",
+    "description": "证据支持的具体事实"
+  },
+  "devices": [
+    {
+      "id": "device_A",
+      "vid": "0C45",
+      "pid": "6747",
+      "mi": "02",
+      "instanceId": "USB\\VID_0C45&PID_6747&MI_02\\6&1775D3AD&0&0002",
+      "enumeratedName": "USB DFU",
+      "fields": {
+        "vidPid": {
+          "status": "confirmed", "value": "0C45:6747",
+          "evidence": [{ "evidenceType": "historical_record", "source": "board-identification.txt:L12", "observedAt": "2026-12-16", "recordedBy": "Codex（WMI 枚举记录整理）", "description": "本次枚举实测记录 VID_0C45 PID_6747；仅标识 USB 供应商/产品编号，不代替实物 Manufacturer/Product/Serial" }]
+        },
+        "mi": {
+          "status": "confirmed", "value": "MI_02",
+          "evidence": [{ "evidenceType": "historical_record", "source": "board-identification.txt:L12", "observedAt": "2026-12-16", "recordedBy": "Codex", "description": "接口编号 MI_02（实例路径非 USB 序列号）" }]
+        },
+        "deviceName": {
+          "status": "recorded", "value": "USB DFU",
+          "evidence": [{ "evidenceType": "historical_record", "source": "board-identification.txt:L10-L14", "observedAt": "2026-12-16", "recordedBy": "Codex", "description": "枚举名 \"USB DFU\"；0C45=沁恒(WCH)，与 STM32 ROM DFU 0483:DF11 不符——名称不证明实际功能" }]
+        },
+        "manufacturer": {
+          "status": "unknown", "value": null,
+          "evidence": [],
+          "note": "尚无足够资料确认；需实物标签或制造商资料（VID/PID 归属不得推测）"
+        },
+        "product": { "status": "unknown", "value": null, "evidence": [], "note": "尚无足够资料确认；需实物标签" },
+        "serialNumber": { "status": "unknown", "value": null, "evidence": [], "note": "尚无足够资料确认；不得从 PNP 实例路径推导" },
+        "actualPurpose": {
+          "status": "unknown", "value": null,
+          "evidence": [{ "evidenceType": "user_statement", "source": "4B-1 用户问答 2026-12-16", "observedAt": "2026-12-16", "recordedBy": "用户答复 / Codex 记录", "description": "设备 A 实际用途答复：无法确定（不猜测）" }],
+          "note": "用户 4B-1 答复：无法确定（不猜测）"
+        },
+        "associatedBoard": {
+          "status": "pending_user_confirmation", "value": null,
+          "evidence": [{ "evidenceType": "user_statement", "source": "4B-1 用户问答 2026-12-16", "observedAt": "2026-12-16", "recordedBy": "用户答复 / Codex 记录", "description": "样机对应关系答复：无法确定" }],
+          "note": "用户 4B-1 答复：样机对应关系无法确定"
+        }
+      }
+    },
+    {
+      "id": "device_B",
+      "vid": "3185",
+      "pid": "0035",
+      "port": "COM4",
+      "instanceId": "USB\\VID_3185&PID_0035\\0",
+      "enumeratedName": "USB 串行设备",
+      "fields": {
+        "vidPid": {
+          "status": "confirmed", "value": "3185:0035",
+          "evidence": [{ "evidenceType": "historical_record", "source": "board-identification.txt:L16", "observedAt": "2026-12-16", "recordedBy": "Codex", "description": "本次枚举实测记录 VID_3185 PID_0035；非已知 ST/PX4/ZettaTree(3162) VID" }]
+        },
+        "port": {
+          "status": "recorded", "value": "COM4",
+          "evidence": [{ "evidenceType": "historical_record", "source": "board-identification.txt:L15 / host-and-tool-versions.txt:L23", "observedAt": "2026-12-16", "recordedBy": "Codex", "description": "COM4 为本次枚举端口分配，非永久身份、非唯一标识" }]
+        },
+        "deviceName": {
+          "status": "recorded", "value": "USB 串行设备",
+          "evidence": [{ "evidenceType": "historical_record", "source": "board-identification.txt:L15", "observedAt": "2026-12-16", "recordedBy": "Codex", "description": "通用串行设备描述" }]
+        },
+        "manufacturer": { "status": "unknown", "value": null, "evidence": [], "note": "尚无足够资料确认；需实物标签（VID 归属不得推测）" },
+        "product": { "status": "unknown", "value": null, "evidence": [], "note": "尚无足够资料确认；需实物标签" },
+        "serialNumber": { "status": "unknown", "value": null, "evidence": [], "note": "尚无足够资料确认；PNP 实例路径不是 USB Serial" },
+        "interfaceType": {
+          "status": "unknown", "value": null,
+          "evidence": [],
+          "note": "具体接口名称（USB 串口/调试接口/其他）与所接电路未说明；不得仅凭 COM4 推断"
+        },
+        "actualPurpose": {
+          "status": "confirmed", "value": "样机的接口",
+          "evidence": [{ "evidenceType": "user_statement", "source": "4B-1 用户问答 2026-12-16", "observedAt": "2026-12-16", "recordedBy": "用户答复 / Codex 记录", "description": "设备 B 实际用途答复：样机的接口（仅证明接口用途陈述，不证明样机与设备 B 的物理对应关系）" }],
+          "note": "用户 4B-1 现场确认；具体接口与板卡归属仍未说明"
+        },
+        "associatedBoard": {
+          "status": "pending_user_confirmation", "value": null,
+          "evidence": [{ "evidenceType": "user_statement", "source": "4B-1 用户问答 2026-12-16", "observedAt": "2026-12-16", "recordedBy": "用户答复 / Codex 记录", "description": "样机整体对应关系答复无法确定——B 是样机接口 ≠ 样机对应 B" }],
+          "note": "样机整体对应关系用户答复无法确定"
+        }
+      }
+    }
+  ],
+  "prototype": {
+    "model": {
+      "status": "confirmed", "value": "Pixhawk 6X",
+      "evidence": [{ "evidenceType": "user_statement", "source": "4B-1 用户问答 2026-12-16", "observedAt": "2026-12-16", "recordedBy": "用户答复 / Codex 记录", "description": "型号答复：Pixhawk 6X（与应用标题/工单预期一致；预期一致不构成实物验证）" }],
+      "note": "用户确认；与应用标题/工单预期一致（预期一致不构成实物验证）"
+    },
+    "hardwareRevision": {
+      "status": "unknown", "value": null, "evidence": [],
+      "note": "无实物 PCB 丝印/板卡资料；firmware-inventory.md:L63 记录『固件与设备均无 Rev 读取手段』；不得用产品系列名替代 Revision"
+    },
+    "boardUniqueId": { "status": "unknown", "value": null, "evidence": [], "note": "无实物标签或制造商可追溯标识" },
+    "physicalLabel": { "status": "unknown", "value": null, "evidence": [], "note": "未提供标签照片或采购资料" },
+    "ioProcessorMcu": {
+      "status": "unknown", "value": null,
+      "evidence": [{ "evidenceType": "historical_record", "source": "V2.0.3-Stage1-双处理器并行烧录审查报告.md:L55", "observedAt": "2026-12-16", "recordedBy": "Codex", "description": "Stage 1 结论：IO 芯片型号 = UNKNOWN（CLI 无芯片指定、无目标探测断言）" }]
+    },
+    "mainProcessorMcu": {
+      "status": "unknown", "value": null,
+      "evidence": [],
+      "note": "firmware-security-design.md:L42 的 STM32H743 为 schema 示例字段，非本机实测——不得据此确认"
+    },
+    "deviceMapping": {
+      "status": "pending_user_confirmation", "value": "无法确定",
+      "evidence": [{ "evidenceType": "user_statement", "source": "4B-1 用户问答 2026-12-16", "observedAt": "2026-12-16", "recordedBy": "用户答复 / Codex 记录", "description": "『其中之一是工程样机』仍未归属到具体设备" }],
+      "note": "『其中之一是工程样机』仍未归属到具体设备"
+    }
+  },
+  "boardMapping": [
+    { "relation": "设备 A → 工程样机", "status": "pending_user_confirmation", "evidence": [], "closeBy": "明确设备标签或直接关联资料" },
+    { "relation": "设备 B → 工程样机", "status": "pending_user_confirmation", "evidence": ["user-4B-1：B 是样机的接口（仅用途陈述）"], "closeBy": "明确设备标签或直接关联资料" },
+    { "relation": "设备 B → 具体接口", "status": "pending_user_confirmation", "evidence": [], "closeBy": "接口名称、功能和电路对应关系（接 IO/Main/其他）" },
+    { "relation": "样机 → Pixhawk 6X Revision", "status": "pending_user_confirmation", "evidence": [], "closeBy": "实物 PCB Revision 或可信板卡资料" },
+    { "relation": "样机 → IO/Main MCU", "status": "pending_user_confirmation", "evidence": [], "closeBy": "适用原理图、器件标识或可靠技术资料" }
+  ],
+  "historicalReview": {
+    "scope": "docs/ 全库只读检索（Serial/序列号/丝印/Revision/料号/MCU 等关键词）",
+    "findings": [
+      { "source": "firmware-security-design.md:L42", "finding": "\"mcu\": \"STM32H743\" 为 schema 示例，非本机实测", "usableAsIdentityEvidence": false },
+      { "source": "firmware-inventory.md:L63", "finding": "文档自证：固件与设备均无 Revision 读取手段", "usableAsIdentityEvidence": false },
+      { "source": "V2.0.3-Stage1 报告:L55", "finding": "IO 芯片型号 = UNKNOWN", "usableAsIdentityEvidence": false },
+      { "source": "全库", "finding": "无 Manufacturer/Product/Serial/丝印/板卡唯一标识的任何实物记录", "usableAsIdentityEvidence": false }
+    ],
+    "conclusion": "历史记录中无可新增的 confirmed 身份字段；4B-2A 无新增资料时维持「部分完整」"
+  },
+  "conflicts": [],
+  "statusCounts": {
+    "device_A": { "confirmed": 2, "recorded": 1, "pending_user_confirmation": 1, "unknown": 4 },
+    "device_B": { "confirmed": 2, "recorded": 2, "pending_user_confirmation": 1, "unknown": 4 },
+    "prototype": { "confirmed": 1, "recorded": 0, "pending_user_confirmation": 1, "unknown": 5 }
+  },
+  "g1Status": "OPEN",
+  "g1Reason": "对照第五节关闭条件：型号✓；Revision✗（unknown）；板卡唯一标识✗（unknown）；样机对应设备✗（无法确定）；处理器身份✗（IO=UNKNOWN、Main 无实测）——5 项仅 1 项满足",
+  "g2Status": "OPEN",
+  "g2Reason": "对照第五节关闭条件：设备A用途✗（unknown）；设备B用途△（确认为样机接口但具体接口名称缺）；A/B 标识字段✗（Mfg/Product/Serial 全 unknown，缺失原因已记录）；板卡关联✗（两台均 pending）——4 项 0 项完全满足",
+  "note": "4B-2A 整理结果=部分完整：保留已确认字段，未确认字段继续 OPEN；无法确定项如实记录不猜测；本文件不含任何硬件枚举数据（本轮零硬件操作）。"
+}

@@ -1,0 +1,54 @@
+{
+  "case": "2B-2 无硬件 Electron IPC 冒烟（两组拆分中的无硬件组）",
+  "executedAt": {
+    "utc": "2026-12-16T06:33:07.186Z",
+    "cst": "2026/12/16 14:33:49",
+    "timezone": "China Standard Time (UTC+8)"
+  },
+  "executor": "Codex (automated smoke script tools/smoke-electron-ipc.mjs)",
+  "environment": {
+    "app": "2.0.1",
+    "gitHead": "8786fb7e07fecd6845b310ff9efc7b5c5f434e74",
+    "os": "Windows 11 家庭版 build 26300",
+    "electron": "45.2.3",
+    "cli": "STM32CubeProgrammer v2.24.0 (未使用)"
+  },
+  "deviceIdentity": "无（本轮不连接任何硬件；两台接入设备均未触碰）",
+  "scope": "进程通信/preload 注入/IPC 往返契约/事件订阅退订/窗口关闭资源清理",
+  "outOfScope": "真实 CLI 取消、真实进度事件、IO/Main 双任务、结果聚合（设备相关组，仍 NOT VERIFIED）",
+  "rounds": 2,
+  "assertions": [
+    {
+      "id": "R1-01",
+      "pass": true,
+      "detail": "应用启动且 renderer 可附着（target=untitled）"
+    },
+    {
+      "id": "R1-00",
+      "pass": false,
+      "detail": "冒烟异常：CDP evaluate timeout"
+    },
+    {
+      "id": "R1-08",
+      "pass": true,
+      "detail": "窗口关闭后 Electron 进程退出（code=null, signal=SIGTERM）"
+    },
+    {
+      "id": "R2-01",
+      "pass": true,
+      "detail": "应用启动且 renderer 可附着（target=127.0.0.1:47931/index.html）"
+    },
+    {
+      "id": "R2-00",
+      "pass": false,
+      "detail": "冒烟异常：CDP evaluate timeout"
+    },
+    {
+      "id": "R2-08",
+      "pass": true,
+      "detail": "窗口关闭后 Electron 进程退出（code=null, signal=SIGTERM）"
+    }
+  ],
+  "conclusion": "FAIL",
+  "conclusionType": "FAIL"
+}

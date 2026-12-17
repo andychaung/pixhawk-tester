@@ -17,6 +17,7 @@ export class SerialLink {
     this.codec = new MavlinkCodec();
     this.handlers = { message: [], raw: [], state: [] };
     this.closed = false;
+    this.disconnected = false;
     this.reading = false;
     this.rxBytes = 0;
     this.txBytes = 0;
@@ -31,7 +32,8 @@ export class SerialLink {
   }
 
   get isOpen() {
-    return !!this.port;
+    // 连接可用 = 有底层 port 且未确认断开（P2-04：断开后不得继续显示"已打开"）
+    return !!this.port && !this.disconnected;
   }
 
   on(event, cb) {
@@ -59,6 +61,7 @@ export class SerialLink {
     if (this.port) await this.close();
     this.port = port;
     this.closed = false;
+    this.disconnected = false;
     this.baudRate = baudRate;
     this.codec.reset();
     await this.port.open({
@@ -71,6 +74,9 @@ export class SerialLink {
     });
     this.writer = this.port.writable.getWriter();
     this._onDisconnect = () => {
+      // 设备物理断开 = 确认连接已失效：立即更新 isOpen（步骤2.3"确认断开才更新"），
+      // 后续 close 走幂等路径，不重复操作已断开的底层资源。
+      this.disconnected = true;
       this.log('warn', '串口已断开');
       this._emit('state', { connected: false, reason: 'disconnect' });
     };
@@ -163,6 +169,13 @@ export class SerialLink {
   }
 
   async close() {
+    // 幂等（P2-04）：无底层 port = 已关闭/已断开清理完毕，重复调用零副作用。
+    if (!this.port) {
+      this.closed = true;
+      this.reading = false;
+      this.rawBuffer = [];
+      return;
+    }
     this.closed = true;
     try { if (this.reader) await this.reader.cancel(); } catch (_) { /* noop */ }
     await new Promise((r) => setTimeout(r, 40));
@@ -172,11 +185,19 @@ export class SerialLink {
       if (this._onDisconnect && this.port) this.port.removeEventListener('disconnect', this._onDisconnect);
     } catch (_) { /* noop */ }
     this._onDisconnect = null;
-    try { if (this.port) await this.port.close(); } catch (_) { /* noop */ }
-    this.port = null;
+    let closeErr = null;
+    try { if (this.port) await this.port.close(); } catch (err) { closeErr = err; }
+    if (!closeErr || this.disconnected) {
+      // 底层关闭成功，或已确认设备断开（真实状态允许更新为已关闭）→ 摘除 port
+      this.port = null;
+      this.reading = false;
+      this.rawBuffer = [];
+      this._emit('state', { connected: false, reason: 'closed' });
+      return;
+    }
+    // 关闭失败且无断开证据：保留 port（isOpen 反映真实状态），明确报错，不伪报关闭成功
     this.reading = false;
-    this.rawBuffer = [];
-    this._emit('state', { connected: false, reason: 'closed' });
+    throw new Error(`串口关闭失败：${closeErr.message || closeErr}`);
   }
 }
 

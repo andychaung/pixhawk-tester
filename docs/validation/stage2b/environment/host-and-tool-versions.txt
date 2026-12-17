@@ -1,0 +1,26 @@
+采集时间: 2026-12-16 14:12:18 (China Standard Time, UTC+8)
+采集方式: 只读探测（未运行任何烧录、未修改任何文件）
+
+== 主机 ==
+OS: Microsoft Windows 11 家庭版 中文版, Build 26300
+Node: v24.14.1
+
+== 应用 ==
+App version: 2.0.1 (package.json, 未修改)
+Electron (devDependency): 45.2.3
+Electron (node_modules 已安装): 45.2.3
+分支: feature/v2.0.2-firmware-security
+HEAD: 8786fb7e07fecd6845b310ff9efc7b5c5f434e74
+
+== STM32CubeProgrammer ==
+CLI 路径: D:\Program Files\STMicroelectronics\STM32Cube\STM32CubeProgrammer\bin\STM32_Programmer_CLI.exe (存在)
+其他候选路径: C:\Program Files... => False; C:\Program Files (x86)... => False; D:\Program Files (x86)... => False
+环境变量 STM32_PROGRAMMER_CLI: (未设置)
+CLI 版本: STM32CubeProgrammer v2.24.0（横幅实测；`-v` 在无连接目标时返回 "Error: Connection to target must be established first."，exit 1）
+ST-LINK 固件版本: 未采集（无 ST-LINK 设备接入）
+
+== 串口 ==
+COM4 存在（设备身份见 board-identification.txt）
+
+== Git 安全 ==
+无 commit / push / 切分支；用户原有未提交修改（5 M + 9 untracked）完好。

@@ -42,6 +42,13 @@ for (const file of ['main.js', 'preload.js', 'package.json']) {
 }
 fs.cpSync(path.join(ROOT, 'app'), path.join(APP, 'app'), { recursive: true });
 
+// 随附 STM32CubeProgrammer CLI（与 resources/app 同级，运行时经 process.resourcesPath 定位）
+const VENDOR = path.join(ROOT, 'vendor', 'stm32cubeprogrammer');
+if (fs.existsSync(VENDOR)) {
+  console.log('[build] 复制随附 STM32CubeProgrammer CLI…');
+  fs.cpSync(VENDOR, path.join(OUT, 'resources', 'stm32cubeprogrammer'), { recursive: true });
+}
+
 fs.renameSync(EXE_FROM, EXE_TO);
 
 // 便携版：告诉用户产物与启动方式

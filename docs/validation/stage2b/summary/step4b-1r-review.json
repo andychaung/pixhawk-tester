@@ -1,0 +1,40 @@
+{
+  "step": "Step 4B-1R",
+  "purpose": "archive_consistency_review",
+  "executedAt": "2026-12-16T16:15:00+08:00",
+  "timezone": "China Standard Time (UTC+8)",
+  "executor": "Codex",
+  "mode": "read_only",
+  "git": {
+    "branch": "feature/v2.0.2-firmware-security",
+    "head": "8786fb7e07fecd6845b310ff9efc7b5c5f434e74",
+    "appVersion": "2.0.1",
+    "workspaceBefore": "17 porcelain lines (5 M + 12 untracked)",
+    "workspaceAfter": "17 porcelain lines (unchanged)",
+    "businessSourceChanges": 0
+  },
+  "hardwareOperations": 0,
+  "checks": [
+    { "id": "4B1R-01", "desc": "device-identity.json 可解析", "result": "PASS" },
+    { "id": "4B1R-02", "desc": "stage/method 标识正确", "result": "PASS" },
+    { "id": "4B1R-03", "desc": "状态枚举全部合法", "result": "PASS" },
+    { "id": "4B1R-04", "desc": "字段类型合规", "result": "PASS" },
+    { "id": "4B1R-05", "desc": "边界1：设备B未被写成『设备B就是工程样机』", "result": "PASS" },
+    { "id": "4B1R-06", "desc": "边界2：Pixhawk 6X 仅型号确认，Revision/唯一标识仍 unknown", "result": "PASS" },
+    { "id": "4B1R-07", "desc": "边界3：设备A用途 unknown，无推测性描述", "result": "PASS" },
+    { "id": "4B1R-08", "desc": "JSON G1/G2 = OPEN", "result": "PASS" },
+    { "id": "4B1R-09", "desc": "样机↔设备映射未合并（B是样机接口 ≠ 样机对应B）", "result": "PASS" },
+    { "id": "4B1R-10", "desc": "review.md 含 4B-1 确认节", "result": "PASS" },
+    { "id": "4B1R-11", "desc": "review.md 关键事实记录完整", "result": "PASS" },
+    { "id": "4B1R-12", "desc": "review.md 无设备B=样机类表述", "result": "PASS" },
+    { "id": "4B1R-13", "desc": "README G1/G2 与 JSON/MD 三处一致且未自动关闭", "result": "PASS" },
+    { "id": "4B1R-14", "desc": "Step 4A gaps.json 历史快照未被覆盖", "result": "PASS" },
+    { "id": "4B1R-15", "desc": "业务源码零写入", "result": "PASS" }
+  ],
+  "total": 15,
+  "passed": 15,
+  "failed": 0,
+  "conclusion": "PASS",
+  "scopeLimit": "仅归档一致性；不构成设备身份完全确认；G1~G5 状态不变（G1=OPEN, G2=OPEN, G3/G4/G5=NOT VERIFIED, HW-03=BLOCKED）",
+  "notExecuted": ["Step 4B-2A", "Step 5/G3", "Step 6/G4", "Step 7/G5", "Step 8", "任何 USB 枚举/CLI/ST-LINK/烧录操作"]
+}

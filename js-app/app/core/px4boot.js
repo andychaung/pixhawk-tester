@@ -145,9 +145,12 @@ export class Px4Bootloader {
     });
   }
 
-  async readExact(n, timeoutMs = 2000) {
+  async readExact(n, timeoutMs = 2000, aborted = null) {
     const deadline = Date.now() + timeoutMs;
     while (this.available() < n) {
+      // P2-05：等待期间响应用户中止——中止先到立即抛出（≤100 ms 粒度）；
+      // 数据先到则照常返回（应答优先，两者竞态按先到者结算，只结算一次）。
+      if (aborted && aborted()) throw new Error('用户中止');
       const left = deadline - Date.now();
       if (left <= 0) throw new Error(`bootloader 响应超时（需 ${n} B，现有 ${this.available()} B）`);
       await this._waitData(Math.min(left, 100));
@@ -157,8 +160,8 @@ export class Px4Bootloader {
     return out;
   }
 
-  async readAck(command, timeoutMs = 2000) {
-    const head = await this.readExact(2, timeoutMs);
+  async readAck(command, timeoutMs = 2000, aborted = null) {
+    const head = await this.readExact(2, timeoutMs, aborted);
     if (head[0] !== INSYNC) {
       throw new Error(`bootloader 应答失步（command=0x${command.toString(16)}, got 0x${head[0].toString(16)} 0x${head[1].toString(16)}）`);
     }
@@ -217,11 +220,13 @@ export class Px4Bootloader {
     return info;
   }
 
-  async chipErase() {
+  async chipErase({ aborted = () => false } = {}) {
     this.log('warn', '擦除应用区（可能要数秒到数十秒）…');
     await this.send(PROTO.CHIP_ERASE);
     // 擦除完成前 bootloader 不会回 12 10；这颗 H7 全片 2 MB 约 15 s。
-    await this.readAck(PROTO.CHIP_ERASE, 40000);
+    // P2-05：应答事件驱动、任意应答立即返回；完全无应答才等满 40000 ms；
+    // 等待期间 aborted 先到立即抛出（不再像旧行为那样中止后仍干等到超时）。
+    await this.readAck(PROTO.CHIP_ERASE, 40000, aborted);
     this.log('info', '擦除完成');
   }
 
@@ -291,7 +296,7 @@ export async function flashPx4(link, image, {
       throw new Error(`固件 ${image.length} B 超过应用区 ${info.flashSize} B，已中止`);
     }
     if (erase) {
-      await bl.chipErase();
+      await bl.chipErase({ aborted });
     } else {
       // 产线流程：bootloader 刚由 CubeProgrammer 全片擦除过，应用区已是 0xFF。
       log('info', '跳过应用区擦除（bootloader 刚写入且全片已擦除）');

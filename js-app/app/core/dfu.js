@@ -37,6 +37,10 @@ function withTimeout(promise, ms, label) {
   });
 }
 
+// 所有 DFU 控制传输共用一档超时（集中管理，避免散落魔法数字）：
+// 描述符读取、ctrlIn、ctrlOut 统一 8 s——正常设备毫秒级返回，8 s 足够宽松。
+const CTRL_TIMEOUT_MS = 8000;
+
 export function hasWebUsb() {
   return typeof navigator !== 'undefined' && 'usb' in navigator;
 }
@@ -127,12 +131,14 @@ function padToFlashWord(bytes) {
 }
 
 export class DfuSession {
-  constructor(device, log = () => {}) {
+  constructor(device, log = () => {}, ctrlTimeoutMs = CTRL_TIMEOUT_MS) {
     this.device = device;
     this.log = log;
     this.iface = null;
     this.config = null;
     this.aborted = false;
+    // 控制传输超时档（默认与全局一致；测试可注入短值，不影响正常行为）
+    this.ctrlTimeoutMs = ctrlTimeoutMs;
     // 状态轮询统计：DFU 的耗时几乎全在「等 dnBUSY 结束」，留证据便于解释烧录时长
     this.stats = { polls: 0, sleepMs: 0, maxPollTimeout: 0 };
   }
@@ -163,12 +169,29 @@ export class DfuSession {
   /**
    * 读配置描述符里的 DFU Functional Descriptor（type 0x21）。
    * wTransferSize 是设备允许的单次下载上限；超过它会被 STALL。
+   *
+   * 超时治理（2C-4）：
+   *  - 底层 controlTransferIn 无超时参数 → withTimeout 明确上限（默认 8 s）；
+   *  - 超时 / 设备断开 / 底层 API 异常 → **明确失败向上抛**，绝不降级伪装成功；
+   *  - 设备有响应（status 非 ok）或响应中无 0x21 描述符 → 维持原降级（1024 B）；
+   *  - withTimeout 的外层 promise 超时 reject 后，迟到的底层结果只会被忽略
+   *    （Promise 一次性结算），不产生二次结算，也不声称底层请求已被取消。
    */
   async readFunctionalDescriptor() {
+    let res;
     try {
-      const res = await this.device.controlTransferIn({
-        requestType: 'standard', recipient: 'device', request: 6, value: 0x0200, index: 0,
-      }, 255);
+      res = await withTimeout(
+        this.device.controlTransferIn({
+          requestType: 'standard', recipient: 'device', request: 6, value: 0x0200, index: 0,
+        }, 255),
+        this.ctrlTimeoutMs,
+        'DFU 功能描述符读取',
+      );
+    } catch (err) {
+      // 超时 / 断开 / API 异常：可识别失败传递给调用方（open 的调用方负责结算）
+      throw new Error(`读取 DFU 功能描述符失败：${err.message || err}`);
+    }
+    try {
       if (res.status !== 'ok') throw new Error(`status=${res.status}`);
       const b = new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
       for (let i = 0; i < b.length;) {
@@ -184,6 +207,7 @@ export class DfuSession {
         i += len;
       }
     } catch (err) {
+      // 设备有响应但读取/解析不成立（如 STALL）：维持原有降级容错，不改正常行为
       this.log('warn', `读取 DFU 功能描述符失败：${err.message || err}，按 1024 B 传输`);
     }
     // 未声明时按 1024 B（STM32 FS DFU 常见值）；上限 4096，避免一次下发过大
@@ -195,7 +219,7 @@ export class DfuSession {
   async ctrlIn(request, value, length) {
     const res = await withTimeout(this.device.controlTransferIn({
       requestType: 'class', recipient: 'interface', request, value, index: this.iface.interfaceNumber,
-    }, length), 8000, 'DFU 控制读');
+    }, length), CTRL_TIMEOUT_MS, 'DFU 控制读');
     if (res.status !== 'ok') throw new Error(`DFU 控制读失败 status=${res.status}`);
     return new Uint8Array(res.data.buffer, res.data.byteOffset, res.data.byteLength);
   }
@@ -203,7 +227,7 @@ export class DfuSession {
   async ctrlOut(request, value, data = new Uint8Array(0)) {
     const res = await withTimeout(this.device.controlTransferOut({
       requestType: 'class', recipient: 'interface', request, value, index: this.iface.interfaceNumber,
-    }, data), 8000, 'DFU 控制写');
+    }, data), CTRL_TIMEOUT_MS, 'DFU 控制写');
     if (res.status !== 'ok') throw new Error(`DFU 控制写失败 status=${res.status}`);
     return res.bytesWritten;
   }
@@ -345,7 +369,13 @@ export async function flashDfu(device, segments, {
   verify = true, runAfter = true, onProgress = () => {}, log = () => {}, aborted = () => false,
 } = {}) {
   const session = new DfuSession(device, log);
-  await session.open();
+  try {
+    await session.open();
+  } catch (err) {
+    // open 失败（含描述符读取超时/断开）也要释放已 claim 的接口，不留 USB 资源残留（2C-4）
+    try { await session.close(); } catch (_) { /* noop */ }
+    throw err;
+  }
   try {
     const source = segments.map((s) => ({
       address: s.address ?? startAddress,
