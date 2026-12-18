@@ -57,6 +57,36 @@ function validatePayload(payload) {
       errors.push('schemaExtensions 必须是无重复的非空字符串数组');
     }
   }
+  if (payload.manualReviewRecords !== undefined) {
+    if (!Array.isArray(payload.manualReviewRecords)) {
+      errors.push('manualReviewRecords 必须为数组');
+    } else {
+      const reviewIds = new Set();
+      payload.manualReviewRecords.forEach((record, index) => {
+        if (!record || typeof record !== 'object' || Array.isArray(record)
+          || typeof record.id !== 'string' || !record.id.trim()
+          || typeof record.itemId !== 'string' || !record.itemId.trim()
+          || typeof record.operator !== 'string' || !record.operator.trim()
+          || typeof record.reason !== 'string' || !record.reason.trim()
+          || typeof record.at !== 'string' || !record.at.trim()) {
+          errors.push(`manualReviewRecords[${index}] 必需审计字段缺失`);
+          return;
+        }
+        if (reviewIds.has(record.id)) errors.push(`manualReviewRecords[${index}] ID 重复`);
+        reviewIds.add(record.id);
+        if (!['ACKNOWLEDGED', 'RETEST_REQUESTED', 'WAIVER_REQUESTED', 'WAIVER_APPROVED', 'WAIVER_REJECTED'].includes(record.action)) {
+          errors.push(`manualReviewRecords[${index}] action 无效`);
+        }
+        if (record.auditOnly !== true || record.affectsVerdict !== false || record.verdictOverride !== null) {
+          errors.push(`manualReviewRecords[${index}] 不得覆盖原始判定`);
+        }
+        if (['WAIVER_APPROVED', 'WAIVER_REJECTED'].includes(record.action)
+          && !(typeof record.reviewer === 'string' && record.reviewer.trim())) {
+          errors.push(`manualReviewRecords[${index}] 豁免审批/驳回缺少复核人`);
+        }
+      });
+    }
+  }
   if (Array.isArray(payload.items)) {
     const ids = new Set();
     payload.items.forEach((item, index) => {
