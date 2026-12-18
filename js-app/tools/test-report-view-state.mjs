@@ -34,6 +34,12 @@ ok(session.includes('lastReportSnapshot: null'),
   '共享会话容器持有跨连接报告快照');
 ok(report.includes('ctx.lastReportSnapshot || null'),
   '报告页优先读取冻结快照而非已重置的连接 state');
+ok(basic.includes('ctx.lastReportSnapshot.txtReport = buildReport();')
+  && basic.includes('ctx.lastReportSnapshot.evidenceJson = await buildEvidenceJson();'),
+  'TXT 与 evidence@1 导出内容随本轮快照保存');
+ok(basic.includes('ctx.lastReportSnapshot?.txtReport || buildReport()')
+  && basic.includes('ctx.lastReportSnapshot?.evidenceJson || await buildEvidenceJson()'),
+  '断连重连后基础页仍导出原会话 TXT/JSON');
 ok(report.includes('snapshot?.executionPlan ?? sourceState.lastExecutionPlan ?? null'),
   '报告页使用本轮冻结的执行计划');
 ok(!report.includes('aggregateOverall('),
