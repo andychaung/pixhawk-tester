@@ -882,10 +882,38 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       + `（只抓严重掉速，未与标称率比对）`);
   }
 
+  // error_count is cumulative since driver start; compare two fresh snapshots,
+  // never treat a historical non-zero total as a fault from this test window.
+  let errorDelta = null;
+  let errorCountBaseline = s.error_count;
+  let errorCountLatest = null;
+  let errorCountReset = false;
+  const errorSnapshot = await sampleTopic(conn, state, topic, { force: true }).catch(() => null);
+  const errorSample = errorSnapshot?.[instance];
+  if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorSample?.error_count)) {
+    errorCountLatest = errorSample.error_count;
+    if (errorCountLatest >= errorCountBaseline) {
+      errorDelta = errorCountLatest - errorCountBaseline;
+      if (errorDelta > 0) warns.push(`本次检测窗口驱动 error_count 增加 ${errorDelta}（${errorCountBaseline} → ${errorCountLatest}）；提示驱动/总线读失败，不单凭累计计数判器件损坏`);
+    } else {
+      errorCountReset = true;
+      warns.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量不可判定`);
+    }
+  } else {
+    warns.push('无法取得两次有效 error_count 快照；驱动错误增量未评估，不以历史累计值判定');
+  }
+
   const evidence = {
     kind,
     instance,
     topic,
+    driverErrorCount: {
+      baseline: errorCountBaseline ?? null,
+      latest: errorCountLatest,
+      delta: errorDelta,
+      resetObserved: errorCountReset,
+      evaluated: errorDelta !== null,
+    },
     metric: metric || '',
     peerMode: peer?.mode || '',
     peerNote: peer?.note || '',
