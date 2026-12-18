@@ -133,13 +133,18 @@ export function evaluateQuality(measurement, { expectedDeviceId = null } = {}) {
   if (m.continuity) {
     const reg = m.continuity.regressions || 0;
     const gaps = m.continuity.gaps || 0;
-    continuityOk = reg === 0 && gaps === 0;
+    const evaluated = m.continuity.continuityEvaluated !== false;
+    continuityOk = reg > 0 ? false : (evaluated ? gaps === 0 : null);
     checks.push({
       id: 'continuity',
       ok: continuityOk,
-      detail: continuityOk
-        ? `时间序列连续（回拨 0 次、断流 0 次${m.continuity.maxGapMsSeen != null ? `，最大间隔 ${Math.round(m.continuity.maxGapMsSeen)}ms` : ''}）`
-        : `时间异常：回拨 ${reg} 次、断流 ${gaps} 次${m.continuity.maxGapMsSeen != null ? `，最大间隔 ${Math.round(m.continuity.maxGapMsSeen)}ms` : ''}`,
+      detail: reg > 0
+        ? `时间戳回拨 ${reg} 次；到达顺序异常，采样率不作为有效证据`
+        : (!evaluated
+          ? '未配置断流间隔阈值；连续性未评估，不得视为通过'
+          : (continuityOk
+            ? `时间序列连续（回拨 0 次、断流 0 次${m.continuity.maxGapMsSeen != null ? `，最大间隔 ${Math.round(m.continuity.maxGapMsSeen)}ms` : ''}）`
+            : `时间异常：断流 ${gaps} 次${m.continuity.maxGapMsSeen != null ? `，最大间隔 ${Math.round(m.continuity.maxGapMsSeen)}ms` : ''}`)),
     });
   } else {
     checks.push({ id: 'continuity', ok: null, detail: '无时间序列（单快照或平台未提供），不裁决' });
