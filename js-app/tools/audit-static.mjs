@@ -145,6 +145,29 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
     && /confirmPersistentWrite\(\[id\]\)/.test(view),
   '批量检测与单项复测均有操作员二次确认');
   ok(view.includes('未执行 param save'), '取消确认时记录未执行持久化写入');
+
+  const defaults = readCore('registry.js');
+  ok(/id:\\s*'storage:fram'[\\s\\S]{0,160}?default:\\s*true/.test(defaults),
+    'FRAM 读取默认勾选');
+  ok(/id:\\s*'storage:sd'[\\s\\S]{0,160}?default:\\s*true/.test(defaults),
+    'SD 读取/检测默认勾选');
+  ok(/id:\\s*'storage:write'[\\s\\S]{0,200}?default:\\s*false/.test(defaults),
+    'FRAM 持久化写入默认关闭');
+}
+
+{
+  const sensors = readCore('sensors.js');
+  const reportBuilder = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'core', 'report-builder.js'), 'utf8');
+  const reportView = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'views', 'report.js'), 'utf8');
+  const session = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'ui', 'session.js'), 'utf8');
+  ok(sensors.includes('sampleTimestampFrozen') && sensors.includes('疑似数据冻结'),
+    'IMU 样本时间戳不前进时降级 WARN 并留证');
+  ok(reportBuilder.includes('verifySealedReport') && reportBuilder.includes('canonical-json(report_without_hashes)'),
+    '报告 SHA-256 可复核且摘要范围明确');
+  ok(reportBuilder.includes('profileInventory') && reportBuilder.includes('sensorIdentity') && reportBuilder.includes('executionPlan'),
+    '报告结构包含 Profile 差异/传感器身份/执行计划');
+  ok(reportView.includes('ctx.lastReportSnapshot') && session.includes('lastReportSnapshot: null'),
+    '报告快照在断开/重连后仍可供报告页读取');
 }
 
 {
