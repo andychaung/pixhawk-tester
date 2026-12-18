@@ -29,6 +29,7 @@ console.log('— FRAM 持久化写入必须默认关闭 —');
   const writeItem = plan.items.find((item) => item.id === 'storage:write');
   ok(!!writeItem, 'FRAM 写通路仍可在用户显式选择时执行');
   eq(writeItem?.default, false, 'FRAM 写通路不进入默认检测选择');
+  eq(writeItem?.required, false, '未授权的持久化写入不阻断默认检测完整性');
   ok(!defaultSelection(plan.items).has('storage:write'), '默认选择集合排除 storage:write');
 }
 
