@@ -1,0 +1,9 @@
+scenario_id,executed_at,operator,rawData,algorithmResult,humanReview,misjudgeLog,boundaryCases,sample_source,evidence_path
+H01,2026-12-18 10:53:10~10:53:15,ai-agent（待人工复核）,证据JSON items 全量15项（evidence/h01-evidence-20261218-105310.json 于11:09导出）+截图11-h01-results-20261218-105310.png,完整执行15项：13PASS/1FAIL(IMU板EEPROM)/1WARN(以太网PHY无网线)→overall=FAIL(FAIL_PRESENT) 如实判定,待签署,无,FRAM写通路自检与CAN环回本轮未勾选（可选项如实展示不阻断）；板卡10:52复插后为新一次启动 轮间差异见H02/H03备注,受控执行（真机正式轮 板卡复插后自动连接10:52:50）,evidence/ + logs/
+H02,2026-12-18,ai-agent（待人工复核）,storage:imu readtest原始输出 got 0/7680 bytes（09:58/10:17轮）；10:53正式轮复现：分区不完整 缺 caldata/mft_rev/id；boot:dmesg 白名单外报错 icm45686（09:58/10:17/10:29轮）,storage:imu=FAIL 各轮均如实给出失败；boot:dmesg 10:53轮PASS（该次启动无icm45686报错——轮间差异如实记录 非掩盖）,待签署,无（真实故障未漏报）,故障与配置差异分开呈现（SYS_AUTOSTART单独标注非硬件）；启动日志项随启动轮次波动,天然样本（本板自带故障）,logs/ + evidence/
+H03,2026-12-18,ai-agent（待人工复核）,uorb top 无气压实例0（09:58/10:17轮）；磁力计0/0（各轮一致）；10:53正式轮：磁力计仍0/0未识别 气压#1该轮在位PASS(23Hz),baro:0=FAIL（缺失轮如实判定）；磁力计分组0/0不参与检测项；10:53轮气压PASS——缺失问题未复现 轮间差异如实记录,待签署,无,数据源不可用与器件缺失区分（链路忙时SKIP≠FAIL）；同板不同启动的在位状态波动已逐轮记录,天然样本（本板真实缺失 磁力计恒缺失）,logs/ + evidence/
+H04,,,,待实测,,,,,需物理中断MAVLink链路（拔线/拔USB）；旁证 device lost 断流日志 09:58:40,logs/（旁证）
+H05,2026-12-18,ai-agent（待人工复核）,缺失态：df无/fs/microsd（10:14轮）；在位态：09:58轮与10:53正式轮 echo/cat/rm 读写全过28.8GiB,缺失态SKIP（非卡故障）；在位态PASS；无临时文件遗留（.hwdiag测试文件已rm）,待签署,无（缺失未误判为FAIL）,同一板两种介质状态对照（10:53轮再次确认在位态PASS）,天然样本（介质在位/缺失两态）,logs/ + evidence/
+H06,2026-12-18,ai-agent（待人工复核）,ifconfig eth0 输出：驱动注册+MAC有效（b2:b3:1c:92:54:8e）；无网线（09:58轮与10:53正式轮一致）,hardware:phy=WARN 两轮均不误判PHY FAIL,待签署,无,有MAC≠PHY正常——仅记录链路层观测不升PASS；10:53轮复现同判定,天然样本（无网线态）,logs/ + evidence/
+H07,,,,待实测,,,,,需万用表+受控电源；本机无测量工具,—
+H08,,,,待实测,,,,,需人工姿态引导（六面加速度/磁360°）；阶段2已验收高级页引导入口,—
