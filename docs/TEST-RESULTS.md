@@ -38,37 +38,28 @@
 
 ---
 
-## 2026-12-18 后续整改验证状态（非执行结果）
+## 2026-12-18 主分支默认基准校准与 Windows CI 验证
 
-> 本节与上方 2026-12-17 冻结提交的历史结果分开。上方 **26/26** 只适用于当时的冻结代码，不能作为当前分支的测试通过证明。
-
-- 当前后续代码基线：`daa9e4ff01b668654021b2eb3a5069c45a3a0fcd`（其后仅追加本报告/计划文档）。
-- 测试入口当前预期分组：unit 12 + integration 14 + regression 1 = **27 套件**。
-- 静态审计脚本新增 FRAM 授权、温度非有限值和 AP 电池新鲜电压检查；按脚本新增断言数，预期为 **54 项**。
-- 新增/扩展回归：`test-safety-guards.mjs`、`test-data-quality.mjs`、`test-ardupilot.mjs`、`test-px4-detection.mjs`。
-- **当前状态：未执行。** 截至本报告更新时，当前代码提交没有关联的 GitHub Actions workflow run 或 commit status；本次会话也未取得可运行仓库测试的本地工作副本。因此不能声称 27/27、54/54 或 Electron 冒烟已通过。
-- 真实硬件矩阵仍为 8 场景待实测；阈值仍为 `UNVERIFIED`。
-
-执行验收命令（需在仓库 `js-app/` 目录）：
-
-```bash
-npm test
-npm run test:hardware
-node tools/smoke-electron-ipc.mjs
-node tools/audit-static.mjs
-```
-
-任一命令失败时，应先修复并重新执行全套，再更新本节为实际日志与提交 SHA。
-
-
----
-
-## 2026-12-18 主分支默认基准校准（本轮状态）
-
-> 本节是后续校准记录，不把历史 26/26、27/27 或旧 CI 结果冒充本轮结果。
+> 本节取代此前“未执行/未取得结果”的后续状态记录。历史 2026-12-17 的 26/26 仅适用于当时冻结代码，不代表本轮结果。
 
 - 对照基准：master `8e9f567205776c27e6722cd6e799127db6d9e16b`。
-- 固定 PX4 默认项目：18 项；清单与 Profile/no-Profile 回归已写入 `default-test-baseline.js`、`test-default-baseline.mjs`。
-- 已同步校准默认传感器缺失/新鲜度、FRAM/EEPROM/SD、IO、Ethernet PHY 判定；更新相关回归用例与判定矩阵。
-- 本轮最新代码提交：`ddf56ace7268efb00cdbc456b8dd6e8bea5bf218` 之后仍有追加提交；最终 HEAD 需以 GitHub 分支页面为准。
-- 本轮自动化测试、Electron 冒烟、构建和真机测试：**未执行/未取得结果**。不得宣称本轮测试通过；打包后必须运行 `npm test`、`npm run audit:static`、`npm run test:electron` 和 Windows build，再进行真机验证。
+- 被测代码提交：`6fe947f03e76a315123f110eb827c01149b62c01`（`feature/v2.0.2-firmware-security`）。
+- GitHub Actions： [Windows quality gates #105](https://github.com/andychaung/pixhawk-tester/actions/runs/50257376858)，Run ID `50257376858`，结论 **success**。
+- 离线 unit / integration / regression：**37/37 套件通过**。
+- 静态安全与架构审计：**67/67 断言通过**。
+- Electron 启动、IPC/UI 冒烟（无硬件）：**通过**。
+- Windows portable 构建与上传：**通过**。
+  - [下载 Windows portable 构建产物](https://github.com/andychaung/pixhawk-tester/actions/runs/50257376858/artifacts/17209146849)
+  - Artifact SHA-256：`c1cf419bf0e05d7e0a8bd1f62ae6ea5a6cbc99de912a97cb0155d5b97ee7bc0e`
+- Electron smoke 证据包：
+  - [下载 smoke evidence](https://github.com/andychaung/pixhawk-tester/actions/runs/50257376858/artifacts/17209380864)
+  - Artifact SHA-256：`3c65885536cc6000d787239bcd030227cdc252abbf739062704225e1c2749652`
+- 首轮验证曾发现 3 个回归套件问题（数据质量测试变量作用域、旧固件计划测试仍期待动态缩减、PX4 阈值档案仍为 2 秒/8 样本）；修复后第二轮 #105 全部通过。
+- **真机硬件验证未执行**：CI 使用离线 Mock，不连接 Pixhawk、不证明传感器/存储/PHY 的真实硬件状态；原 8 个真机验证场景继续保持待实测。
+- 阈值档案仍为 `UNVERIFIED`。CI 通过表示软件按 master 默认运行判据工作，不等于完成阈值校准、硬件认证或产线放行。
+
+### 本轮固定 PX4 默认测试基准
+
+18 项：启动日志；陀螺仪 #1–#3；加速度计 #1–#3；磁力计 #1；气压计 #1–#2；FRAM 读通路、参数区可读性、FRAM 写通路自检、BASE EEPROM、IMU EEPROM、SD 卡；IO 协处理器、Ethernet PHY。
+
+机器清单：`js-app/app/core/default-test-baseline.js`；回归：`js-app/tools/test-default-baseline.mjs`。GPS、电池、磁力计 #2/#3、Ethernet ping、CAN 环回不进入默认选择。FRAM 写通路虽默认选择，执行 `param save` 仍受独立确认门保护。

@@ -14,7 +14,7 @@
 - 恢复 FRAM 写通路、Ethernet PHY 默认选择；SD 卡、FRAM 写通路均纳入默认必测；FRAM 写入仍保留独立确认门。
 - Profile/未识别拓扑不得改变默认传感器槽位；mag #2/#3、GPS、电池、ping、CAN 保持可选。
 - 对齐默认传感器、存储、IO、Ethernet 的缺失证据/新鲜度/容量判定；保留 UNVERIFIED 作为独立校准状态。
-- 本次代码变更已推送到 `feature/v2.0.2-firmware-security`；GitHub Actions 当前未取得本次最新提交的执行结果，不能据此宣称测试通过。
+- GitHub Actions Windows quality gates #105（Run ID `50257376858`）对代码提交 `6fe947f03e76a315123f110eb827c01149b62c01` 验证成功：离线测试 37/37、静态审计 67/67、Electron 启动/IPC/UI 冒烟通过、Windows portable 构建通过。真机硬件验证未执行，阈值仍为 UNVERIFIED。详见 `docs/TEST-RESULTS.md`。
 
 ## 版本线（当前）
 
