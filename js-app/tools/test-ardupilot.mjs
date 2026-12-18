@@ -279,6 +279,16 @@ console.log('— 气压与温度 —');
 }
 {
   const t = new ApTelemetry();
+  for (let i = 0; i < 40; i++) {
+    t.push({ id: MAV.RAW_IMU, name: 'RAW_IMU', fields: {
+      xacc: 0, yacc: 0, zacc: 1000, xgyro: 0, ygyro: 0, zgyro: 0,
+      xmag: 0, ymag: 0, zmag: 300,
+    } });
+  }
+  eq((await testApTemp(mkConn(), mkState(t))).status, SKIP, '温度字段未上报 → SKIP，不误判为非法温度');
+}
+{
+  const t = new ApTelemetry();
   for (let i = 0; i < 40; i++) t.push(pressure(1013.2, 2500));
   eq((await testApTemp(mkConn(), mkState(t))).status, PASS, '只有气压计温度源也判温度');
 }
