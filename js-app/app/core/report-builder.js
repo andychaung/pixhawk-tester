@@ -35,6 +35,29 @@ export function buildReport(session, results, state = {}, opts = {}) {
   const fw = state.firmware || null;
   const profile = state.profile || null;
   const history = state.resultHistory || null;
+  const clonePlain = (value) => {
+    if (value === null || value === undefined) return null;
+    try { return JSON.parse(JSON.stringify(value)); } catch (_) { return null; }
+  };
+  const identityInventory = Object.values(state.sensorIdentityInventory || {});
+  const identityHistory = state.sensorIdentityHistory instanceof Map
+    ? [...state.sensorIdentityHistory.values()] : [];
+  const identityEvents = Array.isArray(state.sensorIdentityEvents) ? state.sensorIdentityEvents : [];
+  const sensorIdentity = {
+    total: identityInventory.length,
+    identifiedByDeviceId: identityInventory.filter((x) => Number.isInteger(x?.deviceId)).length,
+    unidentified: identityInventory.filter((x) => !x?.physicalToken).length,
+    changedSlots: new Set(identityEvents.map((x) => x?.slotKey).filter(Boolean)).size,
+    inventory: clonePlain(identityInventory) || [],
+    latestBySlot: clonePlain(identityHistory) || [],
+    changes: clonePlain(identityEvents) || [],
+  };
+  const profileInventory = {
+    profile: clonePlain(profile),
+    diff: clonePlain(state.inventoryDiff),
+  };
+  const executionPlan = clonePlain(opts.executionPlan ?? state.lastExecutionPlan ?? null);
+  if (!executionPlan) missingFields.push('executionPlan');
 
   const judgement = aggregateOverall(list, { planItems: opts.planItems ?? null });
   const levels = aggregateLevels(list, { planItems: opts.planItems ?? null });
@@ -94,6 +117,10 @@ export function buildReport(session, results, state = {}, opts = {}) {
       thresholdVersion: need(opts.thresholdVersion ?? null, 'profileThreshold.thresholdVersion'),
       judgeStamp: need(opts.judgeStamp ?? null, 'profileThreshold.judgeStamp'),
     },
+    // 设备身份、Profile 清单差异与执行计划：JSON/HTML 同源，未知状态不推断。
+    profileInventory,
+    sensorIdentity,
+    executionPlan,
 
     judgement: {
       overall: judgement.overall,
@@ -192,6 +219,11 @@ export function buildReportHtml(report) {
   const missingHtml = report.missingFields.length
     ? `<div class="warn-box"><strong>以下数据未采集（明确标记缺失，不虚构）：</strong><ul>${report.missingFields.map(missingLine).join('')}</ul></div>`
     : '';
+  const profileInventoryHtml = `<h2>Profile 与预期/实际设备清单</h2><pre>${esc(JSON.stringify(report.profileInventory, null, 2))}</pre>`;
+  const sensorIdentityHtml = `<h2>逐实例传感器身份与变化记录</h2><pre>${esc(JSON.stringify(report.sensorIdentity, null, 2))}</pre>`;
+  const executionPlanHtml = report.executionPlan
+    ? `<h2>检测计划执行状态</h2><pre>${esc(JSON.stringify(report.executionPlan, null, 2))}</pre>`
+    : '<h2>检测计划执行状态</h2><p class="missing">未采集，无法区分未选择与已选择未执行</p>';
 
   const completionBox = report.levels?.fullCompletion === false
     ? `<div class="warn-box"><strong>不能宣称全项目完成：</strong>${esc(report.levels.fullCompletionReason || '')}</div>`
@@ -252,6 +284,10 @@ export function buildReportHtml(report) {
 <h2>三级检测（分别呈现，互不代表）</h2>
 <div class="levels">${[report.levels.levels.basic, report.levels.levels.deep, report.levels.levels.dynamic].map(levelLine).join('')}</div>
 ${completionBox}
+
+${profileInventoryHtml}
+${sensorIdentityHtml}
+${executionPlanHtml}
 
 <h2>统计</h2>
 <table class="stats"><tr><th>总数</th><th>PASS</th><th>WARN</th><th>FAIL</th><th>SKIP</th><th>ERROR</th><th>总耗时</th></tr>
