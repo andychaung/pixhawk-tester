@@ -945,7 +945,7 @@ export function createBasicView(root) {
       }
       const trusted = status.trustedKeys || { active: 0, revoked: 0 };
       signingStatusNode.textContent = `数字签名：未启用（签名者 ${status.keyState}；活动签名者 ${status.signers?.active || 0}；可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
-      signingStatusNode.title = status.reason || 'SHA-256 不是数字签名';
+      signingStatusNode.title = status.signerError || status.reason || 'SHA-256 不是数字签名';
     }).catch(() => {
       signingStatusNode.textContent = '数字签名：不可用（安全状态探测失败）';
     });
@@ -970,7 +970,7 @@ export function createBasicView(root) {
       if (status?.ok) {
         const trusted = status.trustedKeys || { active: 0, revoked: 0 };
         signingStatusNode.textContent = `数字签名：未启用（签名者 ${status.keyState}；活动签名者 ${status.signers?.active || 0}；可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
-        signingStatusNode.title = status.reason || 'SHA-256 不是数字签名';
+        signingStatusNode.title = status.signerError || status.reason || 'SHA-256 不是数字签名';
       } else {
         signingStatusNode.textContent = '数字签名：不可用（可信清单完整性校验失败）';
       }
