@@ -23,14 +23,14 @@ function eq(actual, expected, message) {
   ok(actual === expected, `${message}（期望 ${expected}，实际 ${actual}）`);
 }
 
-console.log('— FRAM 持久化写入必须默认关闭 —');
+console.log('— FRAM 写通路属于主分支默认项目，但执行前必须二次确认 —');
 {
   const plan = buildPlan({}, { firmware: FW.PX4 });
   const writeItem = plan.items.find((item) => item.id === 'storage:write');
   ok(!!writeItem, 'FRAM 写通路仍可在用户显式选择时执行');
-  eq(writeItem?.default, false, 'FRAM 写通路不进入默认检测选择');
-  eq(writeItem?.required, false, '未授权的持久化写入不阻断默认检测完整性');
-  ok(!defaultSelection(plan.items).has('storage:write'), '默认选择集合排除 storage:write');
+  eq(writeItem?.default, true, 'FRAM 写通路纳入主分支默认检测选择');
+  eq(writeItem?.required, true, 'FRAM 写通路是默认必测项');
+  ok(defaultSelection(plan.items).has('storage:write'), '默认选择集合包含 storage:write');
 }
 
 console.log('— FRAM 写入必须在批量检测和单项复测前二次确认 —');
