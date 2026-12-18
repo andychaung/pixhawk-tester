@@ -240,3 +240,35 @@
 - 修复：平台样本 age 缺失时保留 null，不用 fetchedAt 推导虚假的样本年龄；向量传感器要求 freshness 与 sample sufficiency 可评估，气压计要求 freshness 可评估。关键证据缺失时质量状态转为 INSUFFICIENT，经统一门控返回 SKIP/待复测，不进入 PASS 判定。
 - 不把未知证据判为硬件 FAIL；不改变检测项目、默认勾选或采样阈值数值。GPS/电池原有显式新鲜度检查保持不变。
 - 验证状态：仅静态源码审查与远端复读；未运行测试、构建、Electron、CI 或硬件检测。需由后续打包回归覆盖 age 缺失、缓存驻留、样本数缺失及正常有效样本路径。正式产线状态保持 **NOT RELEASED**。
+
+
+## 8. 功能阶段后续补强（2026-12-18）
+
+### SRC-P1-24：报告页结果源未闭环与断连后追溯丢失
+- `basic.js` 运行结果原先只保存在视图局部变量，报告页却从 `ctx.state.lastResults` 读取；运行流程没有发布该字段，报告页可能显示无结果。
+- 现在每次结果追加时同步发布共享结果；检测结束时冻结本轮执行计划（selected / NOT_RUN / NOT_SELECTED）。
+- 在会话容器增加 `lastReportSnapshot`，保存完成会话的结果、Profile、身份清单、身份变化、检测计划和会话时间。断开/重连重置实时设备状态时，已完成报告仍可读取。
+- TXT/JSON 与报告页使用同一轮冻结的选择状态，避免用户检测后修改勾选导致历史报告被重新解释。
+- 验证：新增 `test-report-view-state.mjs` 并纳入 integration 组；尚未运行。
+
+### SRC-P1-25：JSON/HTML 报告缺少身份与执行计划同源字段
+- 结构化报告此前未携带逐实例传感器身份、Profile 预期/实际清单差异和逐项执行计划；HTML 因而无法完整呈现 TXT/证据 JSON 已有追溯信息。
+- `report-builder.js` 现将 `profileInventory`、`sensorIdentity`、`executionPlan` 纳入 report@1 可选扩展字段，并在 HTML 中同源展示；旧版必需字段不变。
+- `sealReport()` 现对去除旧 hashes 后的规范化内容封印，新增 `verifySealedReport()` 供报告文件复核；支持重复封印，不把摘要误称为签名或设备身份认证。
+- evidence@1 声明 `sensor-identity-events@1` 扩展，完整性校验器识别该扩展。
+- 验证：扩展 `test-report-evidence.mjs` 覆盖身份、事件、NOT_RUN/NOT_SELECTED、摘要复核和篡改；尚未运行。
+
+### SRC-P1-26：IMU 样本时间戳不前进缺少冻结提示
+- `judgeVecSensor()` 现在在同一 device_id 的两次独立 listener 快照间比较样本 timestamp；相同时间戳提示疑似冻结，回退提示连续性未验证。
+- 该信号只追加 WARN 和前后时间戳证据，不直接判硬件 FAIL；静止姿态下数值稳定本身不作为冻结依据。
+- `test-data-quality.mjs` 新增冻结场景，并补强重复/回拨时间戳与样本 age 缺失测试；同步修正旧测试中“用缓存驻留代替平台样本 age”的过期断言。
+- 验证：尚未运行；真实冻结/恢复仍需实验室受控样本。
+
+### SRC-P1-27：启动日志白名单分类缺少软件回归
+- 新增 `test-boot-log.mjs`，覆盖空/短日志、无启动指纹、白名单外 ERROR 原文保留和已知非硬件白名单说明。
+- 启动段完整性仍需真实 PX4/AP 多版本日志样本，不能仅凭软件构造样本关闭。
+
+### 本轮验证边界
+- 新增代码和测试仅提交到当前功能分支；未运行 `npm test`、静态审计、构建、Electron 或硬件测试。
+- 本轮没有新增烧录/升级/刷机功能；没有开展密钥生成、密钥管理、签名或验签工作。
+- 所有新增测试均为待运行状态；产线状态仍为 **NOT RELEASED**。
