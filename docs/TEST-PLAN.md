@@ -26,6 +26,15 @@
 6. 陀螺噪声 + 板静 → 不被运动门控 SKIP（P0-05）
 7. 单向 CAN → FAIL；双向收发才 PASS（P0-06）
 
+## 安全门专项回归
+
+`test-safety-guards.mjs` 纳入 integration 组，离线锁定以下边界：
+
+1. FRAM `storage:write` 默认关闭，默认选择集合不包含该项；
+2. 批量检测与单项复测均须先经操作员确认，取消后不得执行 `param save`；
+3. ArduPilot 仅收到 MAVLink `CAN_FRAME` 时为 WARN，无帧为 SKIP，不得判控制器硬件 PASS；
+4. 以太网 MAC 有效但链路 DOWN 时为 WARN，不得把接口注册等同 PHY 收发通过。
+
 ## 测试类型要求（14.3）
 
 - 单元：正常、异常、边界（阈值临界值、缺数据、NaN/Infinity、状态转换）——
