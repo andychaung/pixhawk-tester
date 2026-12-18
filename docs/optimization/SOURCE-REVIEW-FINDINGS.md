@@ -227,3 +227,5 @@
 - ArduPilot 未收到 STATUSTEXT 时由 PASS 改为 WARN，避免把缺少开机自检文本证据表达为已验证。
 - 不删除任何检测项目，不改默认选择；SD 卡与 FRAM 读取保持默认勾选，FRAM 持久化写入保持默认关闭。外设/网络/CAN 依赖项仍由操作员在环境具备时手动选择。
 - 验证状态：仅源码静态审查、GitHub 远端复读与差异核对；未运行测试、构建、Electron、CI、硬件检测或故障注入。上述变更须由用户后续统一打包验证，正式产线状态仍为 **NOT RELEASED**。
+- 补充：IO 的 `alarm_pwm_error` 缺失或值不可识别时也返回 WARN；只有明确 false/0 才能作为无 PWM 告警证据，明确 true/1 仍判 FAIL。
+- 补充：FRAM 写入后的第一次或第二次 `bsondump` 无输出时返回 WARN 并保留 persistentWrite 阶段证据；不把无法复读/链路中断直接归因 FRAM 故障。
