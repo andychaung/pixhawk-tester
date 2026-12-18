@@ -71,7 +71,6 @@ export async function testIo(conn) {
   const initState = flagState(initOk);
   const fmuState = flagState(fmuInit);
   if (initState !== true) fails.push(`IO 驱动未能证明初始化完成 (status_init_ok=${initOk})`);
-  else if (initState === undefined) warns.push(`status_init_ok 值无法识别（${initOk}），初始化状态未验证`);
   if (fmuState !== true) fails.push(`FMU↔IO 接口未能证明建立 (status_fmu_initialized=${fmuInit})`);
   if (/^(true|1)$/i.test(pwmErr || '')) fails.push('IO 报 PWM 故障 (alarm_pwm_error=True)');
   if (armSync !== null && armSync.toLowerCase() !== 'true') warns.push('FMU/IO 解锁状态未同步');
@@ -104,11 +103,10 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
   const hw = m ? m[1] : null;
   if (!m) return { name, status: FAIL, detail: 'eth0 已响应但缺少 HWaddr 字段，MAC 未配置/无法验证' };
   const macBytes = hw ? hw.split(':').map((part) => Number.parseInt(part, 16)) : [];
+  // 与 master 完全一致：必须是 6 字节合法 MAC，且不能是全 0；不额外增加组播/全 FF 门槛。
   const macValid = macBytes.length === 6
     && macBytes.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 0xff)
-    && macBytes.some((byte) => byte !== 0)
-    && macBytes.some((byte) => byte !== 0xff)
-    && (macBytes[0] & 1) === 0;
+    && macBytes.some((byte) => byte !== 0);
   if (!macValid) {
     return { name, status: FAIL, detail: `eth0 已注册但 MAC 无效（HWaddr=${hw}）` };
   }
