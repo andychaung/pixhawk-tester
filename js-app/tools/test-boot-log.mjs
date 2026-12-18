@@ -21,8 +21,8 @@ const longTail = 'system startup diagnostic record '.repeat(5);
 
 console.log('— 启动日志为空/过短/无启动指纹不得 PASS —');
 {
-  eq((await testDmesg(makeConn(''))).status, WARN, '空日志 → WARN');
-  eq((await testDmesg(makeConn('short log'))).status, WARN, '短日志 → WARN');
+  eq((await testDmesg(makeConn(''))).status, FAIL, '空日志 → FAIL（主分支默认判据）');
+  eq((await testDmesg(makeConn('short log'))).status, FAIL, '短日志 → FAIL（主分支默认判据）');
   const noBoot = `runtime message without boot boundary\n${longTail}`;
   eq((await testDmesg(makeConn(noBoot))).status, WARN, '无启动过程指纹 → WARN');
 }
