@@ -98,6 +98,12 @@ const SMOKE_EXPRESSION = `(async () => {
   out.extraApiCount = out.hasNative ? Object.keys(window.native).length - expected.length : -1;
   out.title = document.title;
   out.readyState = document.readyState;
+  out.navViews = [...document.querySelectorAll('#navTabs .tab')].map((node) => node.dataset.view);
+  out.viewIds = [...document.querySelectorAll('#viewHost > .view')].map((node) => node.id);
+  out.advancedCardCount = document.querySelectorAll('#view-advanced .adv-card').length;
+  out.flashMounted = Boolean(document.querySelector('#view-flash .flash-view'));
+  out.deviceOverviewMounted = Boolean(document.querySelector('#view-basic .device-overview'));
+  out.reportActions = [...document.querySelectorAll('#view-report button')].map((node) => node.textContent.trim());
   try { out.appInfo = await window.native.appInfo(); } catch (e) { out.appInfoError = String(e); }
   // 真实 IPC 往返：不存在的 taskId → 主进程 handler 幂等返回（不 spawn、不碰设备）
   try { out.abortResult = await window.native.abortCubeBootloader('smoke-nonexistent-task'); }
@@ -147,6 +153,16 @@ async function runOnce(round) {
       `取消桥接契约：abortCubeBootloader(不存在任务) → ${JSON.stringify(r.abortResult)}（幂等，无副作用）`);
     ok(`R${round}-07`, r.unsubscribeIsFn === true && r.eventsDuringQuiet === 0,
       `cube:progress 订阅/退订可用，安静期事件数=${r.eventsDuringQuiet}（无硬件无伪造事件）`);
+    const expectedViews = ['basic', 'advanced', 'report', 'flash'];
+    ok(`R${round}-09`, expectedViews.every((view) => r.navViews?.includes(view))
+      && expectedViews.every((view) => r.viewIds?.includes(`view-${view}`)),
+    `四个主页面导航和容器均存在：${JSON.stringify({ nav: r.navViews, views: r.viewIds })}`);
+    ok(`R${round}-10`, Number.isInteger(r.advancedCardCount) && r.advancedCardCount > 0
+      && r.flashMounted && r.deviceOverviewMounted,
+    `高级动态测试卡片=${r.advancedCardCount}，固件页挂载=${r.flashMounted}，设备总览=${r.deviceOverviewMounted}`);
+    ok(`R${round}-11`, r.reportActions?.includes('导出 JSON') && r.reportActions?.includes('导出 HTML')
+      && r.reportActions?.includes('记录人工复核'),
+    `报告导出和审计入口保留：${JSON.stringify(r.reportActions)}`);
 
     ws.send(JSON.stringify({ id: 999, method: 'Browser.close' }));
     try { ws.close(); } catch (_) { /* noop */ }
@@ -181,7 +197,13 @@ const summary = {
   case: '2B-2 无硬件 Electron IPC 冒烟（两组拆分中的无硬件组）',
   executedAt: { utc: startedAt, cst: new Date().toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }), timezone: 'China Standard Time (UTC+8)' },
   executor: 'Codex (automated smoke script tools/smoke-electron-ipc.mjs)',
-  environment: { app: '2.0.1', gitHead: '8786fb7e07fecd6845b310ff9efc7b5c5f434e74', os: 'Windows 11 家庭版 build 26300', electron: '45.2.3', cli: 'STM32CubeProgrammer v2.24.0 (未使用)' },
+  environment: {
+    app: require('../package.json').version,
+    gitHead: process.env.GITHUB_SHA || 'not-provided-by-runner',
+    os: `${process.platform} ${process.arch}`,
+    electron: require('../package.json').devDependencies.electron,
+    cli: 'STM32CubeProgrammer (未使用)',
+  },
   deviceIdentity: '无（本轮不连接任何硬件；两台接入设备均未触碰）',
   scope: '进程通信/preload 注入/IPC 往返契约/事件订阅退订/窗口关闭资源清理',
   outOfScope: '真实 CLI 取消、真实进度事件、IO/Main 双任务、结果聚合（设备相关组，仍 NOT VERIFIED）',
