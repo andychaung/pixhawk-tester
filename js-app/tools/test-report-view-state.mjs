@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'views');
 const basic = readFileSync(join(root, 'basic.js'), 'utf8');
 const report = readFileSync(join(root, 'report.js'), 'utf8');
+const session = readFileSync(join(root, '..', 'ui', 'session.js'), 'utf8');
 
 let pass = 0;
 let fail = 0;
@@ -25,6 +26,14 @@ ok(report.includes('ctx.state?.lastResults || []'),
   '报告页从共享 state 读取同一份检测结果');
 ok(report.includes('ctx.state.lastPlan?.items ?? null'),
   '报告聚合使用同一轮检测计划');
+ok(basic.includes('ctx.lastReportSnapshot = {'),
+  '检测结束时保存独立报告快照');
+ok(session.includes('lastReportSnapshot: null'),
+  '共享会话容器持有跨连接报告快照');
+ok(report.includes('ctx.lastReportSnapshot || null'),
+  '报告页优先读取冻结快照而非已重置的连接 state');
+ok(report.includes('snapshot?.executionPlan ?? sourceState.lastExecutionPlan ?? null'),
+  '报告页使用本轮冻结的执行计划');
 ok(!report.includes('aggregateOverall('),
   '报告视图不自行重新计算判定');
 
