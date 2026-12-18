@@ -130,3 +130,13 @@
 ### SRC-P1-10：重复时间戳和采样率回退
 - `sample-buffer.js`：重复时间戳独立计数；有回拨或重复时间戳时采样率置为无效。
 - `data-quality.js`：将回拨/重复计数带入质量模型，避免使用备用传输速率掩盖无效的窗口采样率。
+
+### SRC-P1-11：ArduPilot 参数索引覆盖审计
+- `ap-telemetry.js` 保存 PARAM_VALUE.param_index；`testApParams()` 根据 param_count 检查索引覆盖、重复/缺失索引和索引元数据缺失。
+- 发现缺项时报告索引列表并保持 WARN，不直接归因参数存储硬件故障。
+- 本轮未发出 PARAM_REQUEST_READ：当前连接层尚未确认有可调用的按索引请求 API，不能虚构调用或直接发送不兼容协议。缺项自动补读留待连接层 API 明确后完成。
+
+### SRC-P1-12：PX4 驱动错误计数增量
+- `judgeVecSensor()` 对 PX4 listener 取两次独立快照，比较 error_count 增量；历史累计非零不再当成本轮新增故障。
+- 增量大于零只追加驱动/总线错误 WARN 证据；计数回退记录为驱动重启/计数器复位，增量不作判断。
+- ArduPilot MAVLink 归一化数据没有 PX4 driver error_count，不因此制造警告；无法取得第二次有效计数时保留未评估，不将缺失当故障。
