@@ -315,6 +315,26 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
     'ICM42688P 支持温度，但本次 NaN 仅标记温度子项不可评估');
   eq(icm.status, PASS, '温度子项不可评估不伪装为陀螺仪 FAIL/WARN');
 
+  // BMI088 加速度计驱动单独读取芯片温度（约 1Hz）；与不带温度通道的 BMI088 gyro 区分。
+  const bmiAccelNan = gyroBlock(0, 0, 0, G, { deviceType: '0x6a', bus: 3 })
+    .replace('temperature: 31.5', 'temperature: nan');
+  const bmiAccelConn = makeConn({ sensor_accel: bmiAccelNan });
+  const bmiAccelState = makeState({ sensor_accel: { 0: 200 } });
+  const bmiAccel = await judgeVecSensor(bmiAccelConn, bmiAccelState,
+    '加速度计 IMU#1', 'sensor_accel', 'a', 'm/s²', 'accel', 0);
+  eq(bmiAccel.evidence?.temperature?.status, 'UNAVAILABLE',
+    'BMI088 accel 支持温度，但 NaN 只令温度子项不可评估');
+  eq(bmiAccel.status, PASS, 'BMI088 accel 的温度 NaN 不污染有效三轴判定');
+
+  // ICM42670P 驱动也会发布内部温度到 gyro/accel。
+  const icm70 = gyroBlock(0, 0.001, 0.002, 0.003, { deviceType: '0x2a', bus: 1 });
+  const icm70Conn = makeConn({ sensor_gyro: icm70 });
+  const icm70State = makeState({ sensor_gyro: { 0: 400 } });
+  const icm70Result = await judgeVecSensor(icm70Conn, icm70State,
+    '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(icm70Result.evidence?.temperature?.status, 'VALID',
+    'ICM42670P 温度有效且在器件工作范围内');
+
   // BMM150 没有可用于本判据的芯片温度通道：磁场三轴有效即按磁力计内容判据通过。
   const magNan = `Instance 0:
 timestamp: 123456789 (0.01 seconds ago)
