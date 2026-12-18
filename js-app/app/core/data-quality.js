@@ -325,8 +325,14 @@ export function qualityGate(measurement) {
     .join('；');
   const tail = `（数据质量 ${measurement.qualityStatus}：${failed}）`;
   switch (measurement.qualityStatus) {
-    case QualityStatus.INSUFFICIENT:
-      return { status: 'SKIP', detail: `采样不足，不能判正常，建议复测${tail}` };
+    case QualityStatus.INSUFFICIENT: {
+      // 主分支传感器规则：样本 age 缺失即按新鲜度证据缺失处理（FAIL）；
+      // 只有明确的样本量/窗口不足才保留 SKIP，不得把缺 age 降级为待复测后默认通过。
+      const ageMissing = (measurement.qualityChecks || []).some((c) => c.id === 'freshness' && c.ok === null);
+      return ageMissing
+        ? { status: 'FAIL', detail: `缺少传感器 age，无法证明数据新鲜度${tail}` }
+        : { status: 'SKIP', detail: `采样不足，不能判正常，建议复测${tail}` };
+    }
     case QualityStatus.STALE:
       return { status: 'FAIL', detail: `过期数据不得用于当前判定${tail}` };
     case QualityStatus.IDENTITY_MISMATCH:
