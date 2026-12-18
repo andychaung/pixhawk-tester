@@ -8,12 +8,12 @@
 | 分组 | 命令 | 套件（当前） | 覆盖 |
 |------|------|--------------|------|
 | unit | `npm run test:unit` | 12 套 | 核心算法正常/异常/边界：data-quality、judgment-engine、device-inventory、px4/ap/dynamic detection、report-evidence、registry-scheduling、instances、rate-models、mavlink-defs、firmware-plan、v201-profiles、v202-firmware-security |
-| integration | `npm run test:integration` | 13 套 | 链路级：readiness、ardupilot、registry-scheduling（执行→判定链）、report-evidence（报告链）、ui-stage9、v203-*（Electron IPC/任务管理/烧录中断恢复） |
+| integration | `npm run test:integration` | 14 套 | 链路级：readiness、ardupilot、registry-scheduling（执行→判定链）、report-evidence（报告链）、ui-stage9、test-safety-guards、v203-*（Electron IPC/任务管理/既有烧录中断恢复回归；本次不改烧录功能） |
 | regression | `npm run test:regression` | 1 套 | **P0 七条专用回归**（test-regression.mjs，19 断言） |
 | hardware | `npm run test:hardware` | 1 套 | 硬件矩阵诚实性（8 场景齐全、阈值全 UNVERIFIED、verified=0）；**不连真机** |
 | （冒烟） | `node tools/smoke-electron-ipc.mjs` | — | Electron 启动冒烟，单独执行不入组 |
 
-`npm test` = unit + integration + regression（**默认不含 hardware 组之外也不碰任何硬件**，
+`npm test` = unit 12 + integration 14 + regression 1（预计 27 套；**默认不含 hardware 组且不连接任何硬件**，
 14.6-5）。任一套件失败 → 汇总后**非零退出**（14.6-3）；输出明确通过/失败数量（14.6-4）。
 
 ## P0 专用回归清单（14.4，test-regression.mjs）
@@ -33,7 +33,7 @@
 1. FRAM `storage:write` 默认关闭，默认选择集合不包含该项；
 2. 批量检测与单项复测均须先经操作员确认，取消后不得执行 `param save`；
 3. ArduPilot 仅收到 MAVLink `CAN_FRAME` 时为 WARN，无帧为 SKIP，不得判控制器硬件 PASS；
-4. 以太网 MAC 有效但链路 DOWN 时为 WARN，不得把接口注册等同 PHY 收发通过。
+4. 以太网 MAC 有效但链路 DOWN / ping 前置条件未满足时为 WARN，不得把接口注册等同 PHY 收发通过；\n5. PX4 与 ArduPilot 温度 NaN/Infinity 必须 FAIL，真正未上报温度才 SKIP；\n6. ArduPilot 电池必须具备 5 秒内有效电压证据，旧帧 WARN、只有电流/剩余电量 SKIP。
 
 ## 测试类型要求（14.3）
 
