@@ -37,6 +37,30 @@ const advanced = read('views/advanced.js');
 const guided = read('views/guided.js');
 const css = read('styles/app.css');
 const overlay = read('ui/overlay.js');
+const flash = read('views/flash.js');
+const lightCss = read('styles/theme-light.css');
+
+console.log('— 全页面导航与功能入口完整性 —');
+for (const [view, label] of [
+  ['basic', '基础测试'], ['advanced', '高级测试'], ['report', '检测报告'], ['flash', '固件烧录'],
+]) {
+  has(html, `data-view="${view}"`, `${label}导航入口保留`);
+  has(html, `id="view-${view}"`, `${label}页面容器保留`);
+}
+has(renderer, 'views.basic = createBasicView', '基础测试视图挂载');
+has(renderer, 'views.advanced = createAdvancedView', '高级动态测试视图挂载');
+has(renderer, 'views.report = createReportView', '报告视图挂载');
+has(renderer, 'views.flash = createFlashView', '固件烧录视图挂载');
+has(advanced, 'for (const test of DYNAMIC_TESTS)', '高级页按动态测试注册表生成全部卡片');
+has(advanced, 'cardNodes.set(test.id', '高级测试卡片保留逐项进入入口');
+has(advanced, "catChips.set('all', allChip)", '高级页保留全部分类筛选');
+has(advanced, 'DYNAMIC_CATEGORIES', '高级测试分类入口由注册表驱动');
+has(flash, 'createFlashView', '固件烧录页实现仍可访问');
+has(flash, 'dfuLaneCard', 'DFU 烧录通道仍挂载');
+has(flash, 'serialLaneCard', '串口烧录通道仍挂载');
+has(flash, 'stlinkLaneCard', 'ST-LINK 烧录通道仍挂载');
+has(lightCss, 'html[data-theme="light"]', '浅色主题覆盖仍保留');
+has(css, '@media', '响应式布局断点仍保留');
 
 console.log('— 报告页接线（13.5） —');
 has(html, 'data-view="report"', '导航有报告页签');
