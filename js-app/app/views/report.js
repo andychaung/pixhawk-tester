@@ -52,14 +52,18 @@ export function createReportView(root) {
 
   /** 用 basic 页同一份数据组装报告（不重算判定）。 */
   async function compose() {
-    const results = ctx.state?.lastResults || [];
+    // Prefer the frozen last-run snapshot: ctx.state is intentionally reset on
+    // disconnect/reconnect, but report history must remain available.
+    const snapshot = ctx.lastReportSnapshot || null;
+    const sourceState = snapshot?.state || ctx.state;
+    const results = snapshot?.results || sourceState?.lastResults || [];
     if (!results.length) return null;
-    const session = ctx.state.reportSession || createSession({ port: ctx.portLabel });
+    const session = snapshot?.session || sourceState.reportSession || createSession({ port: ctx.portLabel });
     const display = session.endedAt ? session : { ...session, endedAt: new Date().toISOString() };
     let info = null;
     try { info = await window.native.appInfo(); } catch (_) { /* 缺失即标记 */ }
-    const isAp = ctx.state.firmwareType === FW.ARDUPILOT;
-    return buildReport(display, results, ctx.state, {
+    const isAp = sourceState.firmwareType === FW.ARDUPILOT;
+    return buildReport(display, results, sourceState, {
       appVersion: info?.version ?? null,
       commit: info?.commit ?? null,
       configVersion: null,
@@ -67,7 +71,8 @@ export function createReportView(root) {
       thresholdVersion: isAp ? `AP ${AP_RULE_STAMP}` : null,
       judgeStamp: isAp ? AP_RULE_STAMP : RULE_STAMP,
       fixtures: null,
-      planItems: ctx.state.lastPlan?.items ?? null,
+      planItems: snapshot?.planItems ?? sourceState.lastPlan?.items ?? null,
+      executionPlan: snapshot?.executionPlan ?? sourceState.lastExecutionPlan ?? null,
       notes: '',
     });
   }
