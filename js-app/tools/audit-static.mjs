@@ -137,8 +137,8 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
   const mem = readCore('memory.js');
   const reg = readCore('registry.js');
   const view = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'views', 'basic.js'), 'utf8');
-  const writeItem = /id:\s*'storage:write'[^\n]*default:\s*false[^\n]*required:\s*false/.test(reg);
-  ok(writeItem, 'FRAM param save 检测项默认关闭且不阻断基础流程');
+  const writeItem = /id:\s*'storage:write'[^\n]*default:\s*true[^\n]*required:\s*true/.test(reg);
+  ok(writeItem, 'FRAM 写通路纳入 master 默认必测集（实际写入仍由二次确认门控制）');
   ok(mem.includes("sendNshCommand('param save'"), 'FRAM 写通路的持久化命令被明确识别');
   ok(view.includes('async function confirmPersistentWrite(ids)')
     && /confirmPersistentWrite\(ids\)/.test(view)
@@ -151,8 +151,20 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
     'FRAM 读取默认勾选');
   ok(/id:\s*'storage:sd'[\s\S]{0,160}?default:\s*true/.test(defaults),
     'SD 读取/检测默认勾选');
-  ok(/id:\s*'storage:write'[\s\S]{0,200}?default:\s*false/.test(defaults),
-    'FRAM 持久化写入默认关闭');
+  ok(/id:\s*'storage:write'[\s\S]{0,200}?default:\s*true[\s\S]{0,80}?required:\s*true/.test(defaults),
+    'FRAM 写通路纳入 master 默认必测集');
+  ok(/id:\s*'hardware:phy'[\s\S]{0,200}?default:\s*true[\s\S]{0,80}?required:\s*true/.test(defaults),
+    'Ethernet PHY 纳入 master 默认必测集');
+  ok(/id:\s*'storage:sd'[\s\S]{0,200}?default:\s*true[\s\S]{0,80}?required:\s*true/.test(defaults),
+    'SD 卡纳入 master 默认必测集');
+  ok(/id:\s*'hardware:ping'[\s\S]{0,160}?default:\s*false/.test(defaults),
+    'Ethernet ping 保持可选，不进入 master 默认集');
+  const baseline = readCore('default-test-baseline.js');
+  ok(baseline.includes("'boot:dmesg'") && baseline.includes("'gyro:2'")
+    && baseline.includes("'accel:2'") && baseline.includes("'mag:0'")
+    && baseline.includes("'baro:1'") && baseline.includes("'storage:write'")
+    && baseline.includes("'hardware:phy'"),
+  '默认基准机器清单包含 master 固定 18 项');
 }
 
 {
