@@ -121,7 +121,7 @@ console.log('— 场景 6：中途抛出异常 → 进入清理流程 —');
 {
   const c = makeConn({ throwOn: 'cat' });
   const r = await testSdCard(c);
-  eqStatus(r, FAIL, '异常不崩溃，判 FAIL');
+  eqStatus(r, WARN, '命令异常不崩溃，判 WARN（无法区分链路/文件系统故障）');
   ok(r.detail.includes('中途异常'), '结论点名中途异常');
   ok(r.detail.includes('清理流程'), '说明已进入清理流程');
   eq(hwdiag(c.files), [], '异常路径仍完成删除');
