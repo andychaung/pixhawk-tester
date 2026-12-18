@@ -241,6 +241,7 @@ export function createFlashView(root) {
   let flashing = false;
   let aborted = false;
   let active = false;
+  let stlinkProbeStarted = false;
   let logLines = 0;
   // 自动烧录：DFU 设备出现时武装，烧过或掉线即解除；冷却期防止写完后设备
   // 又回 DFU（例如 BOOT 键没松）时立刻重写一遍形成死循环。
@@ -3069,11 +3070,8 @@ export function createFlashView(root) {
   renderBlStatus();
   setMode('auto');
   log('info', '就绪。点「开始烧录」直接写入。');
-  cubeCliAvailable().then((ok) => {
-    if (ok) log('ok', 'CubeProgrammer 可用');
-  });
-  // 启动即探一次 ST-LINK，设备状态在分区一常驻可见
-  detectStlink();
+  // 不在应用启动时探测 ST-LINK/调用 CubeProgrammer；仅在操作员进入固件页时进行只读探测。
+  // 这样基础检测启动不触发烧录工具进程，也避免未进入固件工位时扫描外设。
   // 渲染完成后与检测结果回来后再各对齐一次
   scheduleAlign();
   setTimeout(scheduleAlign, 500);
@@ -3082,6 +3080,13 @@ export function createFlashView(root) {
     element: root,
     activate() {
       active = true;
+      if (!stlinkProbeStarted) {
+        stlinkProbeStarted = true;
+        cubeCliAvailable().then((ok) => {
+          if (ok) log('ok', 'CubeProgrammer 可用');
+        });
+        detectStlink();
+      }
       scheduleDetect();
       updatePlan();
       if (!fwState.loaded && !fwState.loading) loadReleases();
