@@ -725,7 +725,7 @@ async function fetchParams(t, conn, timeoutMs) {
       .filter((i) => i >= 0 && Number.isInteger(declared) && i < declared));
     const indexedCount = received.filter((p) => Number.isInteger(p.index)).length;
     const indexMetadataComplete = indexedCount === received.length && received.length > 0;
-    const missingIndexes = Number.isInteger(declared) && declared > 0 && indexedCount > 0
+    const missingIndexes = Number.isInteger(declared) && declared > 0 && received.length > 0
       ? Array.from({ length: declared }, (_, i) => i).filter((i) => !indexes.has(i))
       : null;
     return { received, indexes: [...indexes].sort((a, b) => a - b), missingIndexes, indexMetadataComplete };
