@@ -12,6 +12,7 @@ import { buildExpectedInventory, diffInventory } from './device-inventory.js';
 import { alignInstances } from './device-identity.js';
 import { dependencyOrder } from './test-dependencies.js';
 import { executeItem } from './test-runner.js';
+import { DEFAULT_BASELINE_SENSOR_SLOTS } from './default-test-baseline.js';
 
 export const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'gps', 'battery', 'storage', 'hardware', 'can'];
 
@@ -28,7 +29,9 @@ export const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'gps', 'batt
 function sensorSlots(kind, profile, inventory, topology, t) {
   const entry = inventory.find((e) => e.type === kind) || null;
   if (!profile) {
-    const n = Number(t[kind]) || 0;
+    // 主分支默认产线项目固定为 3 路陀螺、3 路加计、1 路磁力、2 路气压。
+    // 实际发现数量只能增加额外实例，不能因未识别/缺失而把应测项目从计划中删掉。
+    const n = Math.max(Number(t[kind]) || 0, (DEFAULT_BASELINE_SENSOR_SLOTS[kind] || []).length);
     const slots = Array.from({ length: n }, (_, i) => i);
     return { mode: 'actual', entry: null, align: null, slots, expectedSlots: slots };
   }
@@ -223,10 +226,10 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     items: [
       { id: 'storage:fram', label: 'FRAM (FMU) 读通路', default: true, required: true, run: (c) => testFramRead(c) },
       { id: 'storage:param', label: '参数区可读性 (bsondump)', default: true, required: true, run: (c, s) => testParamStoreReadable(c, s) },
-      { id: 'storage:write', label: 'FRAM 写通路自检 (param save→复读；需确认写入)', default: false, required: false, run: (c) => testFramWriteRoundtrip(c) },
+      { id: 'storage:write', label: 'FRAM 写通路自检 (param save→复读；需确认写入)', default: true, required: true, run: (c) => testFramWriteRoundtrip(c) },
       { id: 'storage:base', label: 'BASE 板 EEPROM', default: true, required: true, run: (c) => testBaseEeprom(c) },
       { id: 'storage:imu', label: 'IMU 板 EEPROM', default: true, required: true, run: (c) => testImuEeprom(c) },
-      { id: 'storage:sd', label: 'SD 卡（需插入介质）', default: true, required: false, run: (c) => testSdCard(c) },
+      { id: 'storage:sd', label: 'SD 卡（需插入介质）', default: true, required: true, run: (c) => testSdCard(c) },
     ],
   });
 
@@ -234,7 +237,7 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     id: 'hardware', label: '硬件检测', hint: 'IO / 以太网', accent: 'amber',
     items: [
       { id: 'hardware:io', label: 'IO 协处理器', default: true, required: true, run: (c) => testIo(c) },
-      { id: 'hardware:phy', label: '以太网接口（USB 可读驱动/MAC；物理链路需外部环境）', default: false, required: false, run: (c, s) => testEthernetPhy(c, { pingSelected: s.pingSelected }) },
+      { id: 'hardware:phy', label: '以太网 PHY', default: true, required: true, run: (c, s) => testEthernetPhy(c, { pingSelected: s.pingSelected }) },
       { id: 'hardware:ping', label: '以太网对端 ping (需网线及对端 IP)', default: false, required: false, run: (c, s) => testEthernetPing(c, s) },
     ],
   });
