@@ -111,6 +111,17 @@ const fullState = {
   firmware: { label: 'PX4 v1.15.2', board: 'v6x', evidence: ['ver all'] },
   hwVersion: 'V6X-001',
   profile: { profileId: 'zettatree-v6x', profileVersion: '1.0.0', configured: true },
+  inventoryDiff: {
+    confirmed: true, note: 'profile inventory confirmed',
+    matched: [{ type: 'gyro', instance: 0 }], missing: [], extra: [],
+  },
+  sensorIdentityInventory: {
+    'gyro#0': { topic: 'sensor_gyro', instance: 0, deviceId: 12345, physicalToken: 'device:12345' },
+  },
+  sensorIdentityEvents: [{
+    slotKey: 'sensor_gyro#0', at: '2026-12-17T09:10:00.000Z',
+    previous: { deviceId: 111 }, current: { deviceId: 12345 },
+  }],
   resultHistory: history,
 };
 const fullOpts = {
@@ -127,6 +138,12 @@ const fullOpts = {
     { id: 'mag360', level: 'dynamic', required: true },
   ],
   evidenceHashes: { raw: 'a'.repeat(64), verdicts: 'b'.repeat(64) },
+  executionPlan: [
+    { id: 'boot:dmesg', selected: true, executionStatus: 'PASS', required: true },
+    { id: 'storage:sd', selected: false, executionStatus: 'NOT_SELECTED', required: false },
+    { id: 'gyro:0', selected: true, executionStatus: 'FAIL', required: true },
+    { id: 'mag360', selected: true, executionStatus: 'NOT_RUN', required: true },
+  ],
 };
 const report = buildReport(session, fullResults, fullState, fullOpts);
 
@@ -145,6 +162,11 @@ const report = buildReport(session, fullResults, fullState, fullOpts);
   eq(report.softwareEnv.commit, 'abc1234', '12.2-6 提交号');
   eq(report.softwareEnv.configVersion, 'profile-1.0.0', '12.2-6 配置版本');
   eq(report.profileThreshold.profileVersion, '1.0.0', '12.2-7 Profile 版本');
+  eq(report.profileInventory.diff.confirmed, true, '报告保留 Profile 清单确认状态');
+  eq(report.sensorIdentity.inventory[0].deviceId, 12345, '报告保留逐实例物理身份观测');
+  eq(report.sensorIdentity.changes.length, 1, '报告保留会话内身份变化事件');
+  eq(report.executionPlan[1].executionStatus, 'NOT_SELECTED', '报告区分未选择项目');
+  eq(report.executionPlan[3].executionStatus, 'NOT_RUN', '报告区分已选择但未执行项目');
   eq(report.profileThreshold.thresholdVersion, 'ap-baseline-v1', '12.2-7 阈值版本');
   eq(report.judgement.ruleStamp, 'R17', '12.2-10 判定规则版本');
   eq(report.missingFields.length, 0, `全量信息无缺失（实际：${report.missingFields.join(',')}）`);
@@ -225,6 +247,9 @@ console.log('— HTML 报告（12.3 用户可读、与 JSON 同源） —');
   ok(html.includes('<details'), '单项证据可展开（13.5 预告）');
   ok(html.includes(r.hashes.reportSha256), '含报告哈希');
   ok(html.includes(r.evidenceHashes.raw), '含证据仓哈希');
+  ok(html.includes('逐实例传感器身份与变化记录'), 'HTML 展示逐实例身份与变化记录');
+  ok(html.includes('12345'), 'HTML 展示已观测 device_id');
+  ok(html.includes('NOT_SELECTED') && html.includes('NOT_RUN'), 'HTML 区分未选择与已选择未执行');
 }
 {
   const openSession = createSession();
