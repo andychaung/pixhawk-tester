@@ -1273,8 +1273,8 @@ export async function testApCan(conn, state) {
   const buses = [...new Set(t.can.map((c) => c.bus))].filter((b) => b !== null);
   return {
     name,
-    status: PASS,
-    detail: `CAN 有帧在收：${t.can.length} 帧（总线 ${buses.join('/') || '?'}）——只证明转发通道有数据，不等于环回通过`,
+    status: WARN,
+    detail: `CAN 有帧在收：${t.can.length} 帧（总线 ${buses.join('/') || '?'}）——只证明 MAVLink 转发通道有数据；未验证控制器收发、物理总线或双向环回，不能判 CAN 硬件通过`,
     evidence: { frames: t.can.length, buses },
   };
 }
