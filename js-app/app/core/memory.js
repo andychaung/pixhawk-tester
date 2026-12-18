@@ -274,56 +274,115 @@ export async function testSdCard(conn) {
   const name = 'SD 卡';
   const stamp = Math.floor(Date.now() / 1000);
   const file = `/fs/microsd/.hwdiag_${stamp}`;
+  const base = file.split('/').pop();
   const magic1 = `PXT1-${stamp}`;
   const magic2 = `PXT2-${stamp}`;
   const run = (cmd, timeout = 3.0) => conn.sendNshCommand(cmd, { timeout, maxRetries: 1 });
   const errIn = (out) => /error|no such|denied|not found|could not|read-only/i.test(stripAnsi(out || ''));
+  const lines = (out) => stripAnsi(out || '').split('\n').map((l) => l.trim());
 
-  const dfOut = await run('df', 4.0);
-  let capGiB = null;
-  for (const line of stripAnsi(dfOut || '').split('\n')) {
-    const s = line.trim();
-    if (!s.endsWith('/fs/microsd')) continue;
-    const nums = s.slice(0, s.lastIndexOf('/fs/microsd')).match(/\d+/g);
-    if (nums && nums.length >= 4) {
-      const blockSize = Number(nums[0]); const blocks = Number(nums[1]);
-      if (blockSize && blocks) capGiB = blockSize * blocks / (1024 ** 3);
+  // —— 清理生命周期（计划 1.2 / REM-04）：
+  // 正常、失败、超时、异常一律进入 finally 清理；清理失败绝不伪装成功，
+  // 必须记入结果（PASS 降 WARN，其余追加【清理注意】）；残留扫描只删本程序
+  // 命名规则（.hwdiag_ + 9~14 位纯数字）的文件，严禁误删用户文件。
+  let result = null;
+  let cardPresent = false;
+  let capTxt = '';
+  const cleanupNotes = [];
+  let staleRemoved = 0;
+
+  try {
+    const dfOut = await run('df', 4.0);
+    let capGiB = null;
+    for (const line of lines(dfOut)) {
+      const s = line;
+      if (!s.endsWith('/fs/microsd')) continue;
+      const nums = s.slice(0, s.lastIndexOf('/fs/microsd')).match(/\d+/g);
+      if (nums && nums.length >= 4) {
+        const blockSize = Number(nums[0]); const blocks = Number(nums[1]);
+        if (blockSize && blocks) capGiB = blockSize * blocks / (1024 ** 3);
+      }
+    }
+    if (capGiB === null) {
+      result = { name, status: SKIP, detail: 'df 无 /fs/microsd——本板未插 SD 卡或没有卡座，无可测的 SD 卡（不是卡故障）' };
+    } else {
+      cardPresent = true;
+      capTxt = `容量 ${capGiB.toFixed(1)} GiB`;
+
+      // 残留清扫（启动恢复的板端等价点：本工具无法在无链路时扫描板上 SD，
+      // 故在每次检测入口清扫历史残留；只匹配本程序命名规则）
+      const listing0 = await run('ls /fs/microsd', 3.0);
+      if (!/error|denied|not found|no such|could not/i.test(stripAnsi(listing0 || ''))) {
+        const stale = lines(listing0).filter((l) => /^\.hwdiag_\d{9,14}$/.test(l) && l !== base);
+        for (const f of stale) {
+          await run(`rm /fs/microsd/${f}`, 2.0);
+          const after = lines(await run('ls /fs/microsd', 3.0));
+          if (after.includes(f)) {
+            cleanupNotes.push(`历史残留 /fs/microsd/${f} 清理失败，需手工清理`);
+          } else {
+            staleRemoved += 1;
+          }
+        }
+      }
+      await run(`rm ${file}`, 2.0);   // 预清同名旧文件（不验证，最终由 finally 统一确认）
+
+      // —— 主测试步骤（判据与原实现逐字一致；各分支不再内联 rm，统一交 finally） ——
+      const w1 = stripAnsi(await run(`echo ${magic1} > ${file}`, 3.0) || '');
+      if (errIn(w1)) {
+        result = { name, status: FAIL, detail: `SD 卡写入失败（${capTxt}）；echo 原样输出：${enumerateAll(w1.split('\n'))}` };
+      } else {
+        await new Promise((r) => setTimeout(r, 150));
+        const read1 = stripAnsi(await run(`cat ${file}`, 3.0) || '');
+        if (!read1.includes(magic1)) {
+          result = { name, status: FAIL, detail: `写入后读回不含本次标识（读回 ${read1.trim() || '空'}，${capTxt}）——卡未插入/写不进/文件系统损坏` };
+        } else {
+          const w2 = stripAnsi(await run(`echo ${magic2} > ${file}`, 3.0) || '');
+          if (errIn(w2)) {
+            result = { name, status: FAIL, detail: `SD 卡覆盖写失败（${capTxt}）；echo 原样输出：${enumerateAll(w2.split('\n'))}` };
+          } else {
+            await new Promise((r) => setTimeout(r, 150));
+            const read2 = stripAnsi(await run(`cat ${file}`, 3.0) || '');
+            if (!read2.includes(magic2) || read2.includes(magic1)) {
+              result = { name, status: FAIL, detail: `覆盖写校验失败（读回 ${read2.trim() || '空'}，${capTxt}）` };
+            } else {
+              // PX4/NuttX 对 SD 卡只有 32GB 上限（SD Spec v2.0），没有最小容量要求，
+              // 读写全通过、且删除经 finally 确认后即 PASS。
+              result = { name, status: PASS, detail: `新建写/覆盖写/读回全通过（${capTxt}）` };
+            }
+          }
+        }
+      }
+    }
+  } catch (e) {
+    result = { name, status: FAIL, detail: `SD 检测中途异常（${e && e.message ? e.message : e}）——已进入清理流程（非静默崩溃）` };
+  } finally {
+    if (cardPresent) {
+      try {
+        const rmOut = stripAnsi(await run(`rm ${file}`, 2.0) || '');
+        const listing = await run('ls /fs/microsd', 3.0);
+        const lsTxt = stripAnsi(listing || '');
+        if (/error|denied|not found|no such|could not/i.test(lsTxt) && !lsTxt.includes(base)) {
+          cleanupNotes.push(`无法确认 ${file} 清理状态（卡不可访问，rm 输出：${rmOut.trim() || '无'}）——文件可能残留于卡上`);
+        } else if (lines(lsTxt).includes(base)) {
+          cleanupNotes.push(`测试文件 ${file} 清理失败（rm 输出：${rmOut.trim() || '无'}），需手工清理`);
+        }
+      } catch (e) {
+        cleanupNotes.push(`清理 ${file} 时异常（${e && e.message ? e.message : e}）——文件可能残留，需手工清理`);
+      }
     }
   }
-  if (capGiB === null) {
-    return { name, status: SKIP, detail: 'df 无 /fs/microsd——本板未插 SD 卡或没有卡座，无可测的 SD 卡（不是卡故障）' };
-  }
-  const capTxt = `容量 ${capGiB.toFixed(1)} GiB`;
-  await run(`rm ${file}`, 2.0);
 
-  const w1 = stripAnsi(await run(`echo ${magic1} > ${file}`, 3.0) || '');
-  if (errIn(w1)) return { name, status: FAIL, detail: `SD 卡写入失败（${capTxt}）；echo 原样输出：${enumerateAll(w1.split('\n'))}` };
-  await new Promise((r) => setTimeout(r, 150));
-  const read1 = stripAnsi(await run(`cat ${file}`, 3.0) || '');
-  if (!read1.includes(magic1)) {
-    await run(`rm ${file}`, 2.0);
-    return { name, status: FAIL, detail: `写入后读回不含本次标识（读回 ${read1.trim() || '空'}，${capTxt}）——卡未插入/写不进/文件系统损坏` };
+  if (!result) result = { name, status: PASS, detail: `新建写/覆盖写/读回/删除全通过（${capTxt}）` };
+  if (staleRemoved > 0) {
+    result = { ...result, detail: `${result.detail}；另清理历史残留临时文件 ${staleRemoved} 个` };
   }
-
-  const w2 = stripAnsi(await run(`echo ${magic2} > ${file}`, 3.0) || '');
-  if (errIn(w2)) {
-    await run(`rm ${file}`, 2.0);
-    return { name, status: FAIL, detail: `SD 卡覆盖写失败（${capTxt}）；echo 原样输出：${enumerateAll(w2.split('\n'))}` };
+  if (cleanupNotes.length) {
+    const note = cleanupNotes.join('；');
+    if (result.status === PASS) {
+      result = { name, status: WARN, detail: `${result.detail}；但清理未确认：${note}` };
+    } else {
+      result = { ...result, detail: `${result.detail}；【清理注意】${note}` };
+    }
   }
-  await new Promise((r) => setTimeout(r, 150));
-  const read2 = stripAnsi(await run(`cat ${file}`, 3.0) || '');
-  if (!read2.includes(magic2) || read2.includes(magic1)) {
-    await run(`rm ${file}`, 2.0);
-    return { name, status: FAIL, detail: `覆盖写校验失败（读回 ${read2.trim() || '空'}，${capTxt}）` };
-  }
-
-  await run(`rm ${file}`, 2.0);
-  const base = file.split('/').pop();
-  const listing = stripAnsi(await run('ls /fs/microsd', 3.0) || '');
-  if (listing.includes(base)) {
-    return { name, status: WARN, detail: `读写正常但测试文件删除未确认，请手工清理 ${file}` };
-  }
-  // PX4/NuttX 对 SD 卡只有 32GB 上限（SD Spec v2.0），没有最小容量要求，
-  // 这里不再做容量下限判断，读写删除全通过即 PASS。
-  return { name, status: PASS, detail: `新建写/覆盖写/读回/删除全通过（${capTxt}）` };
+  return result;
 }
