@@ -69,28 +69,66 @@ function validateEvidenceTrustStore(store) {
   });
   return { schema: EVIDENCE_TRUST_SCHEMA, keys };
 }
-async function readEvidenceTrustStore() {
-  const file = evidenceTrustStorePath();
-  try {
-    const raw = await fsp.readFile(file, 'utf8');
-    return validateEvidenceTrustStore(JSON.parse(raw));
-  } catch (err) {
-    if (err && err.code === 'ENOENT') return { schema: EVIDENCE_TRUST_SCHEMA, keys: [] };
-    throw err;
-  }
+function evidenceTrustMacKeyPath() {
+  return path.join(app.getPath('userData'), 'evidence-trust-mac-key.bin');
 }
-async function writeEvidenceTrustStore(store) {
-  const valid = validateEvidenceTrustStore(store);
-  const file = evidenceTrustStorePath();
+async function atomicWriteEvidenceFile(file, data) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const temp = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
   try {
-    await fsp.writeFile(temp, JSON.stringify(valid, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    await fsp.writeFile(temp, data, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
     await fsp.rename(temp, file);
   } catch (err) {
     try { await fsp.unlink(temp); } catch (_) {}
     throw err;
   }
+}
+function evidenceTrustMac(store, secret) {
+  return crypto.createHmac('sha256', secret).update(JSON.stringify(store), 'utf8').digest('hex');
+}
+async function readEvidenceTrustStore() {
+  const file = evidenceTrustStorePath();
+  const keyFile = evidenceTrustMacKeyPath();
+  let raw;
+  try { raw = await fsp.readFile(file, 'utf8'); }
+  catch (err) {
+    if (!err || err.code !== 'ENOENT') throw err;
+    try { await fsp.access(keyFile); }
+    catch (keyErr) { if (keyErr && keyErr.code === 'ENOENT') return { schema: EVIDENCE_TRUST_SCHEMA, keys: [] }; }
+    throw new Error('可信公钥清单缺失但完整性密钥仍存在；拒绝自动重建');
+  }
+  let encryptedSecret;
+  try { encryptedSecret = await fsp.readFile(keyFile, 'utf8'); }
+  catch (_) { throw new Error('可信公钥完整性密钥缺失；拒绝使用或重置清单'); }
+  if (!safeStorage || !safeStorage.isEncryptionAvailable()) throw new Error('系统安全存储不可用，无法验证可信公钥清单完整性');
+  const secret = safeStorage.decryptString(Buffer.from(encryptedSecret, 'base64'));
+  const envelope = JSON.parse(raw);
+  const store = validateEvidenceTrustStore(envelope && envelope.store);
+  if (!envelope.integrity || envelope.integrity.algorithm !== 'HMAC-SHA256' || typeof envelope.integrity.mac !== 'string' || !/^[a-f0-9]{64}$/.test(envelope.integrity.mac)) {
+    throw new Error('可信公钥清单完整性元数据无效');
+  }
+  const expected = Buffer.from(evidenceTrustMac(store, secret), 'hex');
+  const actual = Buffer.from(envelope.integrity.mac, 'hex');
+  if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) throw new Error('可信公钥清单完整性校验失败；拒绝信任其中的公钥');
+  return store;
+}
+async function writeEvidenceTrustStore(store) {
+  const valid = validateEvidenceTrustStore(store);
+  if (!safeStorage || !safeStorage.isEncryptionAvailable()) throw new Error('系统安全存储不可用；不能安全维护可信公钥清单');
+  const file = evidenceTrustStorePath();
+  const keyFile = evidenceTrustMacKeyPath();
+  let secret;
+  try {
+    secret = safeStorage.decryptString(Buffer.from(await fsp.readFile(keyFile, 'utf8'), 'base64'));
+  } catch (err) {
+    if (!err || err.code !== 'ENOENT') throw new Error('无法解密可信公钥完整性密钥；拒绝重置信任清单');
+    try { await fsp.access(file); throw new Error('可信公钥清单存在但完整性密钥缺失；拒绝覆盖'); }
+    catch (accessErr) { if (!accessErr || accessErr.code !== 'ENOENT') throw accessErr; }
+    secret = crypto.randomBytes(32).toString('base64');
+    await atomicWriteEvidenceFile(keyFile, safeStorage.encryptString(secret).toString('base64'));
+  }
+  const envelope = { store: valid, integrity: { algorithm: 'HMAC-SHA256', mac: evidenceTrustMac(valid, secret) } };
+  await atomicWriteEvidenceFile(file, JSON.stringify(envelope, null, 2) + String.fromCharCode(10));
 }
 function evidenceTrustSummary(store) {
   const active = store.keys.filter((entry) => entry.status === 'ACTIVE').length;
