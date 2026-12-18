@@ -584,8 +584,8 @@ function judgeBaroImpl(records, th, src = '') {
  * 温度判定：IMU 温度与气压计温度**分源**判定，不混算中位。
  */
 function judgeTempImpl(records, th) {
-  const imuValues = records.filter((r) => r?.tempSrc === 'imu').map((r) => r.temp);
-  const baroValues = records.filter((r) => r?.tempSrc === 'baro').map((r) => r.temp);
+  const imuValues = records.filter((r) => r?.tempSrc === 'imu' && r.temp !== null && r.temp !== undefined).map((r) => r.temp);
+  const baroValues = records.filter((r) => r?.tempSrc === 'baro' && r.temp !== null && r.temp !== undefined).map((r) => r.temp);
   const imuInvalid = imuValues.filter((v) => !Number.isFinite(v)).length;
   const baroInvalid = baroValues.filter((v) => !Number.isFinite(v)).length;
   const imu = stats(imuValues);
