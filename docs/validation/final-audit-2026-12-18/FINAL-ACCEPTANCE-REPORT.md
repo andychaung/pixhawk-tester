@@ -186,3 +186,12 @@ FRAM 写入路径未在本机执行（仅测取消与离线回归）。
 - Profile 预期设备定义随运行状态保留，身份报告可追溯 logicalId、required、expectedCount 与识别约束；不改变检测项目、不改变默认勾选。
 - 该机制仅为应用会话内追踪，未实现跨应用重启持久化或硬件序列号认证。
 - 本轮仅进行源码与文档静态修改和远端复读；没有运行测试、编译、Electron、CI、硬件检测或故障注入。正式产线状态仍为 **NOT RELEASED**。
+
+
+## 十五、检测报告身份追溯导出（2026-12-18）
+
+- TXT 报告增加检测会话 ID/起止时间、Profile ID/版本/配置状态、预期与实际清单命中/缺失/额外设备，以及逐实例身份摘要（device_id、型号/驱动、总线/地址、内外置属性、Profile 匹配状态）。
+- JSON 证据保留 `pixhawk-tester/evidence@1` 原 schema 和既有字段，新增可选扩展标识与 `session`、`profile`、`inventoryDiff`、`sensorIdentity`、`executionPlan`。
+- 执行计划区分 `NOT_RUN`（已选中但无结果）和 `NOT_SELECTED`（未选择）；未确认的 Profile 差异明确标记 confirmed=false，避免误读为零缺失。
+- 未知身份保留未知，不生成虚构序列号或物理身份结论。
+- 本轮仅静态修改和远端复读，没有运行测试、编译、Electron、CI、硬件检测或故障注入。正式产线状态仍为 **NOT RELEASED**。
