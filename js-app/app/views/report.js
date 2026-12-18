@@ -73,6 +73,7 @@ export function createReportView(root) {
       fixtures: null,
       planItems: snapshot?.planItems ?? sourceState.lastPlan?.items ?? null,
       executionPlan: snapshot?.executionPlan ?? sourceState.lastExecutionPlan ?? null,
+      manualRecords: sourceState.manualReviewRecords ?? [],
       notes: '',
     });
   }
