@@ -94,8 +94,8 @@ const BATT_AGE_MAX = 3.0;
 // 数据质量阈值（改造计划 5）：全部 EMPIRICAL / UNVERIFIED——硬件实测（阶段 11）
 // 完成前不得标记为已验证，也不得包装成厂商规格（计划 6.4）。
 export const VEC_QUALITY_POLICY = {
-  maxAgeSec: 2.0, minSamples: 8, requiredValues: 3,
-  requireFreshness: true, requireSufficiency: true,
+  maxAgeSec: 0.2, minSamples: null, requiredValues: 3,
+  requireFreshness: true, requireSufficiency: false,
   source: 'EMPIRICAL', validationStatus: 'UNVERIFIED',
 };
 export const BARO_QUALITY_POLICY = {
@@ -790,7 +790,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     // 计划 7.5：链路/固件配置问题不得被解释为该路器件硬件故障；缺数据 → 明确待复测。
     if (Object.keys(table).length === 0) {
       // uorb top 整表为空 = 链路或 Shell 未就绪：无器件证据，不判硬件
-      return { name, status: SKIP, device: '',
+      return { name, status: FAIL, device: '',
         evidence: { kind, instance, topic, metric: '数据源不可用', peerMode: '', peerNote: '', peers: [] },
         detail: `uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件`
           + '（数据源不可用 ≠ 该路异常），待复测' };
@@ -798,7 +798,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     if (table[topic] === undefined) {
       // 整个 topic 不发布 = 固件配置或驱动问题：不解释为该路 IMU 硬件故障
       const miss0 = missingDevice(registry, topic, state, instMap);
-      return { name, status: SKIP, device: miss0.model,
+      return { name, status: FAIL, device: miss0.model,
         evidence: { kind, instance, topic, metric: 'topic 未发布', peerMode: '', peerNote: '', peers: [] },
         detail: `固件未发布 ${topic}（固件配置或驱动问题，不判该路硬件故障）——待复测/查固件配置`
           + `（uorb top 仅见实例 ${avail}）${miss0.text ? `；${miss0.text}` : ''}` };
@@ -818,7 +818,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
     const miss = missingDevice(registry, topic, state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
-    return { name, status: SKIP, device: miss.model,
+    return { name, status: FAIL, device: miss.model,
       evidence: { kind, instance, topic, metric: '快照无数据', peerMode: '', peerNote: '', peers: [] },
       detail: `uorb top 显示实例 ${instance} 在发布，但 listener 快照取不到该实例`
         + `（快照仅见实例 ${avail}；链路瞬时问题或解析失败）——待复测，不判该路器件故障${missTxt}` };
@@ -1117,7 +1117,7 @@ export async function testBaro(conn, state, instance) {
     const miss = missingDevice(registry, 'sensor_baro', state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
     const absent = Object.keys(rates).length === 0;
-    return { name, status: absent ? SKIP : FAIL, device: miss.model,
+    return { name, status: FAIL, device: miss.model,
       evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: absent ? 'topic 未发布' : '实例不存在',
         peerMode: '', peerNote: '', peers: [] },
       detail: absent
@@ -1128,7 +1128,7 @@ export async function testBaro(conn, state, instance) {
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
     const miss = missingDevice(registry, 'sensor_baro', state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
-    return { name, status: SKIP, device: miss.model,
+    return { name, status: FAIL, device: miss.model,
       evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: '快照无数据',
         peerMode: '', peerNote: '', peers: [] },
       detail: `uorb top 显示实例 ${instance} 在发布，但 listener 快照未取得该实例（仅见 ${avail}）；数据源/解析可能瞬时异常，待复测，不判器件故障${missTxt}` };
@@ -1296,14 +1296,14 @@ export async function testGps(conn, state, instance) {
   const rates = (state.uorbTop || {}).sensor_gps || {};
   if (rates[instance] === undefined) {
     const avail = Object.keys(rates).sort().join(',') || '无';
-    return { name, status: SKIP, detail: `sensor_gps 实例 ${instance} 不存在（uorb top 仅见实例 ${avail}）`
+    return { name, status: FAIL, detail: `sensor_gps 实例 ${instance} 不存在（uorb top 仅见实例 ${avail}）`
       + '——该端口未接 GPS 模块或该板型无此座，无可测项（不是模块故障）' };
   }
   const rate = rates[instance];
   const instMap = await sampleTopic(conn, state, 'sensor_gps');
   if (!instMap || instMap[instance] === undefined) {
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
-    return { name, status: SKIP, detail: `uorb top 显示 GPS 实例 ${instance}，但 listener 快照未取得该实例（仅见 ${avail}）；数据源/解析可能瞬时异常，待复测，不判模块故障` };
+    return { name, status: FAIL, detail: `uorb top 显示 GPS 实例 ${instance}，但 listener 快照未取得该实例（仅见 ${avail}）；数据源/解析可能瞬时异常，待复测，不判模块故障` };
   }
   const s = instMap[instance];
   // 数据质量（计划 5）：GPS 数值字段（fix_type/satellites）由下方 numField 单独取，
@@ -1324,8 +1324,8 @@ export async function testGps(conn, state, instance) {
   if (rate < GPS_RATE_MIN) fails.push(`发布率 ${rate} Hz < ${GPS_RATE_MIN} Hz`);
   if (s.age === null || s.age === undefined || s.age > 1.5) fails.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
   if (fails.length) {
-    return { name, status: WARN, evidence: meas ? { measurement: meas } : {},
-      detail: `GPS 发布率/新鲜度未满足当前观察阈值（不单独归因硬件故障）：${fails.join('；')}` };
+    return { name, status: FAIL, evidence: meas ? { measurement: meas } : {},
+      detail: `GPS 发布率/新鲜度未满足主分支判定标准（不单独归因硬件故障）：${fails.join('；')}` };
   }
   const qGate = meas ? qualityGate(meas) : null;
   if (qGate) {
@@ -1342,18 +1342,18 @@ export async function testBattery(conn, state, instance = null) {
   const name = instance === null ? '电池' : (instance === 0 ? '电池' : `电池 #${instance + 1}`);
   const rates = (state.uorbTop || {}).battery_status || {};
   if (!Object.keys(rates).length) {
-    return { name, status: SKIP, detail: 'battery_status 主题无实例——该板型未接电源模块或无电流采样，无可测项（不是模块故障）' };
+    return { name, status: FAIL, detail: 'battery_status 主题无实例——该板型未接电源模块或无电流采样，无可测项（不是模块故障）' };
   }
   const instMap = await sampleTopic(conn, state, 'battery_status');
-  if (!instMap) return { name, status: SKIP, detail: 'uorb top 有 battery_status，但 listener 快照无数据；数据源/解析可能瞬时异常，待复测，不判电源模块故障' };
+  if (!instMap) return { name, status: FAIL, detail: 'uorb top 有 battery_status，但 listener 快照无数据；数据源/解析可能瞬时异常，待复测，不判电源模块故障' };
   const targets = instance === null
     ? Object.keys(instMap).map(Number).sort((a, b) => a - b)
     : [instance];
   if (instance !== null && rates[instance] === undefined) {
-    return { name, status: SKIP, detail: `uorb top 未发布 battery_status 实例 ${instance}；本实例未验证，不判电源模块故障` };
+    return { name, status: FAIL, detail: `uorb top 未发布 battery_status 实例 ${instance}；本实例未验证，不判电源模块故障` };
   }
   if (instance !== null && instMap[instance] === undefined) {
-    return { name, status: SKIP, detail: `uorb top 显示 battery_status 实例 ${instance}，但 listener 快照未取得；数据源/解析可能瞬时异常，待复测` };
+    return { name, status: FAIL, detail: `uorb top 显示 battery_status 实例 ${instance}，但 listener 快照未取得；数据源/解析可能瞬时异常，待复测` };
   }
   for (const inst of targets) {
     const s = instMap[inst];
@@ -1365,9 +1365,9 @@ export async function testBattery(conn, state, instance = null) {
       }
       continue;
     }
-    if (v < 0.5) return { name, status: WARN, detail: `电压读数 ${v.toFixed(2)} V 低于有效判定下限；可能未接外部电源/电源模块，也可能是采样异常，需在供电条件确认后复测` };
+    if (v < 0.5) return { name, status: FAIL, detail: `电压读数 ${v.toFixed(2)} V 低于有效判定下限；可能未接外部电源/电源模块，也可能是采样异常，需在供电条件确认后复测` };
     if (s.age === null || s.age === undefined || s.age > BATT_AGE_MAX) {
-      return { name, status: WARN, detail: `电压 ${v.toFixed(2)} V 但数据不新鲜（${s.age ?? '?'}s 前更新）；通信/采样中断与模块异常尚不能区分，待复测` };
+      return { name, status: FAIL, detail: `电压 ${v.toFixed(2)} V 但数据不新鲜（${s.age ?? '?'}s 前更新）；通信/采样中断与模块异常尚不能区分，待复测` };
     }
     // 数据质量（计划 5）：电压测量挂统一质量模型，结论可追溯
     const meas = assessSnapshot({
