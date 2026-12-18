@@ -1,7 +1,7 @@
 'use strict';
 
 // V2.0.x 工程化改造 阶段4 专项测试：PX4 检测整改
-// 覆盖 P0-06 CAN 方向矩阵、计划 7.5 链路/配置问题不判硬件故障、未安装判 SKIP。
+// 覆盖 P0-06 CAN 方向矩阵，以及 master 默认必测项缺失证据不得 SKIP。
 // 全部离线执行：不连接硬件、不 spawn 任何进程。
 // 用法：node tools/test-px4-detection.mjs
 
