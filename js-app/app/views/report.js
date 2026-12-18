@@ -132,12 +132,16 @@ export function createReportView(root) {
             txtReport = `${txtReport.trimEnd()}\n${manualText}`;
           }
           let evidenceJson = snapshot.evidenceJson || null;
-          if (evidenceJson) {
-            const payload = JSON.parse(evidenceJson);
-            delete payload.integrity;
-            payload.manualReviewRecords = next;
-            payload.schemaExtensions = [...new Set([...(payload.schemaExtensions || []), 'manual-review-records@1'])];
-            evidenceJson = await sealEvidencePayload(payload);
+          try {
+            if (evidenceJson) {
+              const payload = JSON.parse(evidenceJson);
+              delete payload.integrity;
+              payload.manualReviewRecords = next;
+              payload.schemaExtensions = [...new Set([...(payload.schemaExtensions || []), 'manual-review-records@1'])];
+              evidenceJson = await sealEvidencePayload(payload);
+            }
+          } catch (error) {
+            toast(`人工复核已记录，但 evidence@1 快照未能重新封印：${error?.message || error}`, 'warn', 5200);
           }
           ctx.lastReportSnapshot = {
             ...snapshot,
