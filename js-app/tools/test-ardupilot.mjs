@@ -414,6 +414,33 @@ eq((await testApGps(mkConn(), mkState(new ApTelemetry()))).status, SKIP, '没有
   eq(r.status, PASS, `单体 3.7 V → PASS（${r.detail}）`);
 }
 eq((await testApBattery(mkConn(), mkState(new ApTelemetry()))).status, SKIP, '无电压 → SKIP');
+{
+  const t = new ApTelemetry();
+  t.push({ id: MAV.BATTERY_STATUS, name: 'BATTERY_STATUS', fields: {
+    voltages: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], current_battery: 1500, battery_remaining: 87,
+  } });
+  eq((await testApBattery(mkConn(), mkState(t))).status, SKIP, '只有电流/剩余电量、没有电压 → SKIP，不得 PASS');
+}
+{
+  const t = new ApTelemetry();
+  t.push({ id: MAV.BATTERY_STATUS, name: 'BATTERY_STATUS', fields: {
+    voltages: [12100, 0, 0, 0, 0, 0, 0, 0, 0, 0], current_battery: 1500, battery_remaining: 87,
+  } });
+  t.batt[0].t = Date.now() - 10000;
+  eq((await testApBattery(mkConn(), mkState(t))).status, WARN, '电池电压数据陈旧 → WARN，不得使用旧帧 PASS');
+}
+{
+  const t = new ApTelemetry();
+  t.push({ id: MAV.BATTERY_STATUS, name: 'BATTERY_STATUS', fields: {
+    voltages: [NaN, 0, 0, 0, 0, 0, 0, 0, 0, 0], current_battery: 100, battery_remaining: 50,
+  } });
+  eq((await testApBattery(mkConn(), mkState(t))).status, FAIL, '电池单体电压 NaN → FAIL');
+}
+{
+  const t = new ApTelemetry();
+  t.push({ id: MAV.SYS_STATUS, name: 'SYS_STATUS', fields: { voltage_battery: 12100 } });
+  eq((await testApBattery(mkConn(), mkState(t))).status, PASS, '只有新鲜 SYS_STATUS 总压也可作为电压证据 PASS');
+}
 eq((await testApCan(mkConn(), mkState(new ApTelemetry()))).status, SKIP, '没有 CAN_FRAME → SKIP（MAVLink 下不可判）');
 {
   const t = new ApTelemetry();
