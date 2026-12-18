@@ -51,7 +51,6 @@ export function createBasicView(root) {
   let ports = [];
   let monitorTimer = null;
   let active = false;
-  let autoRunTimer = null;
   // 恢复默认配置：维护期间阻塞测试/连接；重启后的第一次重连不自动开测。
   let maintenance = false;
   let postReset = false;
