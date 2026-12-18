@@ -130,6 +130,13 @@ console.log('— 5.3 八项检查与 5.4 六态状态（单元） —');
   });
   eq(ins.qualityStatus, QualityStatus.INSUFFICIENT, '样本数 4 < 8 → INSUFFICIENT');
   eq(ins.quality.sufficient, false, 'sufficient=false');
+  const missingAge = assessSnapshot({
+    sample: { x: 0.001, y: 0.002, z: 9.8, samples: 8 },
+    metric: 'gyro_sample', unit: 'rad/s', topic: 'sensor_gyro', instance: 0,
+    rateHz: 400, fetchedAtMs: now - 10, nowMs: now,
+  });
+  eq(missingAge.ageSec, null, '样本 age 缺失不从缓存时间推导');
+  eq(missingAge.qualityStatus, QualityStatus.INSUFFICIENT, '关键新鲜度证据缺失 → INSUFFICIENT');
 
   // DISCONNECTED：无测量
   const dis = evaluateQuality(null);
@@ -182,7 +189,7 @@ console.log('— effectiveAgeSec 缓存陈旧计算 —');
   const now = 1_000_000_000;
   eq(effectiveAgeSec(0.01, null, now), 0.01, '无获取时刻 → 只信平台 age');
   eq(effectiveAgeSec(0.01, now - 5000, now), 5.01, '缓存 5s → 平台 age + 5s');
-  eq(effectiveAgeSec(null, now - 2000, now), 2, '平台无 age 但有获取时刻 → 至少缓存年龄');
+  eq(effectiveAgeSec(null, now - 2000, now), null, '平台无 age 时缓存驻留不能冒充样本新鲜度');
   eq(effectiveAgeSec(null, null, now), null, '两者都无 → null（不虚构）');
 }
 
@@ -208,6 +215,20 @@ console.log('— sample-buffer 统计（5.3-8 异常统计） —');
   r.push(1, 300); r.push(2, 100);   // 时间回拨
   s = r.stats();
   eq(s.regressions, 1, '时间回拨记 1 次');
+  eq(s.rateHz, null, '时间回拨后不计算看似正常的采样率');
+  eq(s.rateValid, false, '时间回拨后 rateValid=false');
+
+  const duplicate = createSampleBuffer();
+  duplicate.push(1, 100); duplicate.push(1, 100); duplicate.push(1, 200);
+  s = duplicate.stats();
+  eq(s.duplicates, 1, '重复时间戳单独计数');
+  eq(s.rateHz, null, '重复时间戳后不计算采样率');
+  eq(s.rateValid, false, '重复时间戳后 rateValid=false');
+
+  const noContinuity = createSampleBuffer();
+  noContinuity.push(1, 100); noContinuity.push(2, 200);
+  s = noContinuity.stats();
+  eq(s.continuityEvaluated, false, '未配置 maxGapMs 时不伪装连续性已评估');
 }
 
 // ============================================================================
