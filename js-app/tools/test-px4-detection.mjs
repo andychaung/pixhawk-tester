@@ -87,15 +87,15 @@ samples: 8
     return s;
   };
 
-  // A. uorb top 整表为空 = 链路/Shell 未就绪 → 待复测，不判硬件
+  // A. uorb top 整表为空 = master 默认项目缺少必需证据 → FAIL（不能从默认集消失）
   const rA = await judgeVecSensor(makeConn({}), makeState({}), '陀螺 #1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  eq(rA.status, SKIP, '整表为空 → SKIP（待复测），不是 FAIL');
+  eq(rA.status, FAIL, '整表为空 → FAIL（主分支默认项目不得 SKIP）');
   ok(rA.detail.includes('表为空') && rA.detail.includes('待复测'), '说明数据源不可用与待复测');
   ok(rA.detail.includes('≠ 该路异常'), '明示数据源不可用不等于该路异常');
 
-  // B. 整个 topic 不发布（其他 topic 正常）= 固件配置/驱动问题 → 不判该路硬件
+  // B. 整个 topic 不发布（其他 topic 正常）= 默认必测项缺失 → FAIL，并说明不是直接硬件归因
   const rB = await judgeVecSensor(makeConn({}), makeState({ sensor_baro: { 0: 23 } }), '陀螺 #1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  eq(rB.status, SKIP, 'topic 未发布 → SKIP（配置/驱动问题）');
+  eq(rB.status, FAIL, 'topic 未发布 → FAIL（主分支固定项目不得 SKIP）');
   ok(rB.detail.includes('固件未发布') && rB.detail.includes('不判该路硬件故障'), '说明配置问题不判硬件');
 
   // C. topic 在发布、该实例缺席（兄弟实例证明链路存活）→ 仍 FAIL（缺失不得 PASS）
@@ -107,23 +107,21 @@ samples: 8
   eq(rC.status, FAIL, '兄弟实例在发布而本实例缺席 → FAIL（局部异常，缺失不得 PASS）');
   ok(rC.detail.includes('不存在'), '结论写明实例不存在');
 
-  // D. top 说在发布、listener 快照取不到 = 链路瞬时问题 → 待复测
+  // D. top 说在发布、listener 快照取不到 = 默认项目无有效快照 → FAIL，证据说明待复测
   const rD = await judgeVecSensor(makeConn({}), makeState({ sensor_gyro: { 0: 400 } }), '陀螺 #1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  eq(rD.status, SKIP, '快照取不到但 top 显示在发布 → SKIP（待复测）');
+  eq(rD.status, FAIL, '快照取不到但 top 显示在发布 → FAIL（主分支默认项目不得 SKIP）');
   ok(rD.detail.includes('待复测') && rD.detail.includes('不判该路器件故障'), '说明不判器件故障');
 }
 
 // ============================================================================
-console.log('— 未安装/链路无输出 → SKIP（不判故障） —');
+console.log('— 主分支默认硬件项目缺少必需证据 → FAIL —');
 {
   const conn = { sendNshCommand: async () => '', getDmesg: async () => '' };
   const io = await testIo(conn);
-  eq(io.status, SKIP, 'px4io status 无输出（链路异常）→ SKIP 待复测');
-  ok(io.detail.includes('待复测') && io.detail.includes('不判硬件故障'), 'IO 说明带待复测与不判故障');
+  eq(io.status, FAIL, 'px4io status 无输出 → FAIL（主分支默认必测）');
 
   const phy = await testEthernetPhy(conn);
-  eq(phy.status, SKIP, 'ifconfig 无输出（链路异常）→ SKIP 待复测');
-  ok(phy.detail.includes('待复测') && phy.detail.includes('不判硬件故障'), '以太网说明带待复测与不判故障');
+  eq(phy.status, FAIL, 'ifconfig 无输出 → FAIL（主分支默认必测）');
 
   const noIp = await testEthernetPing({
     sendNshCommand: async () => 'eth0 Link encap:Ethernet HWaddr 12:34:56:78:9A:BC\\n',
