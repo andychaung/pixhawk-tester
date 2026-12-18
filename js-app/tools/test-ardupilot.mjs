@@ -273,6 +273,11 @@ console.log('— 气压与温度 —');
 }
 {
   const t = new ApTelemetry();
+  pushRaw(t, 40, { accelJit: 1, magJit: 1, tempCdeg: Infinity });
+  eq((await testApTemp(mkConn(), mkState(t))).status, FAIL, '温度全为 Infinity → FAIL');
+}
+{
+  const t = new ApTelemetry();
   pushRaw(t, 39, { accelJit: 1, magJit: 1, tempCdeg: 2500 });
   t.push(rawImu({ tempCdeg: NaN }));
   eq((await testApTemp(mkConn(), mkState(t))).status, FAIL, '有效温度与 NaN 混合 → FAIL，不得忽略非法帧后 PASS');
