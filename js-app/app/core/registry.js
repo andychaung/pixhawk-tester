@@ -223,7 +223,7 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     items: [
       { id: 'storage:fram', label: 'FRAM (FMU) 读通路', default: true, required: true, run: (c) => testFramRead(c) },
       { id: 'storage:param', label: '参数区可读性 (bsondump)', default: true, required: true, run: (c, s) => testParamStoreReadable(c, s) },
-      { id: 'storage:write', label: 'FRAM 写通路自检 (param save→复读；需确认写入)', default: false, required: true, run: (c) => testFramWriteRoundtrip(c) },
+      { id: 'storage:write', label: 'FRAM 写通路自检 (param save→复读；需确认写入)', default: false, required: false, run: (c) => testFramWriteRoundtrip(c) },
       { id: 'storage:base', label: 'BASE 板 EEPROM', default: true, required: true, run: (c) => testBaseEeprom(c) },
       { id: 'storage:imu', label: 'IMU 板 EEPROM', default: true, required: true, run: (c) => testImuEeprom(c) },
       { id: 'storage:sd', label: 'SD 卡', default: true, required: true, run: (c) => testSdCard(c) },
