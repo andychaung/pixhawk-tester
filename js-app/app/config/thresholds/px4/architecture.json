@@ -93,7 +93,7 @@
     }
   ],
   "qualityGates": [
-    { "gate": "VEC", "maxAgeSec": 2.0, "minSamples": 8, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" },
+    { "gate": "VEC", "maxAgeSec": 0.2, "minSamples": null, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" },
     { "gate": "BARO", "maxAgeSec": 0.2, "minSamples": null, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" },
     { "gate": "GPS", "maxAgeSec": 1.5, "minSamples": null, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" },
     { "gate": "BATT", "maxAgeSec": 3.0, "minSamples": null, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" }
