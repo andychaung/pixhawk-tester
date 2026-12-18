@@ -188,9 +188,12 @@ export function createBasicView(root) {
 
   const filterChips = {
     all: h('button', { class: 'filter-chip active', text: '全部', onclick: () => setFilter('all') }),
+    pass: h('button', { class: 'filter-chip', text: '通过', onclick: () => setFilter('pass') }),
     fail: h('button', { class: 'filter-chip', text: '失败', onclick: () => setFilter('fail') }),
     warn: h('button', { class: 'filter-chip', text: '警告', onclick: () => setFilter('warn') }),
     error: h('button', { class: 'filter-chip', text: '错误', onclick: () => setFilter('error') }),
+    skip: h('button', { class: 'filter-chip', text: '跳过', onclick: () => setFilter('skip') }),
+    unrun: h('button', { class: 'filter-chip', text: '未执行', onclick: () => setFilter('unrun') }),
   };
   const resultCount = h('span', { class: 'muted', style: 'font-size:10.5px', text: '0 项' });
   const invBanner = h('div', { class: 'inv-banner hidden' });   // 设备缺失提示（13.2-4）
@@ -200,7 +203,7 @@ export function createBasicView(root) {
       h('h3', { text: '检测结果' }),
       resultCount,
       h('div', { class: 'spacer' }),
-      filterChips.all, filterChips.fail, filterChips.warn, filterChips.error),
+      filterChips.all, filterChips.pass, filterChips.fail, filterChips.warn, filterChips.error, filterChips.skip, filterChips.unrun),
     invBanner,
     h('div', { class: 'table-wrap' },
       h('table', { class: 'results' },
@@ -424,7 +427,6 @@ export function createBasicView(root) {
     statNodes.warn.b.textContent = String(count('WARN'));
     statNodes.error.b.textContent = String(count('ERROR'));
     statNodes.skip.b.textContent = String(count('SKIP'));
-    resultCount.textContent = `${results.length} 项`;
     updateDeviceOverview();
   }
 
@@ -487,22 +489,27 @@ export function createBasicView(root) {
   function renderResults() {
     clear(tbody);
     let list = results;
-    if (filter === 'fail') list = results.filter((r) => r.status === 'FAIL');
+    if (filter === 'pass') list = results.filter((r) => r.status === 'PASS');
+    else if (filter === 'fail') list = results.filter((r) => r.status === 'FAIL');
     else if (filter === 'warn') list = results.filter((r) => r.status === 'WARN');
     else if (filter === 'error') list = results.filter((r) => r.status === 'ERROR');
+    else if (filter === 'skip') list = results.filter((r) => r.status === 'SKIP');
+    else if (filter === 'unrun') list = [];
     // 不把未执行项目隐藏起来（13.2-5）：跑过一轮后，计划里没有结果的项一律列出
     const unrun = ranOnce ? (plan?.items || []).filter((it) => !results.some((r) => r.id === it.id)) : [];
-    if (!list.length && !(filter === 'all' && unrun.length)) {
+    const showUnrun = filter === 'all' || filter === 'unrun';
+    if (!list.length && !(showUnrun && unrun.length)) {
       tbody.append(h('tr', {}, h('td', { colspan: 5, class: 'empty-row' },
         results.length ? '当前筛选下没有项目' : '尚未运行测试 — 勾选项目后点击「运行选中」')));
     } else {
       for (const r of list) tbody.append(rowFor(r));
-      if (filter === 'all') for (const it of unrun) tbody.append(unrunRow(it));
+      if (showUnrun) for (const it of unrun) tbody.append(unrunRow(it));
     }
     updateInventoryBanner();
-    resultCount.textContent = results.length
-      ? `${results.length} 项${unrun.length ? `，未执行 ${unrun.length}` : ''}`
-      : '0 项';
+    const visibleCount = list.length + (showUnrun ? unrun.length : 0);
+    resultCount.textContent = filter === 'all'
+      ? `${results.length} 已测${unrun.length ? ` · 未执行 ${unrun.length}` : ''}`
+      : `${visibleCount} 项`;
     updateStats();
     updateOverall();
     updateProblemBadge();
