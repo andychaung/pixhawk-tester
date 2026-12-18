@@ -34,3 +34,28 @@
   检出率（计划 15 警示）。真机验证结果见 `docs/engineering-refactor/HARDWARE-TEST-MATRIX.md`
   （当前 8 场景全部**待实测**）。
 - 失败即非零退出：套件 `process.exit(fail?1:0)`，run-tests 汇总后非零退出，无吞失败路径。
+
+
+---
+
+## 2026-12-18 后续整改验证状态（非执行结果）
+
+> 本节与上方 2026-12-17 冻结提交的历史结果分开。上方 **26/26** 只适用于当时的冻结代码，不能作为当前分支的测试通过证明。
+
+- 当前后续代码基线：`daa9e4ff01b668654021b2eb3a5069c45a3a0fcd`（其后仅追加本报告/计划文档）。
+- 测试入口当前预期分组：unit 12 + integration 14 + regression 1 = **27 套件**。
+- 静态审计脚本新增 FRAM 授权、温度非有限值和 AP 电池新鲜电压检查；按脚本新增断言数，预期为 **54 项**。
+- 新增/扩展回归：`test-safety-guards.mjs`、`test-data-quality.mjs`、`test-ardupilot.mjs`、`test-px4-detection.mjs`。
+- **当前状态：未执行。** 截至本报告更新时，当前代码提交没有关联的 GitHub Actions workflow run 或 commit status；本次会话也未取得可运行仓库测试的本地工作副本。因此不能声称 27/27、54/54 或 Electron 冒烟已通过。
+- 真实硬件矩阵仍为 8 场景待实测；阈值仍为 `UNVERIFIED`。
+
+执行验收命令（需在仓库 `js-app/` 目录）：
+
+```bash
+npm test
+npm run test:hardware
+node tools/smoke-electron-ipc.mjs
+node tools/audit-static.mjs
+```
+
+任一命令失败时，应先修复并重新执行全套，再更新本节为实际日志与提交 SHA。
