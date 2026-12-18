@@ -197,3 +197,14 @@ FRAM 写入路径未在本机执行（仅测取消与离线回归）。
 - 本轮仅静态修改和远端复读，没有运行测试、编译、Electron、CI、硬件检测或故障注入。正式产线状态仍为 **NOT RELEASED**。
 
 - 后续维护补充：会话内传感器身份变化以 `sensorIdentityEvents` 独立追加，导出时包含事件时间、槽位及前后 device_id/型号摘要；最新身份快照不再是变化历史的唯一来源。
+
+
+## 十六、证据 JSON 版本兼容与完整性校验（2026-12-18）
+
+- 新增 `js-app/app/core/evidence-integrity.js`，对现有 `pixhawk-tester/evidence@1` JSON payload（排除 integrity 字段）计算 SHA-256，输出算法、摘要范围、摘要值和摘要生成时间。
+- “校验证据”入口支持选择 JSON 文件；检查 schema、必需字段、逐项 id/status、summary.total 与 items 数量一致性，并对受保护 payload 重新计算 SHA-256。
+- 状态分层：`VERIFIED` 表示摘要匹配；`LEGACY_UNVERIFIED` 表示旧版文件可读但无摘要；`INTEGRITY_MISMATCH` 表示摘要不匹配；另区分 JSON 语法错误、结构错误、不支持 schema/扩展及当前环境无法计算摘要。
+- 旧版 `evidence@1` 不因缺少 integrity 被拒绝；读取兼容不等于完整性已验证。
+- SHA-256 只能检测导出后内容变化，不能防止攻击者同时重写内容和摘要，也不能证明报告签发者身份或设备真实性；如需来源认证，后续需引入受控密钥的数字签名体系。
+- TXT 报告明确声明不在 SHA-256 覆盖范围内，完整性校验仅针对证据 JSON。
+- 本轮仅静态修改与远端复读，未运行测试、编译、Electron、CI、硬件检测或故障注入。正式产线状态保持 **NOT RELEASED**。
