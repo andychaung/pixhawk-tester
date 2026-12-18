@@ -80,7 +80,8 @@ function optionalHint(kind, s, t, model, fallbackHint) {
   return hint;
 }
 
-三路默认基准（master）：gyro 0–2、accel 0–2、mag 0、baro 0–1。
+/**
+ * 三路默认基准（master）：gyro 0–2、accel 0–2、mag 0、baro 0–1。
  * Profile 只补充身份/预期差异，不能删除基准槽位或把额外槽位自动扩入默认集。
  * FRAM/参数区/EEPROM/SD/IO/Ethernet PHY 同样固定生成并按 master 判定；缺失/无有效输出 FAIL。
  * GPS、电池、额外磁力计、Ethernet ping、CAN 等非默认项目按适用性保留可选/SKIP。
