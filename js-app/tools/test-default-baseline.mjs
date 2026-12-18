@@ -22,7 +22,7 @@ const plan = buildPlan({
   gyro: 0, accel: 0, mag: 0, baro: 0, gps: 0, battery: 0,
   profileId: null,
   instances: null,
-}, { firmware: 'PX4' });
+}, { firmware: 'px4' });
 
 const selected = [...defaultSelection(plan.items)];
 check(
