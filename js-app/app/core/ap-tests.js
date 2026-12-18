@@ -1123,27 +1123,60 @@ export async function testApBattery(conn, state) {
   const t = telemetryOf(state);
   if (!t) return { name, status: SKIP, detail: '未建立 MAVLink 遥测通道' };
   const th = thresholdsOf(state);
+  const maxAgeMs = Number(state?.apBatteryMaxAgeMs) || 5000;
   await t.waitFor((x) => x.batt.length >= 1 || !!x.sys, waitMsOf(state));
-  const last = t.batt[t.batt.length - 1];
-  const cellsMv = ((last?.voltages || []).filter((v) => Number.isFinite(v) && v > 0));
-  const cells = cellsMv.map((v) => v / 1000);
-  const packMv = Number(t.sys?.voltage_battery);
-  const pack = Number.isFinite(packMv) && packMv > 0 ? packMv / 1000 : null;
-  const current = Number.isFinite(last?.current) ? last.current / 100 : null;
-  const remaining = Number.isFinite(last?.remaining) ? last.remaining : null;
+
+  const now = Date.now();
+  const last = t.batt[t.batt.length - 1] || null;
+  const battAgeMs = last && Number.isFinite(last.t) ? Math.max(0, now - last.t) : null;
+  const sysAgeMs = Number.isFinite(t.sysAt) && t.sysAt > 0 ? Math.max(0, now - t.sysAt) : null;
+  const battFresh = !!last && battAgeMs !== null && battAgeMs <= maxAgeMs;
+  const sysFresh = !!t.sys && sysAgeMs !== null && sysAgeMs <= maxAgeMs;
+
+  const rawVoltages = battFresh && Array.isArray(last?.voltages) ? last.voltages : [];
+  const invalidCells = rawVoltages.filter((v) => v !== null && v !== undefined && !Number.isFinite(v)).length;
+  const cells = rawVoltages.filter((v) => Number.isFinite(v) && v > 0).map((v) => v / 1000);
+  const packRaw = sysFresh ? t.sys?.voltage_battery : null;
+  const packFieldPresent = packRaw !== null && packRaw !== undefined;
+  const packInvalid = packFieldPresent && !Number.isFinite(Number(packRaw));
+  const packMv = packFieldPresent && !packInvalid ? Number(packRaw) : null;
+  const pack = packMv !== null && packMv > 0 ? packMv / 1000 : null;
+  const current = battFresh && Number.isFinite(last?.current) ? last.current / 100 : null;
+  const remaining = battFresh && Number.isFinite(last?.remaining) ? last.remaining : null;
+
+  if (invalidCells || packInvalid) {
+    return {
+      name,
+      status: FAIL,
+      detail: `电池电压含非有限值：单体非法 ${invalidCells} 项${packInvalid ? '，SYS_STATUS 总压非法' : ''}（nan/inf）——电压采样通路无效`,
+      evidence: { invalidCells, packInvalid, battAgeMs, sysAgeMs },
+    };
+  }
 
   const parts = [];
   if (cells.length) parts.push(`单体 ${cells.map((v) => v.toFixed(2)).join('/')} V（${cells.length} 节）`);
   if (pack !== null) parts.push(`总压 ${pack.toFixed(2)} V`);
   if (current !== null) parts.push(`电流 ${current.toFixed(2)} A`);
   if (remaining !== null && remaining >= 0) parts.push(`电量 ${remaining}%`);
-  if (!parts.length) {
+
+  // 电流/剩余电量不是电压证据；不能只凭辅助字段判电池在位并 PASS。
+  if (!cells.length && pack === null) {
+    const stale = (last && !battFresh) || (t.sys && !sysFresh);
+    if (stale) {
+      return {
+        name,
+        status: WARN,
+        detail: `电池电压数据过期（BATTERY_STATUS ${battAgeMs === null ? '?' : (battAgeMs / 1000).toFixed(1)}s；SYS_STATUS ${sysAgeMs === null ? '?' : (sysAgeMs / 1000).toFixed(1)}s；上限 ${(maxAgeMs / 1000).toFixed(1)}s）——旧数据不得用于 PASS，请刷新链路后复测`,
+        evidence: { battAgeMs, sysAgeMs, current, remaining },
+      };
+    }
     return {
       name,
       status: SKIP,
-      detail: '未收到有效电池数据（BATTERY_STATUS.voltages 与 SYS_STATUS.voltage_battery 均为 0）'
-        + '——该板未接电源模块或无电流采样，无可测项（不是模块故障）',
-      evidence: {},
+      detail: parts.length
+        ? `收到电流/剩余电量等辅助字段（${parts.join('，')}），但没有有效新鲜电压数据；不足以判电池通过`
+        : '未收到有效电池电压（BATTERY_STATUS.voltages 与 SYS_STATUS.voltage_battery 均不可用）——无可判定电压证据',
+      evidence: { battAgeMs, sysAgeMs, current, remaining },
     };
   }
 
@@ -1158,10 +1191,10 @@ export async function testApBattery(conn, state) {
       status: WARN,
       detail: `单体电压超出合理区间 ${th.cellMin.value}~${th.cellMax.value} V：${badCells.map((v) => v.toFixed(2)).join('、')} V`
         + `（${parts.join('，')}）——可能是电池未接或采样异常，请接好电池复测`,
-      evidence: { cells, pack },
+      evidence: { cells, pack, battAgeMs, sysAgeMs },
     };
   }
-  const cellSum = cells.length ? cells.reduce((s, v) => s + v, 0) : null;
+  const cellSum = cells.length ? cells.reduce((sum, v) => sum + v, 0) : null;
   if (pack !== null) {
     if (pack < th.packMin.value || pack > th.packMax.value) {
       return {
@@ -1169,7 +1202,7 @@ export async function testApBattery(conn, state) {
         status: WARN,
         detail: `整包电压 ${pack.toFixed(2)} V 超出合理区间 ${th.packMin.value}~${th.packMax.value} V`
           + `（${parts.join('，')}）——电源模块未接或采样异常`,
-        evidence: { cells, pack },
+        evidence: { cells, pack, battAgeMs, sysAgeMs },
       };
     }
     if (cellSum !== null && cells.length > 1 && Math.abs(cellSum - pack) > th.battCrossTol.value) {
@@ -1178,23 +1211,23 @@ export async function testApBattery(conn, state) {
         status: WARN,
         detail: `两路电压不一致：单体求和 ${cellSum.toFixed(2)} V vs SYS_STATUS 总压 ${pack.toFixed(2)} V`
           + `（差 ${Math.abs(cellSum - pack).toFixed(2)} V > ${th.battCrossTol.value} V）——采样通道不一致，请复测`,
-        evidence: { cells, pack, cellSum },
+        evidence: { cells, pack, cellSum, battAgeMs, sysAgeMs },
       };
     }
   }
-  if (cellSum !== null && !pack) {
+  if (cellSum !== null && pack === null) {
     return {
       name,
       status: PASS,
       detail: `电池在位：单体求和 ${cellSum.toFixed(2)} V（${parts.join('，')}）`,
-      evidence: { cells, cellSum },
+      evidence: { cells, cellSum, battAgeMs, sysAgeMs },
     };
   }
   return {
     name,
     status: PASS,
     detail: `电池在位：${parts.join('，')}`,
-    evidence: { cells, pack, current, remaining },
+    evidence: { cells, pack, current, remaining, battAgeMs, sysAgeMs },
   };
 }
 
