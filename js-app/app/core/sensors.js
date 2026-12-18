@@ -905,6 +905,21 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (Number.isInteger(errorSample?.error_count)) errorCountLatest = errorSample.error_count;
   const baselineDeviceId = s.device_id;
   const latestDeviceId = errorSample?.device_id ?? null;
+  const baselineSampleTimestamp = Number.isFinite(s.timestamp) ? s.timestamp : null;
+  const latestSampleTimestamp = Number.isFinite(errorSample?.timestamp) ? errorSample.timestamp : null;
+  const samePhysicalDevice = Number.isInteger(baselineDeviceId)
+    && Number.isInteger(latestDeviceId) && baselineDeviceId === latestDeviceId;
+  const sampleTimestampFrozen = samePhysicalDevice
+    && baselineSampleTimestamp !== null && latestSampleTimestamp !== null
+    && latestSampleTimestamp === baselineSampleTimestamp;
+  const sampleTimestampRegressed = samePhysicalDevice
+    && baselineSampleTimestamp !== null && latestSampleTimestamp !== null
+    && latestSampleTimestamp < baselineSampleTimestamp;
+  if (sampleTimestampFrozen) {
+    warns.push('两次独立 listener 快照的传感器样本时间戳未前进；疑似数据冻结或驱动未更新，本项仅 WARN 待复测，不直接判硬件损坏');
+  } else if (sampleTimestampRegressed) {
+    warns.push('两次独立 listener 快照的传感器样本时间戳回退；数据连续性未验证，本项仅 WARN 待复测');
+  }
   if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorCountLatest)) {
     const externalChanged = typeof s.is_external === 'boolean'
       && typeof errorSample?.is_external === 'boolean'
@@ -937,6 +952,13 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     instance,
     topic,
     sensorIdentity,
+    sampleTimestamp: {
+      baseline: baselineSampleTimestamp,
+      latest: latestSampleTimestamp,
+      frozen: sampleTimestampFrozen,
+      regressed: sampleTimestampRegressed,
+      evaluated: baselineSampleTimestamp !== null && latestSampleTimestamp !== null && samePhysicalDevice,
+    },
     driverErrorCount: {
       baseline: errorCountBaseline ?? null,
       latest: errorCountLatest,
