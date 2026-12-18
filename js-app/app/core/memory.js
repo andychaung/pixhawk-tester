@@ -342,15 +342,21 @@ export async function testSdCard(conn) {
 
       // 残留清扫（启动恢复的板端等价点：本工具无法在无链路时扫描板上 SD，
       // 故在每次检测入口清扫历史残留；只匹配本程序命名规则）
-      const listing0 = await run('ls /fs/microsd', 3.0);
-      if (!/error|denied|not found|no such|could not/i.test(stripAnsi(listing0 || ''))) {
-        const stale = lines(listing0).filter((l) => /^\.hwdiag_\d{9,14}$/.test(l) && l !== base);
+      const listing0 = stripAnsi(await run('ls /fs/microsd', 3.0) || '');
+      const listingFailed = (value) => /error|denied|not found|no such|could not|timed? ?out|timeout/i.test(value);
+      if (listingFailed(listing0)) {
+        cleanupNotes.push(`历史残留扫描失败（ls /fs/microsd：${listing0.trim() || '无输出'}），旧临时文件是否存在未知`);
+      } else {
+        const stale = lines(listing0).filter((l) => /^\\.hwdiag_\\d{9,14}$/.test(l) && l !== base);
         for (const f of stale) {
-          await run(`rm /fs/microsd/${f}`, 2.0);
-          const after = lines(await run('ls /fs/microsd', 3.0));
-          if (after.includes(f)) {
-            cleanupNotes.push(`历史残留 /fs/microsd/${f} 清理失败，需手工清理`);
+          const rmOut = stripAnsi(await run(`rm /fs/microsd/${f}`, 2.0) || '');
+          const afterOut = stripAnsi(await run('ls /fs/microsd', 3.0) || '');
+          if (listingFailed(afterOut)) {
+            cleanupNotes.push(`历史残留 /fs/microsd/${f} 删除后无法复核（ls：${afterOut.trim() || '无输出'}），清理状态未知`);
+          } else if (lines(afterOut).includes(f)) {
+            cleanupNotes.push(`历史残留 /fs/microsd/${f} 清理失败（rm：${rmOut.trim() || '无输出'}），需手工清理`);
           } else {
+            // 仅在二次目录读取成功且文件不存在时，才记为清理成功。
             staleRemoved += 1;
           }
         }
