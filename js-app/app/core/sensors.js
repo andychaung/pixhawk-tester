@@ -781,7 +781,16 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   const topicRates = table[topic] || {};
   const fails = [];
   const registry = await sensorRegistry(conn);
-  let instMap = await sampleTopic(conn, state, topic);
+  // 同一 topic 的多实例检测会顺序执行；复用首个实例的快照可能在后续实例
+  // 到达时已超过 0.2s。仅当“样本 age + 缓存驻留”仍在门限内才复用，
+  // 否则重新读取整个 topic（所有实例仍来自同一份新快照）。
+  const cachedAt = state?.sensorFetchedAt?.get(topic) ?? null;
+  const cachedSample = state?.sensorCache?.get(topic)?.[instance];
+  const cachedResidenceSec = Number.isFinite(cachedAt) ? Math.max(0, (Date.now() - cachedAt) / 1000) : Infinity;
+  const cachedSampleAge = Number.isFinite(cachedSample?.age) ? cachedSample.age : Infinity;
+  const refreshSnapshot = !cachedSample
+    || cachedSampleAge + cachedResidenceSec > VEC_QUALITY_POLICY.maxAgeSec;
+  let instMap = await sampleTopic(conn, state, topic, { force: refreshSnapshot });
   const model0 = resolveSampleDevice(registry, instMap?.[instance], topic)?.model || '';
   const { min: rateMin, basis, nominal, configured, scale } = rateMinFor(state, topic, instance, kind, model0);
 
@@ -998,6 +1007,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     rateHz: rate,
     policy: VEC_QUALITY_POLICY,
     fetchedAtMs: state?.sensorFetchedAt?.get(topic) ?? null,
+    // 判定快照在实际获取时刻的新鲜度；后续分析耗时不应反向污染已取得的样本。
+    // 下一次实例调用会用当前时刻重新计算缓存驻留，并在超门限时刷新快照。
+    nowMs: state?.sensorFetchedAt?.get(topic) ?? Date.now(),
     windowStats: instMap[instance]?._windowStats || null,
   });
   if (meas) evidence.measurement = meas;
