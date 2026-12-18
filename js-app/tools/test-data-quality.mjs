@@ -254,7 +254,7 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
 
   const baroInf = baroBlock(0).replace('temperature: 30.2', 'temperature: inf');
   const parsedInf = parseListener(baroInf);
-  ok(Number.isInfinite(parsedInf?.[0]?.temperature), 'listener 解析保留 Infinity，不得降格为字段缺失');
+  ok(parsedInf?.[0]?.temperature === Infinity, 'listener 解析保留 Infinity，不得降格为字段缺失');
   const infConn = makeConn({ sensor_baro: baroInf + baroBlock(1, 100750) });
   const infState = makeState({ sensor_baro: { 0: 23, 1: 23 } });
   const bi = await testBaro(infConn, infState, 0);

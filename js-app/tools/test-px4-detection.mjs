@@ -6,7 +6,7 @@
 // 用法：node tools/test-px4-detection.mjs
 
 import { judgeCanDelta, verdictCan, CAN_RESULT_NAME } from '../app/core/can.js';
-import { judgeVecSensor, clearSensorCache, PASS, FAIL, SKIP } from '../app/core/sensors.js';
+import { judgeVecSensor, clearSensorCache, PASS, WARN, FAIL, SKIP } from '../app/core/sensors.js';
 import { testIo, testEthernetPhy, testEthernetPing } from '../app/core/hardware.js';
 
 let pass = 0;
