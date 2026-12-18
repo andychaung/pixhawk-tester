@@ -61,12 +61,20 @@ const DMESG = [
   'bmp388 #1 on I2C bus 2',
 ].join('\n');
 
-function makeConn(listeners) {
+function makeConn(listeners, { freezeTopic = null } = {}) {
+  const calls = new Map();
   return {
     getDmesg: async () => DMESG,
     sendNshCommand: async (cmd) => {
       const m = /^listener (\w+)$/.exec(cmd);
-      return (m && listeners[m[1]]) || '';
+      if (!m) return '';
+      const topic = m[1];
+      const raw = listeners[topic] || '';
+      const count = calls.get(topic) || 0;
+      calls.set(topic, count + 1);
+      if (!raw || topic === freezeTopic) return raw;
+      // Synthetic healthy stream: independent listener snapshots advance platform time.
+      return raw.replace(/timestamp: (\d+)/g, (_all, value) => \`timestamp: \${Number(value) + count * 100000}\`);
     },
   };
 }
@@ -245,6 +253,18 @@ console.log('— 5.5-1/6 关键检测统一质量检查 + 结果可追溯（集�
   eq(r.evidence.measurement.instance, 0, '测量记录 instance');
   eq(r.evidence.measurement.deviceKey, 'sensor_gyro#0', '测量带稳定设备标识');
   ok(r.evidence.measurement.policy?.minSamples === 8, '测量带采样阈值策略');
+
+  // 两次独立快照 device_id 一致但样本 timestamp 不前进 → WARN（不是硬件 FAIL）。
+  const frozenConn = makeConn(
+    { sensor_gyro: gyroBlock(0) + gyroBlock(1) + gyroBlock(2) },
+    { freezeTopic: 'sensor_gyro' },
+  );
+  const frozenState = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const frozen = await judgeVecSensor(frozenConn, frozenState,
+    '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(frozen.status, WARN, '样本时间戳冻结 → WARN 待复测，不判硬件 FAIL');
+  eq(frozen.evidence?.sampleTimestamp?.frozen, true, '冻结证据保留前后相同时间戳');
+  ok(String(frozen.detail).includes('数据冻结'), '冻结原因向操作员说明');
 
   // 气压：PASS 且证据带测量
   const connB = makeConn({ sensor_baro: baroBlock(0) + baroBlock(1, 100750) });
