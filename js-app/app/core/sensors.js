@@ -890,8 +890,8 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
         note = `；两次独立现采均异常（首轮 ${firstTxt} → 复读 ${retryTxt}），不是串口偶发截断或单次转换坏值`;
       } else {
         plaus = [];
-        warns = r2.warns.concat([`首轮快照 ${firstTxt} 判异常，复读 ${r2.valTxt || '正常'} 未复现——`
-          + `疑串口截断/瞬时坏值，未复现不判器件，请静置勿碰复测一次`]);
+        notes = r2.notes.concat([`首轮快照 ${firstTxt} 曾出现异常，独立复读 ${r2.valTxt || '正常'} 未复现；`
+          + `证据不足，不把未复现的一次性异常升级为 WARN/FAIL`]);
       }
     }
   }
@@ -1216,7 +1216,7 @@ export async function testBaro(conn, state, instance) {
           + `不是串口偶发截断或单次转换坏值`;
       } else {
         c.plaus = [];
-        warns.push(`首轮快照 ${firstTxt} 判异常，复读 ${c2.valTxt || '正常'} 未复现——未复现不判器件，请静置复测`);
+        notes.push(`首轮快照 ${firstTxt} 曾出现异常，独立复读 ${c2.valTxt || '正常'} 未复现；证据不足，不把一次性异常升级为 WARN/FAIL`);
       }
     }
   }
