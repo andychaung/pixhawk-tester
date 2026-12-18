@@ -686,7 +686,7 @@ export async function testApImuRate(conn, state) {
       name,
       status: WARN,
       detail: `以下已观测到的 IMU 消息流低于阈值：${slow.map((x) => `${x.id} ${x.rate.toFixed(1)} Hz`).join('、')}（${txt}）；`
-        + '按消息类型分别评估，不以其他流的较高速率覆盖；这是链路/固件流率证据，不单独作为器件故障判据',
+        + '按消息类型分别评估，不以其他流的较高速率覆盖；这是链路/固件流率证据，不是器件判据，不单独作为器件故障判据',
       evidence,
     };
   }
@@ -1026,7 +1026,7 @@ export async function testApSensorBits(conn, state) {
     return {
       name,
       status: WARN,
-      detail: `${head}；health 位图全 0，按 MAVLink 位语义没有任何健康位被置位；无法区分固件未实现上报与传感器未健康，因此标记为未验证，不得据此 PASS 或单独判硬件故障；传感器判据需结合数据流复核`,
+      detail: `${head}；health 位图全 0（固件未上报健康位），按 MAVLink 位语义没有任何健康位被置位；无法区分固件未实现上报与传感器未健康，因此标记为未验证，不得据此 PASS 或单独判硬件故障；传感器判据需结合数据流复核`,
       evidence: { present, enabled, health },
     };
   }
