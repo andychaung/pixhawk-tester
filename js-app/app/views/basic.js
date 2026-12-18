@@ -147,6 +147,7 @@ export function createBasicView(root) {
     pass: makeStat('通过', 'pass'),
     fail: makeStat('失败', 'fail'),
     warn: makeStat('警告', 'warn'),
+    error: makeStat('错误', 'error'),
     skip: makeStat('跳过', 'skip'),
   };
   const runBtn = h('button', { class: 'btn primary', text: '▶ 运行选中' });
@@ -162,7 +163,7 @@ export function createBasicView(root) {
 
   const summaryRow = h('div', { class: 'summary-row' },
     overall,
-    h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.skip.node),
+    h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.error.node, statNodes.skip.node),
     h('div', { class: 'spacer' }),
     h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, trustManageBtn, signerManageBtn, signingStatusNode, stopBtn, runBtn),
   );
@@ -176,6 +177,7 @@ export function createBasicView(root) {
     all: h('button', { class: 'filter-chip active', text: '全部', onclick: () => setFilter('all') }),
     fail: h('button', { class: 'filter-chip', text: '失败', onclick: () => setFilter('fail') }),
     warn: h('button', { class: 'filter-chip', text: '警告', onclick: () => setFilter('warn') }),
+    error: h('button', { class: 'filter-chip', text: '错误', onclick: () => setFilter('error') }),
   };
   const resultCount = h('span', { class: 'muted', style: 'font-size:10.5px', text: '0 项' });
   const invBanner = h('div', { class: 'inv-banner hidden' });   // 设备缺失提示（13.2-4）
@@ -234,7 +236,15 @@ export function createBasicView(root) {
       for (const item of group.items) {
         const input = h('input', { type: 'checkbox', checked: selection.has(item.id) });
         const mini = h('span', { class: 'mini-status' });
-        const row = h('label', { class: 'check-row' }, input, h('span', { class: 'label', text: item.label }), mini);
+        const requirement = h('span', {
+          class: item.required === false ? 'opt-tag' : 'req-tag',
+          text: item.required === false ? '可选' : '必需',
+        });
+        const condition = item.precondition || item.requirement || item.hint || '';
+        const row = h('label', {
+          class: 'check-row',
+          title: condition || group.hint || item.label,
+        }, input, h('span', { class: 'label', text: item.label }), requirement, mini);
         input.addEventListener('change', () => {
           if (input.checked) selection.add(item.id);
           else selection.delete(item.id);
@@ -375,6 +385,7 @@ export function createBasicView(root) {
     statNodes.pass.b.textContent = String(count('PASS'));
     statNodes.fail.b.textContent = String(count('FAIL'));
     statNodes.warn.b.textContent = String(count('WARN'));
+    statNodes.error.b.textContent = String(count('ERROR'));
     statNodes.skip.b.textContent = String(count('SKIP'));
     resultCount.textContent = `${results.length} 项`;
   }
@@ -408,8 +419,9 @@ export function createBasicView(root) {
   function renderResults() {
     clear(tbody);
     let list = results;
-    if (filter === 'fail') list = results.filter((r) => r.status === 'FAIL' || r.status === 'ERROR');
+    if (filter === 'fail') list = results.filter((r) => r.status === 'FAIL');
     else if (filter === 'warn') list = results.filter((r) => r.status === 'WARN');
+    else if (filter === 'error') list = results.filter((r) => r.status === 'ERROR');
     // 不把未执行项目隐藏起来（13.2-5）：跑过一轮后，计划里没有结果的项一律列出
     const unrun = ranOnce ? (plan?.items || []).filter((it) => !results.some((r) => r.id === it.id)) : [];
     if (!list.length && !(filter === 'all' && unrun.length)) {
