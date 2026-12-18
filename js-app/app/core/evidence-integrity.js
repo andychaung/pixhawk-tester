@@ -16,6 +16,7 @@ const KNOWN_EXTENSIONS = new Set([
   'sensor-identity-events@1',
   'profile-inventory-diff@1',
   'execution-plan@1',
+  'manual-review-records@1',
 ]);
 
 function bytesToHex(bytes) {
