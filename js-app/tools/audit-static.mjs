@@ -147,11 +147,11 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
   ok(view.includes('未执行 param save'), '取消确认时记录未执行持久化写入');
 
   const defaults = readCore('registry.js');
-  ok(/id:\\s*'storage:fram'[\\s\\S]{0,160}?default:\\s*true/.test(defaults),
+  ok(/id:\s*'storage:fram'[\s\S]{0,160}?default:\s*true/.test(defaults),
     'FRAM 读取默认勾选');
-  ok(/id:\\s*'storage:sd'[\\s\\S]{0,160}?default:\\s*true/.test(defaults),
+  ok(/id:\s*'storage:sd'[\s\S]{0,160}?default:\s*true/.test(defaults),
     'SD 读取/检测默认勾选');
-  ok(/id:\\s*'storage:write'[\\s\\S]{0,200}?default:\\s*false/.test(defaults),
+  ok(/id:\s*'storage:write'[\s\S]{0,200}?default:\s*false/.test(defaults),
     'FRAM 持久化写入默认关闭');
 }
 
