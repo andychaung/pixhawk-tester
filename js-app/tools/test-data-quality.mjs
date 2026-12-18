@@ -252,7 +252,8 @@ console.log('— 5.5-1/6 关键检测统一质量检查 + 结果可追溯（集�
   eq(r.evidence.measurement.topic, 'sensor_gyro', '测量记录 topic');
   eq(r.evidence.measurement.instance, 0, '测量记录 instance');
   eq(r.evidence.measurement.deviceKey, 'sensor_gyro#0', '测量带稳定设备标识');
-  ok(r.evidence.measurement.policy?.minSamples === 8, '测量带采样阈值策略');
+  eq(r.evidence.measurement.policy?.maxAgeSec, 0.2, '向量传感器新鲜度阈值继承主分支 0.2s');
+  eq(r.evidence.measurement.policy?.minSamples, null, '向量快照不额外引入主分支没有的 8 样本门槛');
 
   // 两次独立快照 device_id 一致但样本 timestamp 不前进 → WARN（不是硬件 FAIL）。
   const frozenConn = makeConn(
@@ -331,13 +332,12 @@ console.log('— 5.5-4 不同设备实例数据不混用（身份字段） —')
 }
 
 // ============================================================================
-console.log('— 5.5-5 采样不足不能被误判为正常 —');
+console.log('— 主分支向量判据不额外引入 8 样本硬门槛 —');
 {
   const conn = makeConn({ sensor_gyro: gyroBlock(0, 0.0012, -0.0008, 0.0021, { samples: 4 }) + gyroBlock(1) + gyroBlock(2) });
   const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
   const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  eq(r.status, SKIP, '样本数 4 < 8 → SKIP（不判正常）');
-  ok(String(r.detail).includes('采样不足'), `结论写明采样不足（${r.detail.slice(0, 50)}…）`);
+  eq(r.status, PASS, '主分支按单快照字段/新鲜度/发布率判定，不因额外 8 样本门槛误报 SKIP');
 }
 
 // ============================================================================
