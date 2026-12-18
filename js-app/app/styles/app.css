@@ -1146,3 +1146,14 @@ html[data-theme="light"] .results-head { background: rgba(247, 250, 253, .9); }
   .group-head .g-hint { order: 3; flex-basis: 100%; margin-left: 5px; }
   .group-head .g-count { margin-left: auto; }
 }
+
+
+/* Final compact-layout tuning for expanded result taxonomy. */
+.group-head { cursor: default; }
+.group-head button { cursor: pointer; }
+@media (max-width: 760px) {
+  .results-head { flex-wrap: wrap; align-items: center; }
+  .results-head h3 { margin-right: 4px; }
+  .results-head .spacer { flex: 1 1 8px; }
+  .filter-chip { flex: 0 0 auto; }
+}
