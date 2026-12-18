@@ -37,7 +37,7 @@
         </button>
       </nav>
 
-      <div class="conn-summary" id="connSummary">
+      <div class="conn-summary" id="connSummary" role="status" aria-live="polite" aria-atomic="true">
         <span class="conn-dot" id="connDot"></span>
         <div class="conn-text">
           <b id="connTitle">未连接</b>
@@ -61,15 +61,15 @@
     <footer class="statusbar">
       <span class="status-left">
         <span class="status-dot" id="statusDot"></span>
-        <span id="statusMsg">就绪</span>
+        <span id="statusMsg" aria-live="polite" aria-atomic="true">就绪</span>
       </span>
-      <span class="status-meta" id="statusMeta">判据 R14 · 2026.10.24</span>
+      <span class="status-meta" id="statusMeta">判据版本读取中…</span>
     </footer>
   </div>
 
   <div id="modalRoot"></div>
   <div id="pickerRoot"></div>
-  <div id="toastRoot"></div>
+  <div id="toastRoot" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="renderer.js"></script>
 </body>
