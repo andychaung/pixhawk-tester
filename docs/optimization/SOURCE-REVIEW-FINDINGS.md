@@ -167,7 +167,7 @@
 
 
 ### SRC-P1-16：证据 JSON 版本兼容与完整性校验
-- 新增 `core/evidence-integrity.js`：导出时对 `pixhawk-tester/evidence@1` payload（不含 integrity 字段）计算 SHA-256，并将算法、摘要范围、摘要值和生成时间写入 integrity 元数据。
+- 新增 `core/evidence-integrity.js`：导出时对 `pixhawk-tester/evidence@1` payload（不含 integrity 字段）计算 SHA-256，并将算法、摘要范围、摘要值；报告生成时间由 payload.generatedAt 提供写入 integrity 元数据。
 - 增加证据 JSON 选择文件校验入口：验证 schema、必需字段、items 的 id/status、summary.total 与 items 数量一致性，并校验 SHA-256。
 - 旧版 evidence@1 缺少 integrity 时仍可解析并读取摘要，但返回 `LEGACY_UNVERIFIED`，绝不伪装成校验通过；未知 schema/扩展、结构错误、摘要不匹配和 Web Crypto 不可用均分别标记。
 - SHA-256 只用于检测内容变化，不是数字签名，不能证明报告作者身份或设备真实性；TXT 报告明确不属于摘要覆盖范围。
