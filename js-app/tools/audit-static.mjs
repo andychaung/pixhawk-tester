@@ -172,8 +172,9 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
   const reportBuilder = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'core', 'report-builder.js'), 'utf8');
   const reportView = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'views', 'report.js'), 'utf8');
   const session = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'ui', 'session.js'), 'utf8');
-  ok(sensors.includes('sampleTimestampFrozen') && sensors.includes('疑似数据冻结'),
-    'IMU 样本时间戳不前进时降级 WARN 并留证');
+  ok(sensors.includes('sampleTimestampFrozen') && sensors.includes('continuityUnverified')
+    && sensors.includes('时间戳连续性未验证'),
+    'IMU 时间戳连续性证据不足时 SKIP，不把不确定性标成 WARN/PASS');
   ok(reportBuilder.includes('verifySealedReport') && reportBuilder.includes('canonical-json(report_without_hashes)'),
     '报告 SHA-256 可复核且摘要范围明确');
   ok(reportBuilder.includes('profileInventory') && reportBuilder.includes('sensorIdentity') && reportBuilder.includes('executionPlan'),
@@ -192,8 +193,14 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
   const apj = readCore('ap-judge.js');
   const apt = readCore('ap-tests.js');
   const telemetry = readCore('ap-telemetry.js');
-  ok(sensors.includes('finite(t)') && sensors.includes('NaN/±Infinity'),
-    'PX4 温度只接受有限值，NaN/Infinity 不降格为缺失');
+  ok(sensors.includes('TEMP_CAPABLE_MODELS')
+    && sensors.includes('TEMP_REQUIRED_FOR_PUBLICATION_MODELS')
+    && sensors.includes("'BMI088'")
+    && sensors.includes("'ICM-42688-P'")
+    && sensors.includes("'ICM-42670-P'")
+    && sensors.includes("'BMP388'")
+    && sensors.includes("values: model0 === 'BMP388' ? [s.pressure, s.temperature] : [s.pressure]"),
+    'PX4 温度能力与必需字段按具体驱动型号判定，不一刀切');
   ok(telemetry.includes('function temperature('),
     'MAVLink 温度采集保留 NaN/Infinity 原始非法值');
   ok(apj.includes('imuInvalid') && apj.includes('baroInvalid'),
