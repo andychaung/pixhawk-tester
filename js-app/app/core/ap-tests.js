@@ -1140,8 +1140,8 @@ export async function testApBootState(conn, state) {
   if (!sum.total) {
     return {
       name,
-      status: PASS,
-      detail: '未收到固件文本消息（STATUSTEXT）——固件未输出开机自检文本，不影响器件判定',
+      status: WARN,
+      detail: '未收到固件文本消息（STATUSTEXT）——开机自检文本证据缺失，可能是固件未输出或 MAVLink 流未配置；本项未验证，不据此判硬件故障',
       evidence: { total: 0 },
     };
   }
