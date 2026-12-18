@@ -1116,15 +1116,16 @@ export function createBasicView(root) {
   function sensorIdentitySnapshot() {
     const inventory = Object.values(ctx.state?.sensorIdentityInventory || {});
     const historyMap = ctx.state?.sensorIdentityHistory;
-    const history = historyMap instanceof Map ? [...historyMap.values()] : [];
-    const uniqueHistory = [...new Map(history.map((x) => [x.slotKey, x])).values()];
+    const latestBySlot = historyMap instanceof Map ? [...historyMap.values()] : [];
+    const changes = Array.isArray(ctx.state?.sensorIdentityEvents) ? ctx.state.sensorIdentityEvents : [];
     return {
       total: inventory.length,
       identifiedByDeviceId: inventory.filter((x) => Number.isInteger(x.deviceId)).length,
       unidentified: inventory.filter((x) => !x.physicalToken).length,
-      changedSlots: uniqueHistory.filter((x) => x.identityChangedSincePreviousObservation).length,
+      changedSlots: new Set(changes.map((x) => x.slotKey)).size,
       inventory,
-      history: uniqueHistory,
+      latestBySlot,
+      changes,
     };
   }
 
@@ -1193,11 +1194,14 @@ export function createBasicView(root) {
       if (!diff.confirmed && diff.note) lines.push(`  未确认原因：${diff.note}`);
     }
     const identity = sensorIdentitySnapshot();
-    lines.push(`传感器身份清单：${identity.total} 路；device_id 已识别 ${identity.identifiedByDeviceId} 路；身份未知 ${identity.unidentified} 路；会话内身份变化 ${identity.changedSlots} 路`);
+    lines.push(`传感器身份清单：${identity.total} 路；device_id 已识别 ${identity.identifiedByDeviceId} 路；身份未知 ${identity.unidentified} 路；会话内身份变化 ${identity.changes.length} 次`);
     for (const x of identity.inventory) {
       const bus = x.bus ? `${x.bus.type || '?'}${x.bus.number ?? '?'}${x.bus.address ? '@' + x.bus.address : ''}` : '总线未知';
       lines.push(`  ${x.topic}#${x.instance}：device_id=${x.deviceId ?? '未知'}；${x.model || x.driver || '型号未知'}；${bus}；${x.isExternal === null ? '内外置未知' : x.isExternal ? '外置' : '内置'}；Profile=${x.profileInventoryStatus || '未比对'}`);
-      if (x.identityChangedSincePreviousObservation) lines.push(`    身份变化：前序 device_id=${x.previous?.deviceId ?? '未知'}；当前身份未与前序历史合并`);
+      if (x.identityChangedSincePreviousObservation) lines.push(`    最近一次观测身份变化：前序 device_id=${x.previous?.deviceId ?? '未知'}；当前身份未与前序历史合并`);
+    }
+    for (const event of identity.changes) {
+      lines.push(`  身份变化事件 ${event.at}：${event.slotKey}；device_id ${event.previous?.deviceId ?? '未知'} → ${event.current?.deviceId ?? '未知'}；型号 ${event.previous?.model || '未知'} → ${event.current?.model || '未知'}`);
     }
     if (ctx.state?.reportSession) {
       lines.push(`检测会话：${ctx.state.reportSession.sessionId}；开始 ${ctx.state.reportSession.startedAt}；结束 ${ctx.state.reportSession.endedAt || '未收口'}`);
