@@ -76,7 +76,9 @@ export async function testIo(conn) {
   if (fmuState === null) warns.push('响应缺少 status_fmu_initialized，FMU↔IO 接口状态未验证');
   else if (fmuState === false) fails.push('FMU↔IO 接口明确报告未建立 (status_fmu_initialized=false)');
   else if (fmuState === undefined) warns.push(`status_fmu_initialized 值无法识别（${fmuInit}），接口状态未验证`);
-  if (pwmErr !== null && /^(true|1)$/i.test(pwmErr)) fails.push('IO 报 PWM 故障 (alarm_pwm_error=True)');
+  if (pwmErr === null) warns.push('响应缺少 alarm_pwm_error，PWM 告警状态未验证');
+  else if (/^(true|1)$/i.test(pwmErr)) fails.push('IO 报 PWM 故障 (alarm_pwm_error=True)');
+  else if (!/^(false|0)$/i.test(pwmErr)) warns.push(`alarm_pwm_error 值无法识别（${pwmErr}），PWM 告警状态未验证`);
   if (armSync !== null && armSync.toLowerCase() !== 'true') warns.push('FMU/IO 解锁状态未同步');
   const detail = `protocol=${protocol} hardware=${hardware} bootloader=${bootloader} IO_FW_CRC=${crc}`;
   if (fails.length) return { name, status: FAIL, detail: `${fails.join('；')}（${detail}）` };
