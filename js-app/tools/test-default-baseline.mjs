@@ -43,5 +43,20 @@ for (const id of DEFAULT_BASELINE_OPTIONAL_IDS) {
   }
 }
 
+// ZettaTree V6X Profile declares three magnetometers, but master defaults only #1.
+const profiled = buildPlan({
+  confirmed: true, source: 'profile-regression-fixture',
+  gyro: 3, accel: 3, mag: 3, baro: 2, gps: 2, battery: 1,
+  profileId: 'zettatree-v6x',
+  instances: { gyro: [0, 1, 2], accel: [0, 1, 2], mag: [0, 1, 2], baro: [0, 1], gps: [0, 1], battery: [0] },
+}, { firmware: 'px4' });
+const profiledSelected = [...defaultSelection(profiled.items)];
+check(JSON.stringify(profiledSelected) === JSON.stringify(DEFAULT_BASELINE_SELECTED_IDS),
+  `Profile 模式默认项目仍严格等于 master 清单；实际 ${profiledSelected.join(',')}`);
+for (const id of ['mag:1', 'mag:2']) {
+  const item = profiled.items.find((x) => x.id === id);
+  check(item?.default === false && item?.required === false, `${id} 不因 Profile 声明而进入默认必测集`);
+}
+
 console.log(`默认测试基线 ${DEFAULT_BASELINE_VERSION}: 通过 ${pass} / 失败 ${fail}`);
 if (fail) process.exit(1);
