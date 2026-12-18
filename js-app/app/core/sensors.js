@@ -1378,6 +1378,9 @@ export async function testGps(conn, state, instance) {
     source: state?.apTelemetry ? 'MAVLINK' : 'PX4_LISTENER',
     topic: 'sensor_gps',
     instance,
+    // GPS 质量门只评估新鲜度/连续性；GPS 的 fix/坐标字段按 GPS 自身规则读取，
+    // 不把通用 listener 解析到的 x/y/z/temperature 等非 GPS 必需字段混入有效性判定。
+    values: [],
     rateHz: rate,
     policy: GPS_QUALITY_POLICY,
     fetchedAtMs: state?.sensorFetchedAt?.get('sensor_gps') ?? null,
