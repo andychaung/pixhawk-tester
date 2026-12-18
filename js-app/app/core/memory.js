@@ -194,7 +194,7 @@ export async function testParamStoreReadable(conn, state) {
   }
   const t = await bsondumpTrace(conn, PARAM_FILE);
   if (t.noOutput) return { name, status: FAIL, detail: 'bsondump 无输出（主分支默认必测项无法取得有效结果）' };
-  if (!t.available) return { name, status: WARN, detail: '本固件没有 bsondump 命令，参数包可读性无法判定' };
+  if (!t.available) return { name, status: SKIP, detail: '本固件没有 bsondump 命令，参数包可读性未验证（不判 PASS/FAIL）' };
   if (!t.opened) {
     return { name, status: FAIL, detail: `${PARAM_FILE} 打不开（FRAM 未被固件挂载：器件未焊/供电异常/`
       + `MTD manifest 不匹配）；bsondump 原样输出：${enumerateAll(t.raw)}` };
@@ -241,7 +241,7 @@ export async function testFramWriteRoundtrip(conn) {
       evidence: { phase: 'snapshot', snapshot: null, persistentWrite: false } };
   }
   if (!t0.available) {
-    return { name, status: WARN, detail: '本固件没有 bsondump 命令：无法用内容校验确认写通路，本项不做盲写',
+    return { name, status: SKIP, detail: '本固件没有 bsondump 命令：写通路无法安全验证，本项跳过（不做盲写）',
       evidence: { phase: 'snapshot', snapshot: null, persistentWrite: false } };
   }
   if (!t0.opened) {
