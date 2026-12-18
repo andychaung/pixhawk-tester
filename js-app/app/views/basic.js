@@ -1360,6 +1360,20 @@ export function createBasicView(root) {
   async function buildEvidenceJson() {
     const fw = ctx.state?.firmware;
     const execution = executionPlanSnapshot();
+    const resultCounts = {
+      fail: results.filter((r) => r.status === 'FAIL').length,
+      error: results.filter((r) => r.status === 'ERROR').length,
+      warn: results.filter((r) => r.status === 'WARN').length,
+      skip: results.filter((r) => r.status === 'SKIP').length,
+      notRun: execution.filter((x) => x.executionStatus === 'NOT_RUN').length,
+      notSelected: execution.filter((x) => x.executionStatus === 'NOT_SELECTED').length,
+      unknown: results.filter((r) => !['PASS', 'FAIL', 'WARN', 'SKIP', 'ERROR'].includes(r.status)).length,
+    };
+    const verdict = resultCounts.fail ? 'FAIL'
+      : resultCounts.error ? 'ERROR'
+        : resultCounts.warn ? 'WARN'
+          : (resultCounts.skip + resultCounts.notRun + resultCounts.notSelected + resultCounts.unknown) ? 'INCOMPLETE'
+            : 'PASS';
     const payload = {
       schema: 'pixhawk-tester/evidence@1',
       schemaExtensions: ['sensor-identity-inventory@1', 'profile-inventory-diff@1', 'execution-plan@1'],
@@ -1383,9 +1397,11 @@ export function createBasicView(root) {
         fail: results.filter((r) => r.status === 'FAIL').length,
         warn: results.filter((r) => r.status === 'WARN').length,
         skip: results.filter((r) => r.status === 'SKIP').length,
-        error: results.filter((r) => r.status === 'ERROR').length,
-        notRun: execution.filter((x) => x.executionStatus === 'NOT_RUN').length,
-        notSelected: execution.filter((x) => x.executionStatus === 'NOT_SELECTED').length,
+        error: resultCounts.error,
+        notRun: resultCounts.notRun,
+        notSelected: resultCounts.notSelected,
+        unknown: resultCounts.unknown,
+        verdict,
       },
       sensorMatrix: sensorMatrix(),
       bootNoise: bootNoise(),
