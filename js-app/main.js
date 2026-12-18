@@ -72,6 +72,26 @@ function validateEvidenceTrustStore(store) {
 function evidenceTrustMacKeyPath() {
   return path.join(app.getPath('userData'), 'evidence-trust-mac-key.bin');
 }
+async function evidenceSafeStorageAvailable() {
+  try {
+    if (!safeStorage || typeof safeStorage.isAsyncEncryptionAvailable !== 'function') return false;
+    if (!await safeStorage.isAsyncEncryptionAvailable()) return false;
+    if (process.platform === 'linux') {
+      const backend = safeStorage.getSelectedStorageBackend?.();
+      if (!backend || backend === 'basic_text' || backend === 'unknown') return false;
+    }
+    return true;
+  } catch (_) { return false; }
+}
+async function decryptEvidenceTrustSecret(keyFile) {
+  const encrypted = await fsp.readFile(keyFile, 'utf8');
+  const decrypted = await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'));
+  if (decrypted.shouldReEncrypt) {
+    const rotated = await safeStorage.encryptStringAsync(decrypted.result);
+    await atomicWriteEvidenceFile(keyFile, rotated.toString('base64'));
+  }
+  return decrypted.result;
+}
 async function atomicWriteEvidenceFile(file, data) {
   await fsp.mkdir(path.dirname(file), { recursive: true });
   const temp = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
@@ -100,8 +120,13 @@ async function readEvidenceTrustStore() {
   let encryptedSecret;
   try { encryptedSecret = await fsp.readFile(keyFile, 'utf8'); }
   catch (_) { throw new Error('可信公钥完整性密钥缺失；拒绝使用或重置清单'); }
-  if (!safeStorage || !safeStorage.isEncryptionAvailable()) throw new Error('系统安全存储不可用，无法验证可信公钥清单完整性');
-  const secret = safeStorage.decryptString(Buffer.from(encryptedSecret, 'base64'));
+  if (!await evidenceSafeStorageAvailable()) throw new Error('系统安全存储不可用或 Linux 使用不安全的 basic_text 后端，无法验证可信公钥清单完整性');
+  const decrypted = await safeStorage.decryptStringAsync(Buffer.from(encryptedSecret, 'base64'));
+  const secret = decrypted.result;
+  if (decrypted.shouldReEncrypt) {
+    const rotated = await safeStorage.encryptStringAsync(secret);
+    await atomicWriteEvidenceFile(keyFile, rotated.toString('base64'));
+  }
   const envelope = JSON.parse(raw);
   const store = validateEvidenceTrustStore(envelope && envelope.store);
   if (!envelope.integrity || envelope.integrity.algorithm !== 'HMAC-SHA256' || typeof envelope.integrity.mac !== 'string' || !/^[a-f0-9]{64}$/.test(envelope.integrity.mac)) {
@@ -114,18 +139,18 @@ async function readEvidenceTrustStore() {
 }
 async function writeEvidenceTrustStore(store) {
   const valid = validateEvidenceTrustStore(store);
-  if (!safeStorage || !safeStorage.isEncryptionAvailable()) throw new Error('系统安全存储不可用；不能安全维护可信公钥清单');
+  if (!await evidenceSafeStorageAvailable()) throw new Error('系统安全存储不可用或 Linux 使用不安全的 basic_text 后端；不能安全维护可信公钥清单');
   const file = evidenceTrustStorePath();
   const keyFile = evidenceTrustMacKeyPath();
   let secret;
   try {
-    secret = safeStorage.decryptString(Buffer.from(await fsp.readFile(keyFile, 'utf8'), 'base64'));
+    secret = await decryptEvidenceTrustSecret(keyFile);
   } catch (err) {
     if (!err || err.code !== 'ENOENT') throw new Error('无法解密可信公钥完整性密钥；拒绝重置信任清单');
     try { await fsp.access(file); throw new Error('可信公钥清单存在但完整性密钥缺失；拒绝覆盖'); }
     catch (accessErr) { if (!accessErr || accessErr.code !== 'ENOENT') throw accessErr; }
     secret = crypto.randomBytes(32).toString('base64');
-    await atomicWriteEvidenceFile(keyFile, safeStorage.encryptString(secret).toString('base64'));
+    await atomicWriteEvidenceFile(keyFile, (await safeStorage.encryptStringAsync(secret)).toString('base64'));
   }
   const envelope = { store: valid, integrity: { algorithm: 'HMAC-SHA256', mac: evidenceTrustMac(valid, secret) } };
   await atomicWriteEvidenceFile(file, JSON.stringify(envelope, null, 2) + String.fromCharCode(10));
@@ -1575,8 +1600,7 @@ function registerIpc() {
     if (!mainWindow || event.sender !== mainWindow.webContents) {
       return { ok: false, state: 'UNAUTHORIZED_CALLER', signingEnabled: false };
     }
-    let secureStorageAvailable = false;
-    try { secureStorageAvailable = Boolean(safeStorage && safeStorage.isEncryptionAvailable()); } catch (_) {}
+    const secureStorageAvailable = await evidenceSafeStorageAvailable();
     try {
       const store = await readEvidenceTrustStore();
       const summary = evidenceTrustSummary(store);
