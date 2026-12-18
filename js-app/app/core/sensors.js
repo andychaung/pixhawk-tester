@@ -388,9 +388,15 @@ async function refreshStaleSnapshot(conn, state, topic, instance, initialMap, ma
     if (attempt === FRESHNESS_REFRESH_ATTEMPTS || ageSec === null) break;
     if (Number.isFinite(sample?.ts)) previousTimestamp = sample.ts;
     await new Promise((resolve) => setTimeout(resolve, FRESHNESS_REFRESH_INTERVAL_MS));
-    map = await sampleTopic(conn, state, topic, { force: true });
-    sample = map?.[instance];
-    if (!sample) break;
+    const nextMap = await sampleTopic(conn, state, topic, { force: true });
+    const nextSample = nextMap?.[instance];
+    if (!nextSample) {
+      attempts.push({ attempt: attempt + 1, ageSec: null, timestamp: null,
+        timestampAdvanced: false, missingInstance: true });
+      break;
+    }
+    map = nextMap;
+    sample = nextSample;
   }
   return { map, attempts, refreshed: attempts.length > 1, fresh: false };
 }
