@@ -719,7 +719,14 @@ async function fetchParams(t, conn, timeoutMs) {
   const received = [...t.params.entries()]
     .filter(([, p]) => (p.lastAt || 0) >= requestAt)
     .map(([id, p]) => ({ id, ...p }));
-  return { received, declared: t.paramCount, requestAt };
+  const declared = t.paramCount;
+  const indexes = new Set(received.map((p) => p.index).filter(Number.isInteger)
+    .filter((i) => i >= 0 && Number.isInteger(declared) && i < declared));
+  const indexedCount = received.filter((p) => Number.isInteger(p.index)).length;
+  const missingIndexes = Number.isInteger(declared) && declared > 0 && indexedCount > 0
+    ? Array.from({ length: declared }, (_, i) => i).filter((i) => !indexes.has(i))
+    : null;
+  return { received, declared, requestAt, indexes: [...indexes].sort((a, b) => a - b), missingIndexes };
 }
 
 export async function testApParams(conn, state) {
@@ -746,13 +753,15 @@ export async function testApParams(conn, state) {
       evidence: { received: 0, declared, timeoutMs, transportOnly: true },
     };
   }
-  if (declared && got < declared) {
+  if (declared && (got < declared || (r.missingIndexes && r.missingIndexes.length))) {
+    const missing = r.missingIndexes;
     return {
       name,
       status: WARN,
-      detail: `参数区未读全：收到 ${got} 项，固件声明 ${declared} 项——可能是链路慢（等待时间不足）`
-        + '或参数区读取异常；请延长等待/复测，若始终读不满按存储异常处理',
-      evidence: { received: got, declared },
+      detail: `参数区尚未证明完整：收到 ${got} 项，固件声明 ${declared} 项`
+        + (missing ? `；按 param_index 发现缺失索引 ${missing.length} 项（前 20 项：${missing.slice(0, 20).join(', ')}）` : '')
+        + '；当前仅完成缺项定位，未自动补读（连接层尚无已确认的 PARAM_REQUEST_READ API）；可能是链路丢包/等待不足，不直接判存储器硬件故障',
+      evidence: { received: got, declared, indexedCount: r.indexes?.length || 0, missingIndexes: missing, completenessVerified: false },
     };
   }
   if (declared && got > declared) {
