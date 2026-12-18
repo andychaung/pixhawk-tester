@@ -1282,6 +1282,7 @@ export function createBasicView(root) {
       sensorIdentityHistory: ctx.state.sensorIdentityHistory instanceof Map
         ? new Map(ctx.state.sensorIdentityHistory) : ctx.state.sensorIdentityHistory,
       sensorIdentityEvents: [...(ctx.state.sensorIdentityEvents || [])],
+      manualReviewRecords: [...(ctx.state.manualReviewRecords || [])],
       reportSession: ctx.state.reportSession
         ? { ...ctx.state.reportSession, meta: { ...(ctx.state.reportSession.meta || {}) } } : null,
     };
