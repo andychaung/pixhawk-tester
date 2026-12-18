@@ -138,6 +138,8 @@ function parseSample(block) {
     s.device_type = null;
     s.device_desc = '';
   }
+  const ext = /is_external:\s*(true|false|1|0)/i.exec(block);
+  s.is_external = ext ? /^(true|1)$/i.test(ext[1]) : null;
   const ec = /error_count:\s*(\d+)/.exec(block);
   s.error_count = ec ? Number(ec[1]) : null;
   const clip = /clip_counter:\s*\[([^\]]*)\]/.exec(block);
@@ -885,19 +887,29 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   // error_count is cumulative since driver start; compare two fresh snapshots,
   // never treat a historical non-zero total as a fault from this test window.
   let errorDelta = null;
-  let errorCountBaseline = state?.apTelemetry ? null : s.error_count;
+  const errorCountBaseline = state?.apTelemetry ? null : s.error_count;
   let errorCountLatest = null;
   let errorCountReset = false;
+  let errorIdentityMatched = false;
   const errorSnapshot = state?.apTelemetry ? null : await conn.sendNshCommand(`listener ${topic}`, { timeout: 6.0 }).then(parseListener).catch(() => null);
   const errorSample = errorSnapshot?.[instance];
   if (Number.isInteger(errorSample?.error_count)) errorCountLatest = errorSample.error_count;
+  const baselineDeviceId = s.device_id;
+  const latestDeviceId = errorSample?.device_id ?? null;
   if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorCountLatest)) {
-    if (errorCountLatest >= errorCountBaseline) {
-      errorDelta = errorCountLatest - errorCountBaseline;
-      if (errorDelta > 0) warns.push(`本次检测窗口驱动 error_count 增加 ${errorDelta}（${errorCountBaseline} → ${errorCountLatest}）；提示驱动/总线读失败，不单凭累计计数判器件损坏`);
+    if (Number.isInteger(baselineDeviceId) && Number.isInteger(latestDeviceId) && baselineDeviceId !== latestDeviceId) {
+      warns.push(`两次 listener 快照器件身份变化（device_id ${baselineDeviceId} → ${latestDeviceId}）；不跨设备比较 error_count`);
+    } else if (!Number.isInteger(baselineDeviceId) || !Number.isInteger(latestDeviceId)) {
+      warns.push('两次 listener 快照缺少可匹配的 device_id；error_count 增量未评估');
     } else {
-      errorCountReset = true;
-      warns.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量不可判定`);
+      errorIdentityMatched = true;
+      if (errorCountLatest >= errorCountBaseline) {
+        errorDelta = errorCountLatest - errorCountBaseline;
+        if (errorDelta > 0) warns.push(`本次检测窗口驱动 error_count 增加 ${errorDelta}（${errorCountBaseline} → ${errorCountLatest}）；提示驱动/总线读失败，不单凭累计计数判器件损坏`);
+      } else {
+        errorCountReset = true;
+        warns.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量不可判定`);
+      }
     }
   }
 
@@ -910,6 +922,11 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       latest: errorCountLatest,
       delta: errorDelta,
       resetObserved: errorCountReset,
+      baselineDeviceId: baselineDeviceId ?? null,
+      latestDeviceId,
+      identityMatched: errorIdentityMatched,
+      baselineIsExternal: s.is_external ?? null,
+      latestIsExternal: errorSample?.is_external ?? null,
       evaluated: errorDelta !== null,
     },
     metric: metric || '',
@@ -1122,10 +1139,48 @@ export async function testBaro(conn, state, instance) {
   const p = s.pressure;
   const tTxt = (t !== null && t !== undefined && Number.isFinite(t)) ? `, Temp: ${t.toFixed(2)} C` : '';
   const detail = (p !== null && p !== undefined) ? `${rate} Hz, ${(p / 100).toFixed(2)} hPa${tTxt}` : `${rate} Hz`;
+  const errorSnapshot = await conn.sendNshCommand('listener sensor_baro', { timeout: 6.0 })
+    .then(parseListener).catch(() => null);
+  const errorSample = errorSnapshot?.[instance];
+  const errorCountBaseline = s.error_count;
+  const errorCountLatest = Number.isInteger(errorSample?.error_count) ? errorSample.error_count : null;
+  const baselineDeviceId = s.device_id;
+  const latestDeviceId = errorSample?.device_id ?? null;
+  let errorDelta = null;
+  let errorCountReset = false;
+  let errorIdentityMatched = false;
+  if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorCountLatest)) {
+    if (Number.isInteger(baselineDeviceId) && Number.isInteger(latestDeviceId) && baselineDeviceId !== latestDeviceId) {
+      warns.push(`两次 listener 快照器件身份变化（device_id ${baselineDeviceId} → ${latestDeviceId}）；不跨设备比较 error_count`);
+    } else if (!Number.isInteger(baselineDeviceId) || !Number.isInteger(latestDeviceId)) {
+      warns.push('两次 listener 快照缺少可匹配的 device_id；error_count 增量未评估');
+    } else {
+      errorIdentityMatched = true;
+      if (errorCountLatest >= errorCountBaseline) {
+        errorDelta = errorCountLatest - errorCountBaseline;
+        if (errorDelta > 0) warns.push(`本次检测窗口驱动 error_count 增加 ${errorDelta}（${errorCountBaseline} → ${errorCountLatest}）；提示驱动/总线读失败，不单凭累计计数判器件损坏`);
+      } else {
+        errorCountReset = true;
+        warns.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量不可判定`);
+      }
+    }
+  }
   const evidence = {
     kind: 'baro',
     instance,
     topic: 'sensor_baro',
+    driverErrorCount: {
+      baseline: errorCountBaseline ?? null,
+      latest: errorCountLatest,
+      delta: errorDelta,
+      resetObserved: errorCountReset,
+      baselineDeviceId: baselineDeviceId ?? null,
+      latestDeviceId,
+      identityMatched: errorIdentityMatched,
+      baselineIsExternal: s.is_external ?? null,
+      latestIsExternal: errorSample?.is_external ?? null,
+      evaluated: errorDelta !== null,
+    },
     metric: (p !== null && p !== undefined && Number.isFinite(p)) ? `${p.toFixed(1)} Pa` : '',
     peerMode: c.peer?.mode || '',
     peerNote: c.peer?.note || '',
