@@ -266,6 +266,10 @@ export async function testFramWriteRoundtrip(conn) {
       evidence: { phase: 'save', snapshot: bsonSummary(t0), saveFailedLines: badLines, persistentWrite: true } };
   }
   const t1 = await bsondumpTrace(conn, PARAM_FILE);
+  if (t1.noOutput) {
+    return { name, status: WARN, detail: 'param save 后 bsondump 无输出；写后内容无法读取，不能区分链路异常与存储故障，需重新连接复核',
+      evidence: { phase: 'reread', snapshot: bsonSummary(t0), reread1: bsonSummary(t1), persistentWrite: true } };
+  }
   if (!t1.eoo || t1.decoded === null || t1.docSize !== t1.decoded) {
     const brk = t1.nodes.length ? t1.nodes[t1.nodes.length - 1] : '?';
     const nodesTxt = t1.nodes.length ? `，已解出节点（${t1.nodes.length} 个）: ${t1.nodes.join(', ')}` : '';
@@ -275,6 +279,10 @@ export async function testFramWriteRoundtrip(conn) {
     evidence: { phase: 'reread', snapshot: bsonSummary(t0), reread1: bsonSummary(t1), persistentWrite: true } };
   }
   const t2 = await bsondumpTrace(conn, PARAM_FILE);
+  if (t2.noOutput) {
+    return { name, status: WARN, detail: '第二次独立复读 bsondump 无输出；无法完成稳定性比对，需重新连接复核，不据此判 FRAM 故障',
+      evidence: { phase: 'reread', snapshot: bsonSummary(t0), reread1: bsonSummary(t1), reread2: bsonSummary(t2), persistentWrite: true } };
+  }
   if (!t2.eoo || t2.docSize !== t1.docSize || t2.decoded !== t1.decoded
     || t2.nodes.join(',') !== t1.nodes.join(',')) {
     let diffNote = '';
