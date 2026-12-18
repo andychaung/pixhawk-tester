@@ -80,6 +80,24 @@ function makeConn(listeners, { freezeTopic = null } = {}) {
   };
 }
 
+
+function makeSequencedConn(sequences) {
+  const calls = new Map();
+  return {
+    getDmesg: async () => DMESG,
+    sendNshCommand: async (cmd) => {
+      const m = /^listener (\\w+)$/.exec(cmd);
+      if (!m) return '';
+      const topic = m[1];
+      const seq = sequences[topic] || [];
+      const count = calls.get(topic) || 0;
+      calls.set(topic, count + 1);
+      const raw = seq[Math.min(count, seq.length - 1)] || '';
+      return raw.replace(/timestamp: (\\d+)/g,
+        (_all, value) => 'timestamp: ' + (Number(value) + count * 100000));
+    },
+  };
+}
 function makeState(rates) {
   const s = { hwVersion: '0x003', imuGyroRateMax: 400, uorbTop: rates };
   clearSensorCache(s);
@@ -408,6 +426,39 @@ console.log('— 5.5-3 超龄缓存自动刷新 —');
   eq(r.evidence?.measurement?.qualityStatus, QualityStatus.VALID, '刷新后质量 VALID');
   ok(r.evidence?.measurement?.ageSec <= 0.2, '刷新后测量年龄回到 0.2s 门限内');
 }
+// ============================================================================
+console.log('— 5.5-3A 新鲜度超限后等待下一帧并有限重读 —');
+{
+  const stale = gyroBlock(1, 0.0012, -0.0008, 0.0021, { age: '0.26', deviceType: '0x66', bus: 2 });
+  const fresh = gyroBlock(1, 0.0012, -0.0008, 0.0021, { age: '0.01', deviceType: '0x66', bus: 2 });
+  const conn = makeSequencedConn({ sensor_gyro: [stale, fresh, fresh] });
+  const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#2', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 1);
+  eq(r.status, PASS, '首次 listener 样本过期、下一帧新鲜时恢复 PASS');
+  eq(r.evidence?.freshnessRefresh?.refreshed, true, '向量检测留存实际刷新证据');
+  ok(r.evidence?.freshnessRefresh?.attempts?.length >= 2, '向量检测至少执行一次新鲜度复读');
+  ok(r.evidence?.measurement?.ageSec <= 0.2, '最终用于判定的向量样本年龄不超过 0.2s');
+}
+{
+  const stale = baroBlock(0, 100850, { age: '0.22' });
+  const fresh = baroBlock(0, 100850, { age: '0.02' });
+  const conn = makeSequencedConn({ sensor_baro: [stale, fresh, fresh] });
+  const st = makeState({ sensor_baro: { 0: 23, 1: 23 } });
+  const r = await testBaro(conn, st, 0);
+  eq(r.status, PASS, 'BMP388 首次 listener 样本过期、下一帧新鲜时恢复 PASS');
+  eq(r.evidence?.freshnessRefresh?.refreshed, true, '气压检测留存实际刷新证据');
+  ok(r.evidence?.measurement?.ageSec <= 0.2, '最终用于判定的气压样本年龄不超过 0.2s');
+}
+{
+  const stale = gyroBlock(1, 0.0012, -0.0008, 0.0021, { age: '0.26', deviceType: '0x66', bus: 2 });
+  const conn = makeSequencedConn({ sensor_gyro: [stale] });
+  const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#2', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 1);
+  eq(r.status, FAIL, '连续重读仍过期时必须 FAIL，不得放宽 0.2s 门限');
+  ok(r.evidence?.freshnessRefresh?.attempts?.length >= 2, '持续过期时记录有限重试轨迹');
+  ok(r.evidence?.measurement?.ageSec > 0.2, '持续过期样本仍按原门限失败');
+}
+
 // ============================================================================
 console.log('— 5.5-4 不同设备实例数据不混用（身份字段） —');
 {
