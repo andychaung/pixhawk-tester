@@ -46,11 +46,17 @@ function sensorSlots(kind, profile, inventory, topology, t) {
 /** 传感器组 hint：Profile 模式给「预期 vs 发现」，否则沿用旧文案。 */
 function sensorHint(kind, s, t, model) {
   if (s.mode !== 'profile') {
-    const n = Number(t[kind]) || 0;
-    if (kind === 'gyro') return n ? `${n} 路 IMU` : '本板未识别到陀螺';
-    if (kind === 'accel') return n ? `${n} 路 IMU` : '本板未识别到加速度计';
-    if (kind === 'mag') return n ? `${n} 路` : '本板未识别到磁力计';
-    if (kind === 'baro') return n ? `${n} 路` : '本板未识别到气压计';
+    const actual = Number(t[kind]) || 0;
+    const baseline = (DEFAULT_BASELINE_SENSOR_SLOTS[kind] || []).length;
+    if (baseline) {
+      const extra = Math.max(0, actual - baseline);
+      return `master 默认基准 ${baseline} 路，实际发现 ${actual} 路`
+        + (extra ? `（另有 ${extra} 路额外实例，默认不选）` : '（缺失槽位仍保留并判定）');
+    }
+    if (kind === 'gyro') return actual ? `${actual} 路 IMU` : '本板未识别到陀螺';
+    if (kind === 'accel') return actual ? `${actual} 路 IMU` : '本板未识别到加速度计';
+    if (kind === 'mag') return actual ? `${actual} 路` : '本板未识别到磁力计';
+    if (kind === 'baro') return actual ? `${actual} 路` : '本板未识别到气压计';
     return '';
   }
   const exp = s.entry?.expectedCount ?? 0;
@@ -74,13 +80,10 @@ function optionalHint(kind, s, t, model, fallbackHint) {
   return hint;
 }
 
-/**
- * 按 Profile 预期清单 + 实际发现生成检测项目组（计划 §4）。
- *
- * 传感器组（陀螺/加计/磁/气压/GPS/电池）由 Profile 预期清单驱动；没有 Profile
- * 时退化为按实际路数生成（旧行为），由 planMeta 标注「未配置」。板上没有的
- * 功能件（EEPROM、IO、以太网、SD、CAN）不生成"必然失败"的项目，
- * 由各自检测项在板上确认「不存在」后判 SKIP。
+三路默认基准（master）：gyro 0–2、accel 0–2、mag 0、baro 0–1。
+ * Profile 只补充身份/预期差异，不能删除基准槽位或把额外槽位自动扩入默认集。
+ * FRAM/参数区/EEPROM/SD/IO/Ethernet PHY 同样固定生成并按 master 判定；缺失/无有效输出 FAIL。
+ * GPS、电池、额外磁力计、Ethernet ping、CAN 等非默认项目按适用性保留可选/SKIP。
  */
 export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
   // ArduPilot 与自定义固件都没有 NSH shell：检测项全部走 MAVLink 数据源，项目清单也不同。
