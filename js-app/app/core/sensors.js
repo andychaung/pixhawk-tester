@@ -93,8 +93,16 @@ const BATT_AGE_MAX = 3.0;
 
 // 数据质量阈值（改造计划 5）：全部 EMPIRICAL / UNVERIFIED——硬件实测（阶段 11）
 // 完成前不得标记为已验证，也不得包装成厂商规格（计划 6.4）。
-export const VEC_QUALITY_POLICY = { maxAgeSec: 2.0, minSamples: 8, requiredValues: 3, source: 'EMPIRICAL', validationStatus: 'UNVERIFIED' };
-export const BARO_QUALITY_POLICY = { maxAgeSec: 0.2, minSamples: null, requiredValues: 1, source: 'EMPIRICAL', validationStatus: 'UNVERIFIED' };
+export const VEC_QUALITY_POLICY = {
+  maxAgeSec: 2.0, minSamples: 8, requiredValues: 3,
+  requireFreshness: true, requireSufficiency: true,
+  source: 'EMPIRICAL', validationStatus: 'UNVERIFIED',
+};
+export const BARO_QUALITY_POLICY = {
+  maxAgeSec: 0.2, minSamples: null, requiredValues: 1,
+  requireFreshness: true,
+  source: 'EMPIRICAL', validationStatus: 'UNVERIFIED',
+};
 export const GPS_QUALITY_POLICY = { maxAgeSec: 1.5, minSamples: null, requiredValues: 0, source: 'EMPIRICAL', validationStatus: 'UNVERIFIED' };
 export const BATT_QUALITY_POLICY = { maxAgeSec: BATT_AGE_MAX, minSamples: null, requiredValues: 1, source: 'EMPIRICAL', validationStatus: 'UNVERIFIED' };
 
