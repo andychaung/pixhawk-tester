@@ -30,8 +30,9 @@ function makeConn(opts = {}) {
     if (opts.throwOn && cmd.startsWith(opts.throwOn)) throw new Error('注入异常：链路中断');
     if (cmd === 'df') {
       if (!present) return '  Filesystem    1K-blocks     Used Available Use% Mounted\n';
+      const blocks = opts.lowCapacity ? 8388608 : 16777216; // 4 GiB / 8 GiB，master 下限 7 GiB
       const out = '  Filesystem    Block Size  Blocks      AVail Use% Mounted\n'
-        + '  512          65536       10000     55536   15%  /fs/microsd';
+        + `  512          ${blocks}       10000     ${blocks - 10000}   15%  /fs/microsd`;
       if (opts.cardOutAfter === 'df') present = false;   // df 之后卡被拔出
       return out;
     }
@@ -77,6 +78,12 @@ console.log('— 场景 1：正常写入 → PASS，临时文件删除 —');
   ok(r.detail.includes('全通过'), '结论含全通过');
   eq(hwdiag(c.files), [], '临时文件已删除');
   ok(!r.detail.includes('清理未确认'), '无清理告警');
+}
+
+console.log('— 场景 1b：容量低于 master 7 GiB 下限 → WARN —');
+{
+  const r = await testSdCard(makeConn({ lowCapacity: true }));
+  eqStatus(r, WARN, '4 GiB SD 卡低于 master 7 GiB 下限 → WARN');
 }
 
 console.log('— 场景 2：写入失败 → FAIL，仍尝试删除 —');
