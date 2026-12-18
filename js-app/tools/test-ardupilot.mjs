@@ -268,6 +268,17 @@ console.log('— 气压与温度 —');
 }
 {
   const t = new ApTelemetry();
+  pushRaw(t, 40, { accelJit: 1, magJit: 1, tempCdeg: NaN });
+  eq((await testApTemp(mkConn(), mkState(t))).status, FAIL, '温度全为 NaN → FAIL，不得被过滤成无数据 SKIP');
+}
+{
+  const t = new ApTelemetry();
+  pushRaw(t, 39, { accelJit: 1, magJit: 1, tempCdeg: 2500 });
+  t.push(rawImu({ tempCdeg: NaN }));
+  eq((await testApTemp(mkConn(), mkState(t))).status, FAIL, '有效温度与 NaN 混合 → FAIL，不得忽略非法帧后 PASS');
+}
+{
+  const t = new ApTelemetry();
   for (let i = 0; i < 40; i++) t.push(pressure(1013.2, 2500));
   eq((await testApTemp(mkConn(), mkState(t))).status, PASS, '只有气压计温度源也判温度');
 }
