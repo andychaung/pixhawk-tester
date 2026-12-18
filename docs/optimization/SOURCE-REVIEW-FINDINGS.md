@@ -154,3 +154,11 @@
 - 在应用会话内按 topic#instance 保存最近身份；同一槽位物理令牌变化时记录 previous/current 并追加 WARN，不合并不同器件历史。
 - Profile expectedDevices 透传到运行状态，身份档案可显示预期 logicalId、required、expectedCount 和已配置识别约束；现有实例编号对齐与检测项生成规则不变。
 - 该记录是会话内追踪，不代表跨进程/跨设备持久数据库或已验证的器件唯一序列号。
+
+
+### SRC-P1-15：检测报告身份追溯导出
+- `basic.js` 的 TXT 报告与 JSON 证据导出增加会话 ID/起止时间、Profile 身份与版本、预期/实际清单差异、逐实例传感器身份清单及会话内身份变化摘要。
+- JSON 增加 `sensorIdentity`、`profile`、`inventoryDiff`、`executionPlan` 顶层字段，同时保留原 `pixhawk-tester/evidence@1` schema 与既有字段，作为向后兼容的可选扩展。
+- 执行计划逐项区分 `NOT_RUN`（已勾选但未取得结果）与 `NOT_SELECTED`（未勾选）；Profile 比对 `confirmed=false` 时明确标注未确认，不把空缺失列表解释为无缺失。
+- 身份字段只导出已观测证据；不补造序列号，不把未知身份提升为已识别。文本报告包含身份摘要及逐实例简表。
+- 本项为静态代码修改；未执行测试、编译或导出运行验证。
