@@ -165,7 +165,7 @@ console.log('— 传感器位自检：剥离初始化状态噪声 —');
   // health 全 0（老固件/自定义固件）→ 不能当成全不健康
   const t = mkTelemetry({ present: 0x0f, enabled: 0x0f, health: 0 });
   const r = await testApSensorBits(mkConn(), mkState(t));
-  eq(r.status, PASS, 'health 全 0 → PASS');
+  eq(r.status, WARN, 'health 全 0 → WARN（固件未上报健康位，不能判 PASS）');
   ok(r.detail.includes('未上报健康位'), '写明固件未上报健康位');
 }
 
@@ -186,7 +186,7 @@ console.log('— 开机自检信息（只说明不改状态） —');
 {
   const t = mkTelemetry({ present: 0x0f, enabled: 0x0f, health: 0x0f });
   const r = await testApBootState(mkConn(), mkState(t));
-  eq(r.status, PASS, '没有固件文本也正常');
+  eq(r.status, WARN, '没有固件文本 → WARN（开机自检证据缺失）');
   ok(r.detail.includes('未收到固件文本消息'), '写明没有固件文本');
 }
 
