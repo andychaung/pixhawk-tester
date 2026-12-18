@@ -14,6 +14,7 @@ import { toast, confirmDialog, showModal } from '../ui/overlay.js';
 import { renderTestDetail } from './test-detail.js';
 import { createSession, endSession } from '../core/test-session.js';
 import { attemptsOf } from '../core/recheck-policy.js';
+import { sealEvidencePayload, verifyEvidenceJson } from '../core/evidence-integrity.js';
 
 export const RULE_STAMP = 'R16-2026.11.21';
 export const AP_RULE_STAMP = `${AP_JUDGE_VERSION}-2026.11.21`;
@@ -153,12 +154,14 @@ export function createBasicView(root) {
   const clearBtn = h('button', { class: 'btn ghost', text: '清空结果' });
   const reportBtn = h('button', { class: 'btn', text: '保存报告' });
   const evidenceBtn = h('button', { class: 'btn ghost', text: '证据 JSON' });
+  const verifyEvidenceBtn = h('button', { class: 'btn ghost', text: '校验证据' });
+  const evidenceFileInput = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
 
   const summaryRow = h('div', { class: 'summary-row' },
     overall,
     h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.skip.node),
     h('div', { class: 'spacer' }),
-    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, stopBtn, runBtn),
+    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, stopBtn, runBtn),
   );
 
   const progressBar = h('div', { class: 'progress-bar' });
@@ -795,6 +798,7 @@ export function createBasicView(root) {
     clearBtn.disabled = on;
     reportBtn.disabled = on;
     evidenceBtn.disabled = on;
+    verifyEvidenceBtn.disabled = on;
     refreshBtn.disabled = on;
     pickBtn.disabled = on || ctx.connected;
     portSelect.disabled = on || ctx.connected;
@@ -972,6 +976,7 @@ export function createBasicView(root) {
       clearBtn.disabled = true;
       reportBtn.disabled = true;
       evidenceBtn.disabled = true;
+      verifyEvidenceBtn.disabled = true;
       for (const node of itemNodes.values()) node.input.disabled = true;
       overall.className = 'overall running';
       overall.textContent = 'RESET';
@@ -983,6 +988,7 @@ export function createBasicView(root) {
       clearBtn.disabled = running;
       reportBtn.disabled = running;
       evidenceBtn.disabled = running;
+      verifyEvidenceBtn.disabled = running;
       for (const node of itemNodes.values()) node.input.disabled = running;
       updateOverall();
     }
@@ -1251,7 +1257,7 @@ export function createBasicView(root) {
   }
 
   /** 证据 JSON：每项结论 + 证据 + 生效阈值 + 判据版本，便于复核与基线采集。 */
-  function buildEvidenceJson() {
+  async function buildEvidenceJson() {
     const fw = ctx.state?.firmware;
     const payload = {
       schema: 'pixhawk-tester/evidence@1',
@@ -1290,7 +1296,7 @@ export function createBasicView(root) {
         evidence: r.evidence || null,
       })),
     };
-    return JSON.stringify(payload, null, 2);
+    return sealEvidencePayload(payload);
   }
 
   reportBtn.addEventListener('click', async () => {
@@ -1312,7 +1318,7 @@ export function createBasicView(root) {
 
   evidenceBtn.addEventListener('click', async () => {
     if (!results.length) { toast('还没有结果可导出', 'warn'); return; }
-    const text = buildEvidenceJson();
+    const text = await buildEvidenceJson();
     const d = new Date();
     const p = (n) => String(n).padStart(2, '0');
     const name = `PIXhawk6X_检测证据_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
@@ -1324,6 +1330,30 @@ export function createBasicView(root) {
       }
     } catch (err) {
       toast(`保存失败：${err?.message || err}`, 'err');
+    }
+  });
+
+  verifyEvidenceBtn.addEventListener('click', () => {
+    evidenceFileInput.value = '';
+    evidenceFileInput.click();
+  });
+
+  evidenceFileInput.addEventListener('change', async () => {
+    const file = evidenceFileInput.files?.[0];
+    if (!file) return;
+    try {
+      const verdict = await verifyEvidenceJson(await file.text());
+      const count = verdict.counts
+        ? `；项目 ${verdict.counts.total}（PASS ${verdict.counts.pass} / FAIL ${verdict.counts.fail} / WARN ${verdict.counts.warn} / SKIP ${verdict.counts.skip}）`
+        : '';
+      const level = verdict.status === 'VERIFIED' ? 'ok'
+        : (verdict.readable ? 'warn' : 'err');
+      toast(`${verdict.status}：${verdict.message || ''}${count}`, level, 6500);
+      ctx.log(level === 'ok' ? 'ok' : level === 'warn' ? 'warn' : 'error',
+        `证据文件校验 ${file.name}：${verdict.status}；${verdict.message || ''}`);
+    } catch (err) {
+      toast(`证据校验失败：${err?.message || err}`, 'err');
+      ctx.log('error', `证据文件校验失败：${err?.message || err}`);
     }
   });
 
