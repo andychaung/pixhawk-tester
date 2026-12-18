@@ -281,7 +281,9 @@ export class PixhawkLink {
     if (msg.id === MAV.PARAM_VALUE) {
       for (let i = this.paramResolvers.length - 1; i >= 0; i--) {
         const r = this.paramResolvers[i];
-        if (r.id === msg.fields.param_id) {
+        const idMatch = r.id !== null && r.id === msg.fields.param_id;
+        const indexMatch = Number.isInteger(r.index) && r.index === Number(msg.fields.param_index);
+        if (idMatch || indexMatch) {
           this.paramResolvers.splice(i, 1);
           r.resolve(msg);
         }
@@ -475,22 +477,41 @@ export class PixhawkLink {
     await this.link.write(this.link.codec.paramRequestList(this.targetSystem, this.targetComponent));
   }
 
+  async _readParamResponse({ id = null, index = null }, timeout = 2000) {
+    return new Promise(async (resolve, reject) => {
+      const entry = { id, index, resolve: (msg) => { clearTimeout(entry.timer); resolve(msg); } };
+      entry.timer = setTimeout(() => {
+        const i = this.paramResolvers.indexOf(entry);
+        if (i >= 0) this.paramResolvers.splice(i, 1);
+        resolve(null);
+      }, timeout);
+      this.paramResolvers.push(entry);
+      try {
+        await this.link.write(this.link.codec.paramRequestRead(
+          id || '', Number.isInteger(index) ? index : -1, this.targetSystem, this.targetComponent));
+      } catch (err) {
+        clearTimeout(entry.timer);
+        const i = this.paramResolvers.indexOf(entry);
+        if (i >= 0) this.paramResolvers.splice(i, 1);
+        reject(err);
+      }
+    });
+  }
+
   async readParam(paramId, timeout = 2000) {
     for (let attempt = 0; attempt < 2; attempt++) {
-      this.link.write(this.link.codec.paramRequestRead(paramId, -1, this.targetSystem, this.targetComponent));
-      const msg = await new Promise((resolve) => {
-        const entry = {
-          id: paramId,
-          resolve: (m) => { clearTimeout(timer); resolve(m); },
-        };
-        const timer = setTimeout(() => {
-          const i = this.paramResolvers.indexOf(entry);
-          if (i >= 0) this.paramResolvers.splice(i, 1);
-          resolve(null);
-        }, timeout);
-        this.paramResolvers.push(entry);
-      });
+      const msg = await this._readParamResponse({ id: paramId }, timeout);
       if (msg) return msg.fields.param_value;
+    }
+    return null;
+  }
+
+  /** 按 PARAM_VALUE.param_index 读取单个参数槽位；返回完整消息供调用方核对索引。 */
+  async readParamIndex(index, timeout = 800) {
+    if (!Number.isInteger(index) || index < 0 || index > 32767) return null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const msg = await this._readParamResponse({ index }, timeout);
+      if (msg && Number(msg.fields.param_index) === index) return msg;
     }
     return null;
   }
