@@ -127,6 +127,15 @@ console.log('— 场景 5：已确认清理失败 → FAIL，记录残留文件 
   ok(hwdiag(c.files).length === 1, '残留文件被如实记录（未谎报删除）');
 }
 
+console.log('— 场景 5b：清理状态无法核实 → SKIP，不标 WARN —');
+{
+  const c = makeConn({ lsBroken: true });
+  const r = await testSdCard(c);
+  eqStatus(r, SKIP, '读写通过但目录不可读、无法确认清理 → SKIP');
+  eq(r.cleanupStatus, 'UNVERIFIED', '清理子项标记 UNVERIFIED');
+  ok(r.detail.includes('清理状态无法确认'), '明确说明清理状态未验证');
+}
+
 console.log('— 场景 6：中途抛出异常 → FAIL 且进入清理流程 —');
 {
   const c = makeConn({ throwOn: 'cat' });
