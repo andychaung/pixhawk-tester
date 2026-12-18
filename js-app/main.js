@@ -28,6 +28,76 @@ let mainWindow = null;
 let server = null;
 let serverPort = 0;
 
+// 可信公钥清单：只保存经操作员独立核对并确认的 Ed25519 公钥；不保存任何私钥。
+const EVIDENCE_TRUST_SCHEMA = 'pixhawk-tester/trusted-keys@1';
+function evidenceTrustStorePath() {
+  return path.join(app.getPath('userData'), 'evidence-trusted-keys.json');
+}
+function evidenceKeyFingerprint(keyObject) {
+  const der = keyObject.export({ type: 'spki', format: 'der' });
+  return crypto.createHash('sha256').update(der).digest('hex');
+}
+function validateEvidenceTrustStore(store) {
+  if (!store || store.schema !== EVIDENCE_TRUST_SCHEMA || !Array.isArray(store.keys)) {
+    throw new Error('可信公钥清单格式无效；为防止误信任，已拒绝自动重置');
+  }
+  const seen = new Set();
+  const keys = store.keys.map((entry) => {
+    if (!entry || typeof entry.fingerprint !== 'string'
+      || !['ACTIVE', 'REVOKED'].includes(entry.status)
+      || typeof entry.publicKeyPem !== 'string') {
+      throw new Error('可信公钥清单包含无效记录；已拒绝使用');
+    }
+    if (seen.has(entry.fingerprint)) throw new Error('可信公钥清单存在重复指纹；已拒绝使用');
+    seen.add(entry.fingerprint);
+    if (!entry.publicKeyPem.startsWith('-----BEGIN PUBLIC KEY-----')) {
+      throw new Error('可信公钥记录不是 SPKI 公钥；已拒绝使用');
+    }
+    const key = crypto.createPublicKey(entry.publicKeyPem);
+    if (key.asymmetricKeyType !== 'ed25519' || evidenceKeyFingerprint(key) !== entry.fingerprint) {
+      throw new Error('可信公钥算法或指纹不匹配；已拒绝使用');
+    }
+    return {
+      fingerprint: entry.fingerprint,
+      algorithm: 'Ed25519',
+      label: typeof entry.label === 'string' ? entry.label.slice(0, 120) : '未命名公钥',
+      status: entry.status,
+      publicKeyPem: key.export({ type: 'spki', format: 'pem' }),
+      createdAt: typeof entry.createdAt === 'string' ? entry.createdAt : '',
+      revokedAt: typeof entry.revokedAt === 'string' ? entry.revokedAt : null,
+    };
+  });
+  return { schema: EVIDENCE_TRUST_SCHEMA, keys };
+}
+async function readEvidenceTrustStore() {
+  const file = evidenceTrustStorePath();
+  try {
+    const raw = await fsp.readFile(file, 'utf8');
+    return validateEvidenceTrustStore(JSON.parse(raw));
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return { schema: EVIDENCE_TRUST_SCHEMA, keys: [] };
+    throw err;
+  }
+}
+async function writeEvidenceTrustStore(store) {
+  const valid = validateEvidenceTrustStore(store);
+  const file = evidenceTrustStorePath();
+  await fsp.mkdir(path.dirname(file), { recursive: true });
+  const temp = file + '.' + crypto.randomBytes(8).toString('hex') + '.tmp';
+  try {
+    await fsp.writeFile(temp, JSON.stringify(valid, null, 2) + '\n', { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    await fsp.rename(temp, file);
+  } catch (err) {
+    try { await fsp.unlink(temp); } catch (_) {}
+    throw err;
+  }
+}
+function evidenceTrustSummary(store) {
+  const active = store.keys.filter((entry) => entry.status === 'ACTIVE').length;
+  const revoked = store.keys.filter((entry) => entry.status === 'REVOKED').length;
+  return { total: store.keys.length, active, revoked };
+}
+
 // Stage 2A：cube:flash-bootloader 活动子进程登记表（按 taskId 隔离，
 // 与 ST-LINK 单任务 stlinkTask 完全独立）。模块顶层声明，供测试注入假 child。
 const bootloaderChildren = new Map();
@@ -1462,30 +1532,122 @@ function registerIpc() {
     return result.filePath;
   });
 
-  // 报告数字签名能力探测：只报告安全存储可用性，不生成/导入密钥、不签名、不建立信任。
-  // 私钥生命周期必须由后续显式授权流程控制；安全存储不可用时绝不降级明文落盘。
-  ipcMain.handle('evidence:signing-status', (event) => {
+  // 数字签名状态：公钥信任清单可管理，但签名/验签功能仍未开放。
+  ipcMain.handle('evidence:signing-status', async (event) => {
     if (!mainWindow || event.sender !== mainWindow.webContents) {
       return { ok: false, state: 'UNAUTHORIZED_CALLER', signingEnabled: false };
     }
     let secureStorageAvailable = false;
+    try { secureStorageAvailable = Boolean(safeStorage && safeStorage.isEncryptionAvailable()); } catch (_) {}
     try {
-      secureStorageAvailable = Boolean(safeStorage && safeStorage.isEncryptionAvailable());
-    } catch (_) {
-      secureStorageAvailable = false;
+      const store = await readEvidenceTrustStore();
+      const summary = evidenceTrustSummary(store);
+      return {
+        ok: true, algorithm: 'Ed25519',
+        secureStorage: secureStorageAvailable ? 'AVAILABLE' : 'UNAVAILABLE',
+        keyState: 'NOT_CONFIGURED',
+        trustState: summary.active ? 'TRUSTED_KEYS_CONFIGURED' : 'NO_ACTIVE_TRUST_ANCHOR',
+        trustedKeys: summary,
+        signingEnabled: false, verificationEnabled: false,
+        reason: '可信公钥管理已启用；签名者密钥配置及报告签名/验签仍未开放。',
+      };
+    } catch (err) {
+      return {
+        ok: false, state: 'TRUST_STORE_ERROR',
+        secureStorage: secureStorageAvailable ? 'AVAILABLE' : 'UNAVAILABLE',
+        keyState: 'NOT_CONFIGURED', trustState: 'STORE_ERROR',
+        signingEnabled: false, verificationEnabled: false,
+        reason: err?.message || String(err),
+      };
     }
-    return {
-      ok: true,
-      algorithm: 'Ed25519',
-      secureStorage: secureStorageAvailable ? 'AVAILABLE' : 'UNAVAILABLE',
-      keyState: 'NOT_CONFIGURED',
-      trustState: 'NO_TRUST_ANCHOR',
-      signingEnabled: false,
-      verificationEnabled: false,
-      reason: secureStorageAvailable
-        ? '安全存储可用，但尚无经授权配置的签名密钥与可信公钥。'
-        : '系统安全存储不可用；禁止生成或明文保存私钥。',
-    };
+  });
+
+  // 导入流程只接受 Ed25519 SPKI 公钥 PEM；导入前展示完整 SHA-256 指纹并要求明确确认。
+  ipcMain.handle('evidence:trust-manage', async (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) {
+      return { ok: false, state: 'UNAUTHORIZED_CALLER' };
+    }
+    let store;
+    try { store = await readEvidenceTrustStore(); }
+    catch (err) { return { ok: false, state: 'TRUST_STORE_ERROR', message: err?.message || String(err) }; }
+    const active = store.keys.filter((entry) => entry.status === 'ACTIVE');
+    const choices = ['导入公钥'];
+    if (active.length) choices.push('吊销公钥');
+    choices.push('查看清单', '关闭');
+    const choice = await dialog.showMessageBox(mainWindow, {
+      type: 'info', title: '证据报告可信公钥管理',
+      message: '可信公钥仅用于未来的报告签名验证。请通过独立可信渠道核对完整 SHA-256 指纹。',
+      detail: '导入公钥不会启用签名或验签。吊销操作会保留历史记录，不会删除审计信息。',
+      buttons: choices, defaultId: choices.length - 1, cancelId: choices.length - 1,
+    });
+    const action = choices[choice.response];
+    if (action === '查看清单') {
+      const lines = store.keys.length
+        ? store.keys.map((entry) => `${entry.status} · ${entry.label}\nSHA-256: ${entry.fingerprint}\n创建: ${entry.createdAt}${entry.revokedAt ? `\n吊销: ${entry.revokedAt}` : ''}`).join('\n\n')
+        : '可信公钥清单为空。';
+      await dialog.showMessageBox(mainWindow, { type: 'info', title: '可信公钥清单', message: `${store.keys.length} 条记录（有效 ${active.length}）`, detail: lines, buttons: ['关闭'] });
+      return { ok: true, state: 'LISTED', summary: evidenceTrustSummary(store) };
+    }
+    if (action === '导入公钥') {
+      const picked = await dialog.showOpenDialog(mainWindow, {
+        title: '选择 Ed25519 公钥 PEM（仅 PUBLIC KEY）',
+        properties: ['openFile'], filters: [{ name: 'PEM 公钥', extensions: ['pem', 'pub', 'key', 'txt'] }],
+      });
+      if (picked.canceled || !picked.filePaths.length) return { ok: true, state: 'CANCELLED' };
+      const filePath = picked.filePaths[0];
+      const stat = await fsp.stat(filePath);
+      if (!stat.isFile() || stat.size > 64 * 1024) return { ok: false, state: 'INVALID_FILE', message: '公钥文件必须是小于 64 KB 的普通文件。' };
+      const pem = await fsp.readFile(filePath, 'utf8');
+      if (!pem.includes('-----BEGIN PUBLIC KEY-----') || /-----BEGIN (?:.* )?PRIVATE KEY-----/.test(pem)) {
+        return { ok: false, state: 'INVALID_KEY', message: '仅接受 -----BEGIN PUBLIC KEY----- 格式；拒绝私钥或其他 PEM 类型。' };
+      }
+      let key;
+      try { key = crypto.createPublicKey(pem); }
+      catch (err) { return { ok: false, state: 'INVALID_KEY', message: err?.message || String(err) }; }
+      if (key.asymmetricKeyType !== 'ed25519') return { ok: false, state: 'UNSUPPORTED_KEY_TYPE', message: '仅支持 Ed25519 公钥。' };
+      const fingerprint = evidenceKeyFingerprint(key);
+      if (store.keys.some((entry) => entry.fingerprint === fingerprint)) {
+        return { ok: false, state: 'DUPLICATE_KEY', fingerprint, message: '该指纹已存在；如已吊销，不允许通过重复导入自动恢复信任。' };
+      }
+      const confirmation = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: '确认信任此公钥',
+        message: '请先通过独立可信渠道核对以下完整 SHA-256 指纹。',
+        detail: `文件: ${path.basename(filePath)}\n算法: Ed25519\nSHA-256: ${fingerprint}\n\n只有在指纹已被独立核验后才确认。仅凭文件来源或文件名不能建立信任。`,
+        buttons: ['已独立核对，加入可信清单', '取消'], defaultId: 1, cancelId: 1,
+      });
+      if (confirmation.response !== 0) return { ok: true, state: 'CANCELLED', fingerprint };
+      store.keys.push({
+        fingerprint, algorithm: 'Ed25519', label: path.basename(filePath).slice(0, 120),
+        status: 'ACTIVE', publicKeyPem: key.export({ type: 'spki', format: 'pem' }),
+        createdAt: new Date().toISOString(), revokedAt: null,
+      });
+      await writeEvidenceTrustStore(store);
+      return { ok: true, state: 'IMPORTED_AND_TRUSTED', fingerprint, summary: evidenceTrustSummary(store) };
+    }
+    if (action === '吊销公钥') {
+      const buttons = active.map((entry) => `${entry.label.slice(0, 28)} · ${entry.fingerprint.slice(0, 12)}`);
+      buttons.push('取消');
+      const selection = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: '选择要吊销的公钥',
+        message: '吊销后该公钥不再属于有效信任集合；历史记录仍保留。',
+        detail: active.map((entry) => `${entry.label}\nSHA-256: ${entry.fingerprint}`).join('\n\n'),
+        buttons, defaultId: buttons.length - 1, cancelId: buttons.length - 1,
+      });
+      const selected = active[selection.response];
+      if (!selected) return { ok: true, state: 'CANCELLED' };
+      const confirm = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: '确认吊销公钥',
+        message: '确认将此公钥标记为 REVOKED？',
+        detail: `SHA-256: ${selected.fingerprint}\n吊销记录将保留，不会删除历史证据。`,
+        buttons: ['确认吊销', '取消'], defaultId: 1, cancelId: 1,
+      });
+      if (confirm.response !== 0) return { ok: true, state: 'CANCELLED' };
+      selected.status = 'REVOKED';
+      selected.revokedAt = new Date().toISOString();
+      await writeEvidenceTrustStore(store);
+      return { ok: true, state: 'REVOKED', fingerprint: selected.fingerprint, summary: evidenceTrustSummary(store) };
+    }
+    return { ok: true, state: 'CLOSED' };
   });
 
   ipcMain.handle('fw:releases', async (_e, { force = false } = {}) => {
