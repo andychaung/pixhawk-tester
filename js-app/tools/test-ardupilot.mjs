@@ -461,7 +461,7 @@ console.log('— 参数区（只读） —');
   const conn = mkConn({
     onParamList: () => {
       for (let i = 0; i < 6; i++) {
-        t.push({ id: MAV.PARAM_VALUE, name: 'PARAM_VALUE', fields: { param_id: `P${i}`.padEnd(16, '\0'), param_value: 1.5, param_type: 9, param_count: 6 } });
+        t.push({ id: MAV.PARAM_VALUE, name: 'PARAM_VALUE', fields: { param_id: `P${i}`.padEnd(16, '\0'), param_value: 1.5, param_type: 9, param_count: 6, param_index: i } });
       }
     },
   });
@@ -479,7 +479,7 @@ console.log('— 参数区（只读） —');
 }
 {
   const t = new ApTelemetry();
-  eq((await testApParams(mkConn(), mkState(t))).status, FAIL, '一个参数都读不到 → FAIL');
+  eq((await testApParams(mkConn(), mkState(t))).status, WARN, '一个参数都读不到 → WARN（链路/超时未知，不判硬件故障）');
 }
 {
   const t = new ApTelemetry();
@@ -530,7 +530,7 @@ console.log('— 传感器位自检（位运算） —');
     onboard_control_sensors_health: 0x00, voltage_battery: 0,
   } });
   const r = await testApSensorBits(mkConn(), mkState(t));
-  eq(r.status, PASS, `health 全 0 → PASS 并说明（${r.detail}）`);
+  eq(r.status, WARN, `health 全 0 → WARN 未验证（${r.detail}）`);
   ok(r.detail.includes('未上报健康位'), '写明固件未上报健康位');
 }
 {
