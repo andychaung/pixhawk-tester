@@ -123,14 +123,14 @@ export async function testEthernetPing(conn, state = {}) {
   if (/cannot find|no such|not found/i.test(clean)) {
     return { name, status: SKIP, detail: 'eth0 接口不存在——该板型无以太网口，无可测项（不是故障）' };
   }
-  const m = /inet addr:\\s*([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)/.exec(clean);
+  const m = /inet addr:\s*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/.exec(clean);
   const localIp = m ? m[1] : null;
   if (!localIp || localIp === '0.0.0.0' || /down/i.test(clean)) {
     return { name, status: WARN, detail: 'eth0 尚未建立可用链路/IP；本项待接线/配置后复测，不据此判 PHY 硬件故障', evidence: { localIp } };
   }
   const peerIp = String(state?.ethernetPeerIp || '').trim();
-  const octet = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)';
-  const ipv4 = new RegExp('^' + octet + '(?:\\\\.' + octet + '){3}$');
+  const ipv4 = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+
   if (!ipv4.test(peerIp)) {
     return {
       name, status: WARN,
@@ -145,7 +145,7 @@ export async function testEthernetPing(conn, state = {}) {
   if (!res?.ok && !res?.output) {
     return { name, status: WARN, detail: `对端 ping 命令执行失败（目标 ${peerIp}）；不能归因 PHY 硬件故障`, evidence: { localIp, peerIp, error: res?.error || null } };
   }
-  const lossM = /\\((\\d+)%/.exec(res.output || '');
+  const lossM = /\((\d+)%/.exec(res.output || '');
   const loss = lossM ? Number(lossM[1]) : 100;
   if (loss === 0) return { name, status: PASS, detail: `以太网对端 ${peerIp} 4/4 全通（丢包 0%；本机 eth0 ${localIp}）`, evidence: { localIp, peerIp, lossPercent: loss } };
   return { name, status: WARN, detail: `以太网对端 ${peerIp} 丢包 ${loss}%（网络路径、对端防火墙/配置或 PHY 均可能影响；不单独判硬件故障）`, evidence: { localIp, peerIp, lossPercent: loss } };
