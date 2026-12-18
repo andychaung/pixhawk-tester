@@ -1,14 +1,16 @@
 'use strict';
 
+import { canonicalJson } from './evidence-store.js';
+
 /**
  * Evidence JSON integrity and compatibility helpers.
  *
- * SHA-256 detects accidental or deliberate content changes only when the
- * expected digest is trusted separately. It is not a digital signature and
- * does not authenticate the report author or device.
+ * SHA-256 detects changes only when the expected digest is trusted separately.
+ * It is not a digital signature and does not authenticate the report author/device.
  */
-
 const CURRENT_SCHEMA = 'pixhawk-tester/evidence@1';
+const LEGACY_SCOPE = 'JSON.stringify(payload_without_integrity)';
+const CANONICAL_SCOPE = 'canonical-json(payload_without_integrity)';
 const KNOWN_EXTENSIONS = new Set([
   'sensor-identity-inventory@1',
   'profile-inventory-diff@1',
@@ -19,11 +21,8 @@ function bytesToHex(bytes) {
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function hexToBytes(hex) {
-  if (typeof hex !== 'string' || !/^(?:[0-9a-f]{2})+$/i.test(hex)) return null;
-  const out = new Uint8Array(hex.length / 2);
-  for (let i = 0; i < out.length; i++) out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return out;
+function isSha256Hex(value) {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
 }
 
 function cryptoProvider() {
@@ -38,20 +37,58 @@ async function sha256(text) {
   return bytesToHex(digest);
 }
 
-/** Seal the payload; the digest covers the exact JSON payload without integrity. */
-export async function sealEvidencePayload(payload) {
+function validatePayload(payload) {
+  const errors = [];
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    throw new TypeError('证据内容必须是 JSON 对象');
+    return ['根节点必须是 JSON 对象'];
   }
-  if (payload.schema !== CURRENT_SCHEMA) throw new TypeError('不支持的证据 schema');
+  if (payload.schema !== CURRENT_SCHEMA) errors.push('schema 不受支持');
+  if (typeof payload.generatedAt !== 'string' || !payload.generatedAt.trim()) errors.push('generatedAt 缺失');
+  if (!Array.isArray(payload.items)) errors.push('items 必须为数组');
+  if (!payload.summary || typeof payload.summary !== 'object' || Array.isArray(payload.summary)) {
+    errors.push('summary 必须为对象');
+  }
+  if (payload.schemaExtensions !== undefined) {
+    if (!Array.isArray(payload.schemaExtensions)
+      || payload.schemaExtensions.some((x) => typeof x !== 'string' || !x.trim())
+      || new Set(payload.schemaExtensions).size !== payload.schemaExtensions.length) {
+      errors.push('schemaExtensions 必须是无重复的非空字符串数组');
+    }
+  }
+  if (Array.isArray(payload.items)) {
+    const ids = new Set();
+    payload.items.forEach((item, index) => {
+      if (!item || typeof item !== 'object' || Array.isArray(item)
+        || typeof item.id !== 'string' || !item.id.trim()
+        || typeof item.status !== 'string' || !item.status.trim()) {
+        errors.push(`items[${index}] 缺少有效 id/status`);
+        return;
+      }
+      if (ids.has(item.id)) errors.push(`items[${index}] id 重复：${item.id}`);
+      ids.add(item.id);
+    });
+  }
+  if (payload.summary && Number.isInteger(payload.summary.total)
+    && Array.isArray(payload.items) && payload.summary.total !== payload.items.length) {
+    errors.push('summary.total 与 items 数量不一致');
+  }
+  return errors;
+}
+
+/** Seal evidence using canonical JSON so object-key order/pretty printing is irrelevant. */
+export async function sealEvidencePayload(payload) {
+  const structuralErrors = validatePayload(payload);
+  if (structuralErrors.length) {
+    throw new TypeError(structuralErrors.join('；'));
+  }
   const body = { ...payload };
   delete body.integrity;
-  const digest = await sha256(JSON.stringify(body));
+  const digest = await sha256(canonicalJson(body));
   return JSON.stringify({
     ...body,
     integrity: {
       algorithm: 'SHA-256',
-      scope: 'JSON.stringify(payload_without_integrity)',
+      scope: CANONICAL_SCOPE,
       digest,
     },
   }, null, 2);
@@ -59,8 +96,8 @@ export async function sealEvidencePayload(payload) {
 
 /**
  * Parse and validate evidence JSON.
- * Legacy evidence@1 without an integrity block remains readable but is
- * explicitly marked LEGACY_UNVERIFIED rather than silently treated as valid.
+ * Legacy evidence@1 without an integrity block remains readable but is marked
+ * LEGACY_UNVERIFIED. The former insertion-order digest scope remains verifiable.
  */
 export async function verifyEvidenceJson(source) {
   let payload;
@@ -69,30 +106,19 @@ export async function verifyEvidenceJson(source) {
   } catch (error) {
     return { status: 'INVALID_JSON', verified: false, message: 'JSON 语法错误', error: error?.message || String(error) };
   }
-  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-    return { status: 'INVALID_STRUCTURE', verified: false, message: '根节点必须是 JSON 对象' };
-  }
-  if (payload.schema !== CURRENT_SCHEMA) {
-    return { status: 'UNSUPPORTED_SCHEMA', verified: false, message: '不支持的证据 schema', schema: payload.schema || null };
-  }
-  const structuralErrors = [];
-  if (typeof payload.generatedAt !== 'string' || !payload.generatedAt) structuralErrors.push('generatedAt 缺失');
-  if (!Array.isArray(payload.items)) structuralErrors.push('items 必须为数组');
-  if (!payload.summary || typeof payload.summary !== 'object' || Array.isArray(payload.summary)) structuralErrors.push('summary 必须为对象');
-  if (Array.isArray(payload.items)) {
-    payload.items.forEach((item, index) => {
-      if (!item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.status !== 'string') {
-        structuralErrors.push(`items[${index}] 缺少有效 id/status`);
-      }
-    });
-  }
-  if (payload.summary && Number.isInteger(payload.summary.total)
-    && Array.isArray(payload.items) && payload.summary.total !== payload.items.length) {
-    structuralErrors.push('summary.total 与 items 数量不一致');
-  }
+  const structuralErrors = validatePayload(payload);
   if (structuralErrors.length) {
-    return { status: 'INVALID_STRUCTURE', verified: false, message: structuralErrors.join('；'), structuralErrors };
+    const unsupported = payload && typeof payload === 'object'
+      && !Array.isArray(payload) && payload.schema !== CURRENT_SCHEMA;
+    return {
+      status: unsupported ? 'UNSUPPORTED_SCHEMA' : 'INVALID_STRUCTURE',
+      verified: false,
+      message: structuralErrors.join('；'),
+      structuralErrors,
+      schema: payload?.schema || null,
+    };
   }
+
   const extensions = Array.isArray(payload.schemaExtensions) ? payload.schemaExtensions : [];
   const unknownExtensions = extensions.filter((x) => !KNOWN_EXTENSIONS.has(x));
   const counts = {
@@ -102,11 +128,13 @@ export async function verifyEvidenceJson(source) {
     warn: payload.items.filter((x) => x?.status === 'WARN').length,
     skip: payload.items.filter((x) => x?.status === 'SKIP').length,
   };
+
   if (!payload.integrity) {
     return {
       status: unknownExtensions.length ? 'LEGACY_UNVERIFIED_WITH_UNKNOWN_EXTENSIONS' : 'LEGACY_UNVERIFIED',
       verified: false,
       readable: true,
+      semanticCompatible: unknownExtensions.length === 0,
       message: '旧版证据结构可读取，但没有完整性摘要，无法验证内容是否被修改',
       schema: payload.schema,
       generatedAt: payload.generatedAt,
@@ -115,20 +143,23 @@ export async function verifyEvidenceJson(source) {
       counts,
     };
   }
+
   const integrity = payload.integrity;
-  if (integrity.algorithm !== 'SHA-256'
-    || integrity.scope !== 'JSON.stringify(payload_without_integrity)'
-    || !hexToBytes(integrity.digest)) {
-    return { status: 'INVALID_INTEGRITY_METADATA', verified: false, readable: true, message: '完整性元数据格式不受支持或不完整' };
+  if (!integrity || integrity.algorithm !== 'SHA-256'
+    || ![LEGACY_SCOPE, CANONICAL_SCOPE].includes(integrity.scope)
+    || !isSha256Hex(integrity.digest)) {
+    return { status: 'INVALID_INTEGRITY_METADATA', verified: false, readable: true, message: '完整性元数据格式不受支持或不完整', counts };
   }
+
   const body = { ...payload };
   delete body.integrity;
   let actual;
   try {
-    actual = await sha256(JSON.stringify(body));
+    actual = await sha256(integrity.scope === CANONICAL_SCOPE ? canonicalJson(body) : JSON.stringify(body));
   } catch (error) {
     return { status: 'INTEGRITY_UNAVAILABLE', verified: false, readable: true, message: error?.message || String(error), counts };
   }
+
   const matches = actual.toLowerCase() === integrity.digest.toLowerCase();
   const status = !matches ? 'INTEGRITY_MISMATCH'
     : unknownExtensions.length ? 'VERIFIED_WITH_UNKNOWN_EXTENSIONS' : 'VERIFIED';
