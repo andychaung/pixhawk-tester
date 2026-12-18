@@ -51,9 +51,12 @@ function defaultPolicyFor(source) {
  */
 export function effectiveAgeSec(sampleAgeSec, fetchedAtMs, nowMs = Date.now()) {
   const base = typeof sampleAgeSec === 'number' && Number.isFinite(sampleAgeSec) ? sampleAgeSec : null;
+  // 获取快照的时刻只能计算缓存驻留时间，不能替代传感器样本自身的 age。
+  // 若平台 age 缺失，不能把“刚读取到缓存”误当成“传感器刚更新”。
+  if (base === null) return null;
   if (fetchedAtMs === null || fetchedAtMs === undefined) return base;
   const cacheAge = Math.max(0, (nowMs - fetchedAtMs) / 1000);
-  return (base ?? 0) + cacheAge;
+  return base + cacheAge;
 }
 
 /**
@@ -169,6 +172,14 @@ export function evaluateQuality(measurement, { expectedDeviceId = null } = {}) {
   }
   checks.push({ id: 'sufficiency', ok: suffOk, detail: suffDetail });
 
+  const requiredEvidenceMissing = [];
+  if (p.requireFreshness === true && freshOk === null) {
+    requiredEvidenceMissing.push('未提供传感器样本 age，无法验证数据新鲜度');
+  }
+  if (p.requireSufficiency === true && suffOk === null) {
+    requiredEvidenceMissing.push('未提供样本数/采样时长，无法验证采样充足性');
+  }
+
   // 7 采样率（区分传输频率与传感器真实采样率，计划 5.3-7）
   let rateOk = null;
   let rateDetail;
@@ -205,9 +216,10 @@ export function evaluateQuality(measurement, { expectedDeviceId = null } = {}) {
   } else if (freshOk === false) {
     status = QualityStatus.STALE;
     reasons.push('数据过期');
-  } else if (suffOk === false) {
+  } else if (requiredEvidenceMissing.length || suffOk === false) {
     status = QualityStatus.INSUFFICIENT;
-    reasons.push('采样不足');
+    reasons.push(...requiredEvidenceMissing);
+    if (suffOk === false) reasons.push('采样不足');
   } else if (continuityOk === false) {
     status = QualityStatus.DISCONNECTED;
     reasons.push('时间序列断流/回拨');
