@@ -5,7 +5,6 @@ import { startAutoConnect, setAutoConnectView, blockAutoConnect } from './ui/aut
 import { h, clear } from './ui/dom.js';
 import { pickerDialog, confirmDialog, toast, showModal } from './ui/overlay.js';
 import { createBasicView, RULE_STAMP, AP_RULE_STAMP } from './views/basic.js';
-import { createAdvancedView } from './views/advanced.js';
 import { createFlashView } from './views/flash.js';
 import { createReportView } from './views/report.js';
 
@@ -26,7 +25,6 @@ let appInfo = null;
 
 function mountViews() {
   views.basic = createBasicView(document.getElementById('view-basic'));
-  views.advanced = createAdvancedView(document.getElementById('view-advanced'));
   views.report = createReportView(document.getElementById('view-report'));
   views.flash = createFlashView(document.getElementById('view-flash'));
 }
