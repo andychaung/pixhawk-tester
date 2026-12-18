@@ -890,8 +890,8 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   let errorCountReset = false;
   const errorSnapshot = state?.apTelemetry ? null : await conn.sendNshCommand(`listener ${topic}`, { timeout: 6.0 }).then(parseListener).catch(() => null);
   const errorSample = errorSnapshot?.[instance];
-  if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorSample?.error_count)) {
-    errorCountLatest = errorSample.error_count;
+  if (Number.isInteger(errorSample?.error_count)) errorCountLatest = errorSample.error_count;
+  if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorCountLatest)) {
     if (errorCountLatest >= errorCountBaseline) {
       errorDelta = errorCountLatest - errorCountBaseline;
       if (errorDelta > 0) warns.push(`本次检测窗口驱动 error_count 增加 ${errorDelta}（${errorCountBaseline} → ${errorCountLatest}）；提示驱动/总线读失败，不单凭累计计数判器件损坏`);
