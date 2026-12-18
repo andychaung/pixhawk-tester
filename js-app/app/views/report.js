@@ -193,6 +193,9 @@ export function createReportView(root) {
     clear(body);
     const report = await compose();
     lastReport = report;
+    reviewBtn.disabled = !report?.items?.length;
+    exportJsonBtn.disabled = !report;
+    exportHtmlBtn.disabled = !report;
     if (!report) {
       body.append(h('div', { class: 'empty-note', text: '还没有检测结果——先到「基础测试」运行一轮，再回本页查看报告。' }));
       return;
