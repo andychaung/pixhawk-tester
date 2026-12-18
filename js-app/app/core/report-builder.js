@@ -177,7 +177,9 @@ export async function verifySealedReport(report) {
   }
   const seal = report.hashes;
   if (!seal) return { status: 'UNSEALED', verified: false, message: '报告未封印' };
-  if (seal.algorithm !== 'SHA-256' || !/^[0-9a-f]{64}$/i.test(seal.reportSha256 || '')) {
+  if (seal.algorithm !== 'SHA-256'
+    || (seal.scope !== undefined && seal.scope !== 'canonical-json(report_without_hashes)')
+    || !/^[0-9a-f]{64}$/i.test(seal.reportSha256 || '')) {
     return { status: 'INVALID_INTEGRITY_METADATA', verified: false, message: '报告摘要元数据无效' };
   }
   const { hashes: _seal, ...body } = report;
