@@ -1183,7 +1183,12 @@ export async function testBaro(conn, state, instance) {
   let c = baroContent(instMap, instance);
   let s = instMap[instance];
   if (s.age === null || s.age === undefined || s.age > 0.2) c.path.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
-  if (!tempOk(s)) c.path.push(`温度读数异常: ${s.temperature}`);
+  const baroTemp = temperatureAssessment('baro', model0, s);
+  if (baroTemp.status === 'OUT_OF_RANGE') {
+    c.plaus.push(`${model0} 温度读数 ${baroTemp.value}℃ 超出该器件工作范围 ${baroTemp.range.min}~${baroTemp.range.max}℃（${baroTemp.range.source}）`);
+  } else if (baroTemp.status === 'UNAVAILABLE') {
+    c.notes.push(`${model0} 温度通道本次未提供有效数值；温度子项不作结论，不影响有效气压数据判定`);
+  }
   const warns = [];
   const notes = [];
   let note = '';
@@ -1196,7 +1201,12 @@ export async function testBaro(conn, state, instance) {
       const c2 = baroContent(m2, instance);
       const s2 = m2[instance];
       if (s2.age === null || s2.age === undefined || s2.age > 0.2) c2.path.push(`数据不新鲜（${s2.age ?? '?'}s 前更新）`);
-      if (!tempOk(s2)) c2.path.push(`温度读数异常: ${s2.temperature}`);
+      const temp2 = temperatureAssessment('baro', model0, s2);
+      if (temp2.status === 'OUT_OF_RANGE') {
+        c2.plaus.push(`${model0} 温度读数 ${temp2.value}℃ 超出该器件工作范围 ${temp2.range.min}~${temp2.range.max}℃（${temp2.range.source}）`);
+      } else if (temp2.status === 'UNAVAILABLE') {
+        c2.notes.push(`${model0} 温度通道本次未提供有效数值；温度子项不作结论，不影响有效气压数据判定`);
+      }
       instMap = m2; s = s2; c = c2;
       if (c2.plaus.length) {
         note = `；两次独立现采均超差（首轮 ${firstTxt} → 复读 ${c2.valTxt}），不是瞬时气扰或堵住嘴吹`;
@@ -1277,6 +1287,7 @@ export async function testBaro(conn, state, instance) {
       evaluated: errorDelta !== null,
     },
     metric: (p !== null && p !== undefined && Number.isFinite(p)) ? `${p.toFixed(1)} Pa` : '',
+    temperature: temperatureAssessment('baro', devModel, s),
     peerMode: c.peer?.mode || '',
     peerNote: c.peer?.note || '',
     peerCount: c.peer?.count || 0,
@@ -1299,7 +1310,10 @@ export async function testBaro(conn, state, instance) {
     instance,
     rateHz: rate,
     policy: BARO_QUALITY_POLICY,
+    // 气压必需值只有 pressure；温度由具体气压计型号的独立温度能力判据处理。
+    values: [s.pressure],
     fetchedAtMs: state?.sensorFetchedAt?.get('sensor_baro') ?? null,
+    nowMs: Date.now(),
     windowStats: s._windowStats || null,
   });
   if (meas) evidence.measurement = meas;
