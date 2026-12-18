@@ -268,9 +268,9 @@ console.log('— 5.5-1/6 关键检测统一质量检查 + 结果可追溯（集�
   const frozenState = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
   const frozen = await judgeVecSensor(frozenConn, frozenState,
     '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  eq(frozen.status, WARN, '样本时间戳冻结 → WARN 待复测，不判硬件 FAIL');
+  eq(frozen.status, SKIP, '样本时间戳冻结、连续性证据不足 → SKIP，不标 WARN/PASS');
   eq(frozen.evidence?.sampleTimestamp?.frozen, true, '冻结证据保留前后相同时间戳');
-  ok(String(frozen.detail).includes('数据冻结'), '冻结原因向操作员说明');
+  ok(String(frozen.detail).includes('时间戳连续性未验证'), '连续性未验证原因向操作员说明');
 
   // 气压：PASS 且证据带测量
   const connB = makeConn({ sensor_baro: baroBlock(0) + baroBlock(1, 100750) });
