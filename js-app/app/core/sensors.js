@@ -378,7 +378,7 @@ async function refreshStaleSnapshot(conn, state, topic, instance, initialMap, ma
 
   for (let attempt = 0; attempt <= FRESHNESS_REFRESH_ATTEMPTS; attempt++) {
     const ageSec = currentAge();
-    const timestampAdvanced = previousTimestamp === null || !Number.isFinite(sample?.ts)
+    const timestampAdvanced = attempt === 0 || previousTimestamp === null || !Number.isFinite(sample?.ts)
       || sample.ts > previousTimestamp;
     attempts.push({ attempt, ageSec, timestamp: Number.isFinite(sample?.ts) ? sample.ts : null,
       timestampAdvanced });
