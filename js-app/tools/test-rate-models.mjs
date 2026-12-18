@@ -175,7 +175,7 @@ function makeState(hwVersion, rates) {
   ok(f.status === 'FAIL', 'rev8 陀螺 40Hz 严重掉速仍 FAIL');
 }
 
-// --- 型号完全识别不出：保留 fallback WARN（诚实） ---
+// --- 型号完全识别不出：采样率子项 SKIP，不把未知依据标为 WARN/PASS ---
 {
   const conn = makeConn('', { sensor_gyro: gyroBlock(0, '0x99', 'SPI', 9) });
   const st = makeState(null, { sensor_gyro: { 0: 400 } });
