@@ -301,6 +301,7 @@ export function planMeta(topology) {
       board: profile.board,
       source: profile.source,
       configured: true,
+      expectedDevices: profile.expectedDevices,
     },
     inventory: diff,
   };
