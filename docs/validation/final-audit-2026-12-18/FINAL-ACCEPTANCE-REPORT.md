@@ -176,3 +176,13 @@ FRAM 写入路径未在本机执行（仅测取消与离线回归）。
 - PX4 向量传感器和气压计均采集第二次 listener 快照；只有 `device_id` 可匹配且 `is_external` 属性未变化时才比较累计 `error_count`。身份变化/身份缺失时保留未评估证据。
 - `is_external` 纳入 listener 解析与报告证据；多实例编号变化不再被默认视为同一颗器件。
 - 本轮只进行源码与文档静态修改及远端复读；没有运行测试、编译、Electron、CI、硬件检测或故障注入。正式产线结论仍为 **NOT RELEASED**。
+
+
+## 十四、PX4 逐实例传感器身份档案（2026-12-18）
+
+- 传感器检测证据增加 `sensorIdentity`：记录 topic/实例槽位、device_id、device type、型号/驱动、总线类型/编号/地址、内外置属性，以及 Profile ID/版本和预期槽位状态。
+- 身份档案优先使用 device_id；device_id 缺失时仅在可获得型号/驱动/总线证据时生成次级身份令牌；无身份依据时保留 null/未知。
+- 同一应用会话内，如果相同 topic#instance 的物理身份令牌变化，记录 previous 身份并追加 WARN，防止实例重映射后将历史结果误归于同一器件。
+- Profile 预期设备定义随运行状态保留，身份报告可追溯 logicalId、required、expectedCount 与识别约束；不改变检测项目、不改变默认勾选。
+- 该机制仅为应用会话内追踪，未实现跨应用重启持久化或硬件序列号认证。
+- 本轮仅进行源码与文档静态修改和远端复读；没有运行测试、编译、Electron、CI、硬件检测或故障注入。正式产线状态仍为 **NOT RELEASED**。
