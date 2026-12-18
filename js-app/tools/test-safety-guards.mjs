@@ -53,15 +53,17 @@ console.log('— ArduPilot CAN_FRAME 观察不得冒充 CAN 控制器硬件通�
   eq(empty.status, SKIP, '没有 CAN_FRAME → SKIP，不臆测控制器故障');
 }
 
-console.log('— 以太网接口注册但物理链路 DOWN 不得判 PHY PASS —');
+console.log('— 以太网 PHY 默认项目继承主分支：未勾选 ping 时链路 DOWN 不阻断 PASS —');
 {
   const conn = {
     sendNshCommand: async () => 'eth0 Link encap:Ethernet HWaddr 12:34:56:78:9A:BC\\n',
     getDmesg: async () => '',
   };
   const result = await testEthernetPhy(conn);
-  eq(result.status, WARN, 'MAC 有效但链路 DOWN → WARN');
-  ok(/未验证 PHY 物理收发/.test(result.detail), '结果指出物理层尚未验证');
+  eq(result.status, PASS, '未勾选可选 ping 时，MAC 有效且链路 DOWN → PASS（与 master 一致）');
+  ok(/PHY 收发不在本项判定范围/.test(result.detail), '结果指出物理层尚未验证');
+  const pingSelected = await testEthernetPhy(conn, { pingSelected: true });
+  eq(pingSelected.status, WARN, '明确勾选 ping 时链路 DOWN → WARN');
 }
 
 console.log(`\\n通过 ${pass} / 失败 ${fail}`);
