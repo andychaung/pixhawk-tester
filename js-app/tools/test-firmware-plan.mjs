@@ -112,21 +112,21 @@ ok(topo.note.includes('MAVLink'), '非 PX4 固件标注由 MAVLink 推算');
 eq(defaultTopology().gyro, 3, '占位拓扑默认 3 路陀螺');
 ok(topologySummary(topo).includes('来源'), '拓扑摘要带来源');
 
-console.log('— 检测项目动态生成 —');
+console.log('— master 默认项目基准生成 —');
 const oneImu = buildGroups({
   gyro: 1, accel: 1, mag: 1, baro: 1, gps: 0, battery: 0,
 });
 const ids = (groups) => groups.flatMap((g) => g.items.map((i) => i.id));
 ok(!ids(oneImu).includes('gps:0'), '没有 GPS 时不生成 GPS 项');
 ok(!ids(oneImu).includes('battery:0'), '没有电源模块时不生成电池项');
-eq(oneImu.find((g) => g.id === 'gyro').items.length, 1, '1 路陀螺 → 1 个项目');
-eq(oneImu.find((g) => g.id === 'baro').items.length, 1, '1 路气压 → 1 个项目');
+eq(oneImu.find((g) => g.id === 'gyro').items.length, 3, '实际仅发现 1 路陀螺，仍保留 master 3 个基准项目');
+eq(oneImu.find((g) => g.id === 'baro').items.length, 2, '实际仅发现 1 路气压，仍保留 master 2 个基准项目');
 
 const v6x = buildGroups({
   gyro: 3, accel: 3, mag: 1, baro: 2, gps: 2, battery: 1,
 });
 eq(v6x.find((g) => g.id === 'gyro').items.length, 3, '3 路陀螺 → 3 个项目');
-eq(v6x.find((g) => g.id === 'mag').items.length, 1, '磁力计按实际 1 路 → 1 个项目');
+eq(v6x.find((g) => g.id === 'mag').items.length, 1, 'master 默认磁力计只测 #1');
 eq(v6x.find((g) => g.id === 'baro').items.length, 2, '气压 2 路 → 2 个项目');
 eq(v6x.find((g) => g.id === 'gps').items.length, 2, 'GPS 2 座 → 2 个项目');
 
@@ -135,7 +135,9 @@ ok(plan.items.every((it) => it.groupId && it.groupLabel), '扁平项目带分组
 const sel = defaultSelection(plan.items);
 ok(sel.has('gyro:0') && sel.has('accel:2'), '默认勾选含陀螺/加计全部路');
 ok(!sel.has('gps:0'), '默认不勾选 GPS');
-ok(sel.has('storage:fram') && sel.has('hardware:io'), '默认含 FRAM 与 IO 项');
+ok(sel.has('storage:fram') && sel.has('storage:write') && sel.has('storage:sd')
+  && sel.has('hardware:io') && sel.has('hardware:phy'), '默认含 FRAM 读写、SD、IO 与 Ethernet PHY');
+ok(!sel.has('hardware:ping') && !sel.has('can:loop'), '默认不含 Ethernet ping 与 CAN');
 
 console.log(`\n通过 ${pass} / 失败 ${fail}`);
 if (fail) process.exit(1);
