@@ -41,10 +41,10 @@ export async function testIo(conn) {
   const out = await conn.sendNshCommand('px4io status', { timeout: 6.0, maxRetries: 1 });
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
-  if (!clean.trim()) return { name, status: SKIP, detail: 'px4io status 无输出（链路或 shell 异常）——无法判定 IO，待复测（不判硬件故障）' };
+  if (!clean.trim()) return { name, status: FAIL, detail: 'px4io status 无输出（主分支默认必测 IO 协处理器无法取得有效结果）' };
   // px4io 是按板配置的驱动：固件里没有这个命令 = 本板不含 IO 协处理器，不是故障。
   if (low.includes('unknown command') || low.includes('command not found')) {
-    return { name, status: SKIP, detail: '本固件没有 px4io 命令——该板型不含 IO 协处理器，无可测项（不是故障）' };
+    return { name, status: FAIL, detail: '主分支默认必测 IO 协处理器：固件未提供 px4io status 命令' };
   }
   if (low.includes('not running')) {
     return { name, status: FAIL, detail: 'px4io 驱动在位但 IO 协处理器未运行：IO 未应答或 FMU↔IO 串口不通' };
@@ -70,8 +70,7 @@ export async function testIo(conn) {
       : /^(false|0)$/i.test(value) ? false : undefined;
   const initState = flagState(initOk);
   const fmuState = flagState(fmuInit);
-  if (initState === null) warns.push('响应缺少 status_init_ok，初始化状态未验证');
-  else if (initState === false) fails.push('IO 驱动明确报告未完成初始化 (status_init_ok=false)');
+  if (initState !== true) fails.push(`IO 驱动未能证明初始化完成 (status_init_ok=${initOk})`);
   else if (initState === undefined) warns.push(`status_init_ok 值无法识别（${initOk}），初始化状态未验证`);
   if (fmuState === null) warns.push('响应缺少 status_fmu_initialized，FMU↔IO 接口状态未验证');
   else if (fmuState === false) fails.push('FMU↔IO 接口明确报告未建立 (status_fmu_initialized=false)');
@@ -92,24 +91,22 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
   const out = await conn.sendNshCommand('ifconfig eth0', { timeout: 4.0, maxRetries: 1 });
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
-  if (!clean.trim()) return { name, status: SKIP, detail: 'ifconfig eth0 无输出（链路或 shell 异常）——无法判定以太网，待复测（不判硬件故障）' };
+  if (!clean.trim()) return { name, status: FAIL, detail: 'ifconfig eth0 无输出，以太网接口不存在' };
   if (/cannot find|no such|not found|error/.test(low)) {
     const dmesg = ((await conn.getDmesg({ timeout: 8.0 })) || '').toLowerCase();
     const kw = ['lan8742', 'lan8740', 'dp83848', 'ksz8081', 'stm32_eth', 'phy', 'ethernet'].filter((k) => dmesg.includes(k));
     if (!dmesg.trim()) {
-      return { name, status: SKIP, detail: 'eth0 不存在，且启动日志读不到——无法确认本板是否含以太网口，'
-        + '本项不判器件（无以太网口的板型不会误报）' };
+      return { name, status: FAIL, detail: 'eth0 不存在，启动日志也无法证明以太网驱动在位（主分支默认必测接口未建立）' };
     }
     if (!kw.length) {
-      return { name, status: SKIP, detail: 'eth0 不存在，且启动日志里没有任何以太网驱动/ PHY 记录——'
-        + '本板型不含以太网口，无可测项（不是故障）' };
+      return { name, status: FAIL, detail: 'eth0 不存在，且启动日志里没有任何以太网驱动/PHY 记录' };
     }
     return { name, status: FAIL, detail: `eth0 不存在（以太网驱动已注册但接口没起来`
       + `，启动日志关键词: ${kw.join(', ')}）` };
   }
   const m = /HWaddr\s+(\S+)/i.exec(clean);
   const hw = m ? m[1] : null;
-  if (!m) return { name, status: WARN, detail: 'eth0 已响应，但输出缺少 HWaddr 字段；MAC 未验证，不能据此判定硬件故障' };
+  if (!m) return { name, status: FAIL, detail: 'eth0 已响应但缺少 HWaddr 字段，MAC 未配置/无法验证' };
   const macBytes = hw ? hw.split(':').map((part) => Number.parseInt(part, 16)) : [];
   const macValid = macBytes.length === 6
     && macBytes.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 0xff)
@@ -125,8 +122,7 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
     return { name, status: WARN, detail: `以太网驱动已注册、MAC 有效（${hw}），但链路 DOWN（网线未接）；`
       + `本轮已勾选「以太网 ping」，通信测试待链路/IP 就绪后判定` };
   }
-  return { name, status: WARN, detail: `以太网驱动已注册、MAC 有效（${hw}）；但链路 DOWN（网线未接），`
-    + `未勾选「以太网 ping」，未验证 PHY 物理收发（物理层）；本项不得据此判 PASS 或硬件 FAIL`,
+  return { name, status: PASS, detail: `以太网驱动已注册、MAC 有效（${hw}）；链路 DOWN（网线未接），PHY 收发不在本项判定范围（本轮未勾选「以太网 ping」）`,
     evidence: { mac: hw, driverRegistered: true, linkUp: false, phyVerified: false, pingSelected: false } };
 }
 
@@ -169,7 +165,7 @@ export async function testDmesg(conn) {
   const name = '启动日志检查';
   const d = stripAnsi(await conn.getDmesg({ timeout: 8.0, force: false }) || '');
   if (d.trim().length < 100) {
-    return { name, status: WARN, detail: '启动日志为空或过短（可能是读取失败、缓冲未就绪或启动段已丢失）；本项无法判定，需重新上电后复测，不据此判硬件故障' };
+    return { name, status: FAIL, detail: '启动日志不可读（缓冲为空或读取失败），请重新上电后立即测试' };
   }
   const errorLines = [];
   const softLines = [];
