@@ -1405,7 +1405,7 @@ export function buildApGroups(topology) {
 /** ArduPilot 检测项三级归属（计划 10.1/10.2）；未列出的传感器/参数项归 deep。 */
 const AP_ITEM_LEVEL = {
   'ap:bootstate': 'basic', 'ap:link': 'basic', 'ap:firmware': 'basic', 'ap:still': 'basic',
-  'ap:sensors': 'basic', 'ap:rate': 'basic', 'ap:px4-storage': 'basic', 'ap:px4-hw': 'basic',
+  'ap:sensors': 'basic', 'ap:rate': 'basic',
 };
 
 /** 报告用的判据说明。 */
