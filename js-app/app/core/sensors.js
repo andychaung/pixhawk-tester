@@ -787,23 +787,24 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
 
   if (topicRates[instance] === undefined) {
     const avail = Object.keys(topicRates).sort().join(',') || '无';
-    // 计划 7.5：链路/固件配置问题不得被解释为该路器件硬件故障；缺数据 → 明确待复测。
+    // 主分支默认项目固定：缺少实例/数据时必须 FAIL，不得 SKIP 或从默认检测集合消失；
+    // detail/reason 保留数据源问题说明，避免把软件链路问题误写成器件损坏。
     if (Object.keys(table).length === 0) {
-      // uorb top 整表为空 = 链路或 Shell 未就绪：无器件证据，不判硬件
+      // uorb top 整表为空：默认检测缺少必需数据，按 master 返回 FAIL
       return { name, status: FAIL, device: '',
         evidence: { kind, instance, topic, metric: '数据源不可用', peerMode: '', peerNote: '', peers: [] },
         detail: `uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件`
           + '（数据源不可用 ≠ 该路异常），待复测' };
     }
     if (table[topic] === undefined) {
-      // 整个 topic 不发布 = 固件配置或驱动问题：不解释为该路 IMU 硬件故障
+      // 整个 topic 不发布：固定必测项目缺失，按 master 返回 FAIL
       const miss0 = missingDevice(registry, topic, state, instMap);
       return { name, status: FAIL, device: miss0.model,
         evidence: { kind, instance, topic, metric: 'topic 未发布', peerMode: '', peerNote: '', peers: [] },
         detail: `固件未发布 ${topic}（固件配置或驱动问题，不判该路硬件故障）——待复测/查固件配置`
           + `（uorb top 仅见实例 ${avail}）${miss0.text ? `；${miss0.text}` : ''}` };
     }
-    // topic 在发布、该实例缺席：链路已被同主题兄弟实例证明存活 → 本路局部异常（未焊/未驱动/该实例失效）
+    // topic 在发布、该实例缺席：同主题兄弟实例证明链路存活，缺失本路按 master FAIL
     const miss = missingDevice(registry, topic, state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
     return { name, status: FAIL, device: miss.model,
@@ -813,8 +814,8 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   }
 
   if (!instMap || instMap[instance] === undefined) {
-    // uorb top 说该实例在发布、listener 快照却取不到 → 链路瞬时/解析问题：
-    // 缺数据按待复测处理，不当成该路器件故障（计划 7.5）
+    // uorb top 说该实例在发布、listener 快照却取不到：默认项目无有效快照，按 master FAIL；
+    // 详情保留链路瞬时/解析问题说明，不能据此宣称硬件损坏。
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
     const miss = missingDevice(registry, topic, state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
