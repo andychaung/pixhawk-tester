@@ -311,8 +311,6 @@ export async function testFramWriteRoundtrip(conn) {
   };
 }
 
-const SD_MIN_CAPACITY_GIB = 7.0; // master pixhawk_v6x_tests.py
-
 export async function testSdCard(conn) {
   const name = 'SD 卡';
   const stamp = Math.floor(Date.now() / 1000);
@@ -394,7 +392,7 @@ export async function testSdCard(conn) {
             if (!read2.includes(magic2) || read2.includes(magic1)) {
               result = { name, status: FAIL, detail: `覆盖写校验失败（读回 ${read2.trim() || '空'}，${capTxt}）` };
             } else {
-              // 容量下限在 finally 后统一按 master 的 7 GiB 规则裁决。
+              // 容量作为实测信息记录；未找到官方最小容量规格，不参与 PASS/FAIL 判定。
               result = { name, status: PASS, detail: `新建写/覆盖写/读回全通过（${capTxt}）` };
             }
           }
@@ -423,9 +421,6 @@ export async function testSdCard(conn) {
   if (!result) result = { name, status: PASS, detail: `新建写/覆盖写/读回/删除全通过（${capTxt}）` };
   if (staleRemoved > 0) {
     result = { ...result, detail: `${result.detail}；另清理历史残留临时文件 ${staleRemoved} 个` };
-  }
-  if (result.status === PASS && capacityGiB !== null && capacityGiB < SD_MIN_CAPACITY_GIB) {
-    result = { ...result, status: WARN, detail: `${result.detail}；容量 ${capacityGiB.toFixed(1)} GiB 低于主分支规格下限 ${SD_MIN_CAPACITY_GIB} GiB` };
   }
   if (cleanupNotes.length) {
     const note = cleanupNotes.join('；');
