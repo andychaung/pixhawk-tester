@@ -86,6 +86,24 @@ const BARO_MAX = 120000.0;
 const BARO_PAIR_MAX_DIFF = 500.0;
 const TEMP_MIN = -40.0;
 const TEMP_MAX = 85.0;
+
+// PX4 v1.17.0 驱动源码确认的温度通道能力（不是按所有 sensor_* 结构体一刀切）：
+// BMI088 accel 驱动约 1Hz 读取内部温度；BMI088 gyro 驱动不发布温度。
+// ICM42688P / ICM42670P 内部温度同时写入 accel 与 gyro uORB。
+// BMM150 磁力计驱动不读取/发布温度；BMP388 barometer 驱动启用并发布温度。
+// 未列入白名单的型号按“该驱动温度能力未确认”处理，不以 temperature 字段裁决器件。
+const TEMP_CAPABLE_MODELS = Object.freeze({
+  gyro: new Set(['ICM-42688-P', 'ICM-42670-P']),
+  accel: new Set(['BMI088', 'ICM-42688-P', 'ICM-42670-P']),
+  mag: new Set([]),
+  baro: new Set(['BMP388']),
+});
+const TEMP_RANGE_BY_MODEL = Object.freeze({
+  'BMI088': { min: -40, max: 85, source: 'PX4 v1.17.0 BMI088 accel driver / datasheet operating range' },
+  'ICM-42688-P': { min: -40, max: 85, source: 'PX4 v1.17.0 ICM42688P driver / device operating range' },
+  'ICM-42670-P': { min: -40, max: 85, source: 'PX4 v1.17.0 ICM42670P driver / device operating range' },
+  'BMP388': { min: -40, max: 85, source: 'PX4 v1.17.0 BMP388 driver / device operating range' },
+});
 // GPS 刷新率随接收机型号/配置（典型 5–10 Hz）；2 Hz 只用来判「还在更新」，
 // 不参与定位精度判定，避免不同波特率/星况下把在位 GPS 判成故障。
 const GPS_RATE_MIN = 2.0;
@@ -448,11 +466,20 @@ const median = (arr) => {
 };
 const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
-function tempOk(s) {
-  const t = s?.temperature;
-  // 缺失温度可记为未提供；一旦有值，必须是有限数且落在物理范围内。
-  // NaN/±Infinity 不能被当作“温度未提供”而绕过判定。
-  return t === null || t === undefined || (finite(t) && t >= TEMP_MIN && t <= TEMP_MAX);
+function temperatureAssessment(kind, model, sample) {
+  const supported = !!model && TEMP_CAPABLE_MODELS[kind]?.has(model);
+  if (!supported) return { supported: false, status: 'NOT_SUPPORTED', model: model || null };
+  const range = TEMP_RANGE_BY_MODEL[model] || { min: TEMP_MIN, max: TEMP_MAX, source: 'PX4 device operating range' };
+  const t = sample?.temperature;
+  // 温度是辅助通道，不得混入 xyz/pressure 的必需测量质量。
+  // NaN/缺失只表示该次温度通道不可评估；不得将不确定性升级为 WARN/FAIL。
+  if (t === null || t === undefined || !finite(t)) {
+    return { supported: true, status: 'UNAVAILABLE', model, value: t ?? null, range };
+  }
+  if (t < range.min || t > range.max) {
+    return { supported: true, status: 'OUT_OF_RANGE', model, value: t, range };
+  }
+  return { supported: true, status: 'VALID', model, value: t, range };
 }
 
 function devTag(s) {
@@ -586,7 +613,7 @@ function clipText(s) {
 /**
  * 单次快照判定。返回 {path, plaus, warns, notes, valTxt}
  */
-export function contentJudge(kind, axisName, unit, instMap, instance) {
+export function contentJudge(kind, axisName, unit, instMap, instance, model = '') {
   const s = instMap[instance];
   const path = []; const plaus = []; const warns = []; const notes = [];
   let valTxt = '';
@@ -733,16 +760,12 @@ export function contentJudge(kind, axisName, unit, instMap, instance) {
     }
   }
 
-  if (!tempOk(s)) {
-    const t = s.temperature;
-    if (plaus.length) {
-      plaus.push(`同批温度读数 ${t}℃ 超出芯片输出范围（-40~85℃）——温度通道与上述轴异常同源，进一步指向该器件`);
-    } else if (path.length) {
-      path.push(`温度读数异常: ${t}℃（超出 -40~85℃）`);
-    } else {
-      warns.push(`温度读数异常: ${t}℃（超出 -40~85℃）——芯片温度通道/单次转换异常，本项不判器件；`
-        + `请断电重上电复测，若与轴异常同时出现再按该器件异常处理`);
-    }
+  const temp = temperatureAssessment(kind, model || modelOfSample(
+    kind === 'gyro' ? 'sensor_gyro' : kind === 'accel' ? 'sensor_accel' : 'sensor_mag', s), s);
+  if (temp.status === 'OUT_OF_RANGE') {
+    plaus.push(`${temp.model} 温度读数 ${temp.value}℃ 超出该器件工作范围 ${temp.range.min}~${temp.range.max}℃（${temp.range.source}）`);
+  } else if (temp.status === 'UNAVAILABLE') {
+    notes.push(`${temp.model} 温度通道本次未提供有效数值；温度子项不作结论，不影响有效三轴数据判定`);
   }
   return { path, plaus, warns, notes, valTxt, metric, peer: cross };
 }
@@ -843,7 +866,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       : '';
   if (rate < rateMin - 1) fails.push(`刷新率 ${rate} Hz < 下限 ${rateMin.toFixed(0)} Hz${nominalTxt}（发布过慢）`);
 
-  let { path, plaus, warns, notes, valTxt, metric, peer } = contentJudge(kind, axisName, unit, instMap, instance);
+  let { path, plaus, warns, notes, valTxt, metric, peer } = contentJudge(kind, axisName, unit, instMap, instance, model0);
   let note = '';
   if (needsConfirm(kind, path, plaus)) {
     const firstTxt = plaus.length ? valTxt : path.join('；');
@@ -851,7 +874,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     if (!m2 || m2[instance] === undefined) {
       note = '；复读采样失败（本次只有一次快照，按该次判定）';
     } else {
-      const r2 = contentJudge(kind, axisName, unit, m2, instance);
+      const r2 = contentJudge(kind, axisName, unit, m2, instance, model0);
       instMap = m2; path = r2.path; warns = r2.warns; notes = r2.notes; valTxt = r2.valTxt;
       metric = r2.metric; peer = r2.peer;
       if (r2.plaus.length) {
@@ -1009,7 +1032,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     fetchedAtMs: state?.sensorFetchedAt?.get(topic) ?? null,
     // 判定快照在实际获取时刻的新鲜度；后续分析耗时不应反向污染已取得的样本。
     // 下一次实例调用会用当前时刻重新计算缓存驻留，并在超门限时刷新快照。
-    nowMs: state?.sensorFetchedAt?.get(topic) ?? Date.now(),
+    nowMs: Date.now(),
     windowStats: instMap[instance]?._windowStats || null,
   });
   if (meas) evidence.measurement = meas;
