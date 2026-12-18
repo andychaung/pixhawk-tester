@@ -1375,8 +1375,6 @@ export function buildApGroups(topology) {
       { id: 'ap:params', label: '参数区完整性 (PARAM_REQUEST_LIST)', default: true, run: (c, s) => testApParams(c, s) },
       { id: 'ap:keyparams', label: '关键参数核对', default: true, run: (c, s) => testApKeyParams(c, s) },
       { id: 'ap:paramrange', label: '参数值域', default: true, run: (c, s) => testApParamRange(c, s) },
-      { id: 'ap:px4-storage', label: 'FRAM / EEPROM / SD 读通路', default: true,
-        skip: 'ArduPilot 无 NSH shell，mtd/bsondump/df 读通路无法在 MAVLink 下判定（该项仅 PX4 适用）' },
     ],
   });
 
@@ -1385,8 +1383,6 @@ export function buildApGroups(topology) {
     items: [
       { id: 'ap:sensors', label: '传感器位自检 (SYS_STATUS)', default: true, run: (c, s) => testApSensorBits(c, s) },
       { id: 'ap:rate', label: 'IMU 数据流', default: true, run: (c, s) => testApImuRate(c, s) },
-      { id: 'ap:px4-hw', label: 'IO 协处理器 / 以太网 PHY', default: true,
-        skip: 'ArduPilot 无 NSH shell，px4io/ifconfig 无法判定（该项仅 PX4 适用）' },
     ],
   });
 
