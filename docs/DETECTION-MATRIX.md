@@ -30,7 +30,7 @@
 | ap:bootstate / link / firmware | basic | 自动驾驶仪类型、链路心跳、固件版本与板名 |
 | ap:still | basic | 静止置信门（双侧信号：陀螺侧抖动 + 加计侧运动证据） |
 | ap:gyro / accel / mag / baro / temp | deep | 静止门 + 6.4 阈值对（PASS/WARN/FAIL/UNKNOWN）；**陀螺噪声门=加计侧**（P0-05 交叉门控，噪声不被运动门遮蔽） |
-| ap:gps / battery | deep | 传感器数据充分性与统计 |
+| ap:gps / battery | deep | GPS 新鲜度/定位状态；电池必须有 5s 内有效电压证据，只有电流/剩余电量为 SKIP，过期电压为 WARN，非有限电压 FAIL |
 | ap:params / keyparams / paramrange | deep | 参数系统、关键参数核对、参数范围 |
 | ap:sensors / rate / px4-hw / px4-storage | basic | SYS_STATUS 传感器位、IMU 数据流、硬件 id、存储存在性 |
 | ap:can | deep | CAN_FRAME 仅作 MAVLink 转发观测；有帧为 WARN、无帧为 SKIP，不判 CAN 控制器/物理总线 PASS |
