@@ -67,11 +67,17 @@ error_count: 0
 }
 
 function makeConn(dmesg, listeners) {
+  const calls = new Map();
   return {
     getDmesg: async () => dmesg,
     sendNshCommand: async (cmd) => {
-      const m = /^listener (\w+)$/.exec(cmd);
-      return (m && listeners[m[1]]) || '';
+      const m = /^listener (\\w+)$/.exec(cmd);
+      if (!m || !listeners[m[1]]) return '';
+      const count = calls.get(m[1]) || 0;
+      calls.set(m[1], count + 1);
+      // 模拟健康传感器流：每次独立 listener 快照的样本时间戳前进。
+      return listeners[m[1]].replace(/timestamp: (\\d+)/g,
+        (_all, value) => `timestamp: ${Number(value) + count * 100000}`);
     },
   };
 }
