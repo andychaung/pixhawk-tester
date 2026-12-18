@@ -1005,6 +1005,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       evaluated: errorDelta !== null,
     },
     metric: metric || '',
+    temperature: temperatureAssessment(kind, devModel, s),
     peerMode: peer?.mode || '',
     peerNote: peer?.note || '',
     peerCount: peer?.count || 0,
