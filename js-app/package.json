@@ -14,7 +14,9 @@
     "test:unit": "node tools/run-tests.mjs --group unit",
     "test:integration": "node tools/run-tests.mjs --group integration",
     "test:regression": "node tools/run-tests.mjs --group regression",
-    "test:hardware": "node tools/run-tests.mjs --group hardware"
+    "test:hardware": "node tools/run-tests.mjs --group hardware",
+    "audit:static": "node tools/audit-static.mjs",
+    "test:electron": "node tools/smoke-electron-ipc.mjs"
   },
   "devDependencies": {
     "electron": "45.2.3",
