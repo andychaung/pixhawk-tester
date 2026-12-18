@@ -20,6 +20,8 @@ export const ctx = {
   portLabel: '—',
   baud: 57600,
   state: {},
+  // Last completed run remains available to report/export views after disconnect or reconnect.
+  lastReportSnapshot: null,
   running: false,
   logs: [],
   listeners: new Set(),
