@@ -905,8 +905,8 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (Number.isInteger(errorSample?.error_count)) errorCountLatest = errorSample.error_count;
   const baselineDeviceId = s.device_id;
   const latestDeviceId = errorSample?.device_id ?? null;
-  const baselineSampleTimestamp = Number.isFinite(s.timestamp) ? s.timestamp : null;
-  const latestSampleTimestamp = Number.isFinite(errorSample?.timestamp) ? errorSample.timestamp : null;
+  const baselineSampleTimestamp = Number.isFinite(s.ts) ? s.ts : null;
+  const latestSampleTimestamp = Number.isFinite(errorSample?.ts) ? errorSample.ts : null;
   const samePhysicalDevice = Number.isInteger(baselineDeviceId)
     && Number.isInteger(latestDeviceId) && baselineDeviceId === latestDeviceId;
   const sampleTimestampFrozen = samePhysicalDevice
