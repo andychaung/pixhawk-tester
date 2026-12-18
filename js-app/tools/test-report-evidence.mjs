@@ -10,6 +10,7 @@ import { createEvidenceStore, canonicalJson, sha256Hex } from '../app/core/evide
 import { REPORT_SCHEMA, REPORT_REQUIRED_FIELDS, validateReport, ITEM_STATUSES } from '../app/core/report-schema.js';
 import { buildReport, sealReport, buildReportHtml } from '../app/core/report-builder.js';
 import { createHistory, recordAttempt } from '../app/core/recheck-policy.js';
+import { sealEvidencePayload, verifyEvidenceJson } from '../app/core/evidence-integrity.js';
 
 let pass = 0;
 let fail = 0;
@@ -232,6 +233,71 @@ console.log('— HTML 报告（12.3 用户可读、与 JSON 同源） —');
   ok(html.includes('未采集'), '缺失数据在 HTML 明示未采集');
   ok(!html.includes('<script>alert(1)</script>'), '用户内容不落原始 HTML（防注入）');
   ok(html.includes('&lt;script&gt;alert(1)&lt;/script&gt;'), '用户内容已转义');
+}
+
+
+console.log('— evidence@1 兼容性与完整性（版本/结构/篡改） —');
+{
+  const base = {
+    schema: 'pixhawk-tester/evidence@1',
+    schemaExtensions: ['sensor-identity-inventory@1', 'profile-inventory-diff@1', 'execution-plan@1'],
+    generatedAt: '2026-12-18T00:00:00.000Z',
+    summary: { total: 2, pass: 1, warn: 1, fail: 0, skip: 0 },
+    items: [{ id: 'gyro:0', status: 'PASS' }, { id: 'accel:0', status: 'WARN' }],
+    sensorIdentityEvents: [],
+  };
+  const sealedText = await sealEvidencePayload(base);
+  const verified = await verifyEvidenceJson(sealedText);
+  eq(verified.status, 'VERIFIED', '新报告封印后可验证');
+  eq(verified.verified, true, '新报告 SHA-256 验证通过');
+  eq(verified.counts.total, 2, '验证返回统计');
+
+  const reordered = JSON.parse(sealedText);
+  const reorderedText = JSON.stringify({
+    integrity: reordered.integrity,
+    items: reordered.items,
+    summary: reordered.summary,
+    generatedAt: reordered.generatedAt,
+    sensorIdentityEvents: reordered.sensorIdentityEvents,
+    schemaExtensions: reordered.schemaExtensions,
+    schema: reordered.schema,
+  });
+  eq((await verifyEvidenceJson(reorderedText)).status, 'VERIFIED',
+    'JSON 键顺序/空白变化不影响规范化摘要');
+
+  const tampered = JSON.parse(sealedText);
+  tampered.items[0].status = 'FAIL';
+  eq((await verifyEvidenceJson(JSON.stringify(tampered))).status, 'INTEGRITY_MISMATCH',
+    '修改证据内容后摘要不匹配');
+
+  const legacy = { ...base };
+  const legacyResult = await verifyEvidenceJson(JSON.stringify(legacy));
+  eq(legacyResult.status, 'LEGACY_UNVERIFIED', '旧版无摘要报告仍可读取但明确未验证');
+  eq(legacyResult.readable, true, '旧版报告可读取');
+
+  const unknown = { ...base, schemaExtensions: [...base.schemaExtensions, 'future-extension@9'] };
+  const unknownResult = await verifyEvidenceJson(await sealEvidencePayload(unknown));
+  eq(unknownResult.status, 'VERIFIED_WITH_UNKNOWN_EXTENSIONS', '未知扩展不阻断摘要验证');
+  eq(unknownResult.semanticCompatible, false, '未知扩展明确标记语义不兼容');
+
+  const badDigest = JSON.parse(sealedText);
+  badDigest.integrity.digest = 'abcd';
+  eq((await verifyEvidenceJson(JSON.stringify(badDigest))).status, 'INVALID_INTEGRITY_METADATA',
+    '摘要长度错误被拒绝');
+
+  const badStructure = { ...base, summary: { total: 3 } };
+  let rejected = false;
+  try { await sealEvidencePayload(badStructure); } catch (e) { rejected = String(e.message).includes('数量不一致'); }
+  ok(rejected, '封印前检查 summary.total 与 items 一致');
+
+  const duplicate = { ...base, items: [...base.items, { id: 'gyro:0', status: 'FAIL' }], summary: { total: 3 } };
+  rejected = false;
+  try { await sealEvidencePayload(duplicate); } catch (e) { rejected = String(e.message).includes('重复'); }
+  ok(rejected, '重复检测项 ID 不允许封印');
+
+  const unsupported = { ...base, schema: 'pixhawk-tester/evidence@2' };
+  eq((await verifyEvidenceJson(JSON.stringify(unsupported))).status, 'UNSUPPORTED_SCHEMA',
+    '未知主 schema 版本明确拒绝解释');
 }
 
 console.log(`\nreport-evidence: 通过 ${pass} / 失败 ${fail}`);
