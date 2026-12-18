@@ -260,6 +260,13 @@ export function buildReportHtml(report) {
   const executionPlanHtml = report.executionPlan
     ? `<h2>检测计划执行状态</h2><pre>${esc(JSON.stringify(report.executionPlan, null, 2))}</pre>`
     : '<h2>检测计划执行状态</h2><p class="missing">未采集，无法区分未选择与已选择未执行</p>';
+  const manualRecords = Array.isArray(report.manualRecords) ? report.manualRecords : [];
+  const manualRecordsHtml = `<h2>人工复核/豁免审计（不覆盖原始判定）</h2>`
+    + (manualRecords.length
+      ? `<table><thead><tr><th>时间</th><th>检测项</th><th>动作</th><th>操作员</th><th>复核人</th><th>原因</th></tr></thead><tbody>${manualRecords.map((r) =>
+        `<tr><td>${esc(r.at || r.createdAt || '—')}</td><td>${esc(r.itemId || r.testId || '—')}</td><td>${esc(r.action || 'REVIEW')}</td><td>${esc(r.operator || '—')}</td><td>${esc(r.reviewer || '—')}</td><td>${esc(r.reason || r.note || '—')}</td></tr>`
+      ).join('')}</tbody></table>`
+      : '<p>无人工复核记录。</p>');
 
   const completionBox = report.levels?.fullCompletion === false
     ? `<div class="warn-box"><strong>不能宣称全项目完成：</strong>${esc(report.levels.fullCompletionReason || '')}</div>`
@@ -324,6 +331,7 @@ ${completionBox}
 ${profileInventoryHtml}
 ${sensorIdentityHtml}
 ${executionPlanHtml}
+${manualRecordsHtml}
 
 <h2>统计</h2>
 <table class="stats"><tr><th>总数</th><th>PASS</th><th>WARN</th><th>FAIL</th><th>SKIP</th><th>ERROR</th><th>总耗时</th></tr>
