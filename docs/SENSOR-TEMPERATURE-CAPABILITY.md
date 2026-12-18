@@ -2,7 +2,7 @@
 
 ## Scope and firmware version
 
-This matrix is based on the PX4-Autopilot **v1.17.0** driver source. The current board test output identifies PX4 but does not include a retained `ver all` firmware-version string, so v1.17.0 is the audited source baseline, **not a claim that the tested board was proven to run exactly v1.17.0**.
+This matrix uses PX4-Autopilot **v1.17.0** as its primary driver-source baseline. The ICM-42688-P FIFO publication gate was additionally checked in **v1.14.3, v1.15.4, v1.16.0, and v1.17.0** and is identical in those tags. The current board test output identifies PX4 but does not include a retained `ver all` firmware-version string, so the tested board's exact firmware tag remains unverified; this is not a claim that it ran exactly v1.17.0.
 
 ## PX4 v1.17.0 driver audit
 
