@@ -28,7 +28,8 @@ export function createManualReviewRecord(input, now = Date.now()) {
   if (['WAIVER_APPROVED', 'WAIVER_REJECTED'].includes(action) && !reviewer) {
     throw new TypeError('豁免审批/驳回必须记录复核人');
   }
-  if (!Number.isFinite(now)) throw new TypeError('人工复核时间无效');
+  const timestamp = new Date(now);
+  if (!Number.isFinite(now) || Number.isNaN(timestamp.getTime())) throw new TypeError('人工复核时间无效');
 
   sequence += 1;
   return Object.freeze({
@@ -38,7 +39,7 @@ export function createManualReviewRecord(input, now = Date.now()) {
     operator,
     reviewer,
     reason,
-    at: new Date(now).toISOString(),
+    at: timestamp.toISOString(),
     auditOnly: true,
     affectsVerdict: false,
     verdictOverride: null,
