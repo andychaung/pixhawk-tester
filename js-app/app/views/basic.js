@@ -155,13 +155,14 @@ export function createBasicView(root) {
   const reportBtn = h('button', { class: 'btn', text: '保存报告' });
   const evidenceBtn = h('button', { class: 'btn ghost', text: '证据 JSON' });
   const verifyEvidenceBtn = h('button', { class: 'btn ghost', text: '校验证据' });
+  const signingStatusNode = h('span', { class: 'muted', text: '数字签名：未配置（SHA-256 仅用于完整性校验）' });
   const evidenceFileInput = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
 
   const summaryRow = h('div', { class: 'summary-row' },
     overall,
     h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.skip.node),
     h('div', { class: 'spacer' }),
-    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, stopBtn, runBtn),
+    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, signingStatusNode, stopBtn, runBtn),
   );
 
   const progressBar = h('div', { class: 'progress-bar' });
@@ -931,6 +932,22 @@ export function createBasicView(root) {
         if (!results.some((r) => r.id === id)) markItem(id, null);
       }
     }
+  }
+
+  // 数字签名状态由主进程安全存储能力探测提供；未配置密钥/信任根前始终明确显示未启用。
+  if (window.native?.evidenceSigningStatus) {
+    window.native.evidenceSigningStatus().then((status) => {
+      if (!status?.ok) {
+        signingStatusNode.textContent = '数字签名：不可用（主进程状态不可读）';
+        return;
+      }
+      signingStatusNode.textContent = status.signingEnabled
+        ? '数字签名：已启用（需验证可信公钥）'
+        : `数字签名：未启用（密钥 ${status.keyState}；信任根 ${status.trustState}；安全存储 ${status.secureStorage}）`;
+      signingStatusNode.title = status.reason || 'SHA-256 不是数字签名';
+    }).catch(() => {
+      signingStatusNode.textContent = '数字签名：不可用（安全状态探测失败）';
+    });
   }
 
   runBtn.addEventListener('click', () => { startRun(); });
