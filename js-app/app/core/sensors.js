@@ -897,8 +897,12 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   const baselineDeviceId = s.device_id;
   const latestDeviceId = errorSample?.device_id ?? null;
   if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorCountLatest)) {
-    if (Number.isInteger(baselineDeviceId) && Number.isInteger(latestDeviceId) && baselineDeviceId !== latestDeviceId) {
-      warns.push(`两次 listener 快照器件身份变化（device_id ${baselineDeviceId} → ${latestDeviceId}）；不跨设备比较 error_count`);
+    const externalChanged = typeof s.is_external === 'boolean'
+      && typeof errorSample?.is_external === 'boolean'
+      && s.is_external !== errorSample.is_external;
+    if ((Number.isInteger(baselineDeviceId) && Number.isInteger(latestDeviceId) && baselineDeviceId !== latestDeviceId)
+      || externalChanged) {
+      warns.push(`两次 listener 快照器件身份/内外置属性变化（device_id ${baselineDeviceId ?? '?'} → ${latestDeviceId ?? '?'}）；不跨身份比较 error_count`);
     } else if (!Number.isInteger(baselineDeviceId) || !Number.isInteger(latestDeviceId)) {
       warns.push('两次 listener 快照缺少可匹配的 device_id；error_count 增量未评估');
     } else {
@@ -1150,8 +1154,12 @@ export async function testBaro(conn, state, instance) {
   let errorCountReset = false;
   let errorIdentityMatched = false;
   if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorCountLatest)) {
-    if (Number.isInteger(baselineDeviceId) && Number.isInteger(latestDeviceId) && baselineDeviceId !== latestDeviceId) {
-      warns.push(`两次 listener 快照器件身份变化（device_id ${baselineDeviceId} → ${latestDeviceId}）；不跨设备比较 error_count`);
+    const externalChanged = typeof s.is_external === 'boolean'
+      && typeof errorSample?.is_external === 'boolean'
+      && s.is_external !== errorSample.is_external;
+    if ((Number.isInteger(baselineDeviceId) && Number.isInteger(latestDeviceId) && baselineDeviceId !== latestDeviceId)
+      || externalChanged) {
+      warns.push(`两次 listener 快照器件身份/内外置属性变化（device_id ${baselineDeviceId ?? '?'} → ${latestDeviceId ?? '?'}）；不跨身份比较 error_count`);
     } else if (!Number.isInteger(baselineDeviceId) || !Number.isInteger(latestDeviceId)) {
       warns.push('两次 listener 快照缺少可匹配的 device_id；error_count 增量未评估');
     } else {
