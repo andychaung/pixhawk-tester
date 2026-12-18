@@ -156,13 +156,14 @@ export function createBasicView(root) {
   const evidenceBtn = h('button', { class: 'btn ghost', text: '证据 JSON' });
   const verifyEvidenceBtn = h('button', { class: 'btn ghost', text: '校验证据' });
   const signingStatusNode = h('span', { class: 'muted', text: '数字签名：未配置（SHA-256 仅用于完整性校验）' });
+  const trustManageBtn = h('button', { class: 'btn ghost', text: '可信公钥管理' });
   const evidenceFileInput = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
 
   const summaryRow = h('div', { class: 'summary-row' },
     overall,
     h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.skip.node),
     h('div', { class: 'spacer' }),
-    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, signingStatusNode, stopBtn, runBtn),
+    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, trustManageBtn, signingStatusNode, stopBtn, runBtn),
   );
 
   const progressBar = h('div', { class: 'progress-bar' });
@@ -941,14 +942,43 @@ export function createBasicView(root) {
         signingStatusNode.textContent = '数字签名：不可用（主进程状态不可读）';
         return;
       }
-      signingStatusNode.textContent = status.signingEnabled
-        ? '数字签名：已启用（需验证可信公钥）'
-        : `数字签名：未启用（密钥 ${status.keyState}；信任根 ${status.trustState}；安全存储 ${status.secureStorage}）`;
+      const trusted = status.trustedKeys || { active: 0, revoked: 0 };
+      signingStatusNode.textContent = `数字签名：未启用（密钥 ${status.keyState}；有效可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
       signingStatusNode.title = status.reason || 'SHA-256 不是数字签名';
     }).catch(() => {
       signingStatusNode.textContent = '数字签名：不可用（安全状态探测失败）';
     });
   }
+
+  trustManageBtn.addEventListener('click', async () => {
+    if (!window.native?.evidenceTrustManage) {
+      toast('当前版本不支持可信公钥管理', 'warn');
+      return;
+    }
+    trustManageBtn.disabled = true;
+    try {
+      const result = await window.native.evidenceTrustManage();
+      if (result?.state === 'IMPORTED_AND_TRUSTED') {
+        toast(`已加入可信公钥清单：${result.fingerprint}`, 'ok', 6000);
+      } else if (result?.state === 'REVOKED') {
+        toast(`已吊销公钥：${result.fingerprint}`, 'warn', 6000);
+      } else if (result?.state === 'TRUST_STORE_ERROR' || result?.ok === false) {
+        toast(result?.message || '可信公钥操作失败；信任清单保持关闭状态', 'err', 6000);
+      }
+      const status = await window.native.evidenceSigningStatus();
+      if (status?.ok) {
+        const trusted = status.trustedKeys || { active: 0, revoked: 0 };
+        signingStatusNode.textContent = `数字签名：未启用（密钥 ${status.keyState}；有效可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
+        signingStatusNode.title = status.reason || 'SHA-256 不是数字签名';
+      } else {
+        signingStatusNode.textContent = '数字签名：不可用（可信清单完整性校验失败）';
+      }
+    } catch (err) {
+      toast(`可信公钥管理失败：${err?.message || err}`, 'err', 6000);
+    } finally {
+      trustManageBtn.disabled = false;
+    }
+  });
 
   runBtn.addEventListener('click', () => { startRun(); });
 
