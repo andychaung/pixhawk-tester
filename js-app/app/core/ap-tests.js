@@ -6,7 +6,6 @@
  * 与 PX4 路线的分工：
  *   - PX4 走 NSH（listener/uorb/bsondump），判据在 core/sensors.js、core/memory.js；
  *   - ArduPilot 没有 shell，全部证据只能来自 MAVLink，本文件是 AP 的等价实现。
- *   - USB 单线检测仅保留板载传感器/固件状态/只读参数；GPS、电源模块和 CAN 外部链路不列入清单。
  *
  * 所有判据遵守同一套口径：
  *   - 器件自证（非有限值 / 打端点 / 整路恒定 / 固件自报不健康 / 参数区完全读不出）→ FAIL；
@@ -1370,11 +1369,23 @@ export function buildApGroups(topology) {
   });
 
   groups.push({
+    id: 'gps', label: 'GPS', hint: '需外接模块', accent: 'cyan',
+    items: [{ id: 'ap:gps', label: 'GPS', default: false, run: (c, s) => testApGps(c, s) }],
+  });
+
+  groups.push({
+    id: 'battery', label: '电池', hint: '需电源模块', accent: 'cyan',
+    items: [{ id: 'ap:battery', label: '电压/电流', default: false, run: (c, s) => testApBattery(c, s) }],
+  });
+
+  groups.push({
     id: 'storage', label: '参数区', hint: 'PARAM 协议（只读）', accent: 'violet',
     items: [
       { id: 'ap:params', label: '参数区完整性 (PARAM_REQUEST_LIST)', default: true, run: (c, s) => testApParams(c, s) },
       { id: 'ap:keyparams', label: '关键参数核对', default: true, run: (c, s) => testApKeyParams(c, s) },
       { id: 'ap:paramrange', label: '参数值域', default: true, run: (c, s) => testApParamRange(c, s) },
+      { id: 'ap:px4-storage', label: 'FRAM / EEPROM / SD 读通路', default: false,
+        skip: 'ArduPilot 无 NSH shell，mtd/bsondump/df 读通路无法在 MAVLink 下判定（该项仅 PX4 适用）' },
     ],
   });
 
@@ -1383,10 +1394,15 @@ export function buildApGroups(topology) {
     items: [
       { id: 'ap:sensors', label: '传感器位自检 (SYS_STATUS)', default: true, run: (c, s) => testApSensorBits(c, s) },
       { id: 'ap:rate', label: 'IMU 数据流', default: true, run: (c, s) => testApImuRate(c, s) },
+      { id: 'ap:px4-hw', label: 'IO 协处理器 / 以太网 PHY', default: false,
+        skip: 'ArduPilot 无 NSH shell，px4io/ifconfig 无法判定（该项仅 PX4 适用）' },
     ],
   });
 
-
+  groups.push({
+    id: 'can', label: 'CAN 总线', hint: '需转发 CAN 帧', accent: 'rose',
+    items: [{ id: 'ap:can', label: 'CAN 帧转发状态', default: false, run: (c, s) => testApCan(c, s) }],
+  });
 
   // 统一元数据（计划 11.2）：三级检测等级 + 前置条件（计划 10.1/10.2 口径：
   // 基础 = 身份/链路/启动/存在性/采样率；深度 = 传感器统计、参数系统、通信质量）。
@@ -1405,7 +1421,7 @@ export function buildApGroups(topology) {
 /** ArduPilot 检测项三级归属（计划 10.1/10.2）；未列出的传感器/参数项归 deep。 */
 const AP_ITEM_LEVEL = {
   'ap:bootstate': 'basic', 'ap:link': 'basic', 'ap:firmware': 'basic', 'ap:still': 'basic',
-  'ap:sensors': 'basic', 'ap:rate': 'basic',
+  'ap:sensors': 'basic', 'ap:rate': 'basic', 'ap:px4-storage': 'basic', 'ap:px4-hw': 'basic',
 };
 
 /** 报告用的判据说明。 */
