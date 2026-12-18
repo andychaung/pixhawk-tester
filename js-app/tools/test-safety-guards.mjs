@@ -58,6 +58,8 @@ console.log('— 主分支默认硬件项目缺少证据不得 SKIP —');
 {
   eq((await testDmesg({ getDmesg: async () => '' })).status, 'FAIL', '启动日志为空 → FAIL');
   eq((await testIo({ sendNshCommand: async () => '' })).status, 'FAIL', 'px4io status 无输出 → FAIL');
+  eq((await testIo({ sendNshCommand: async () => 'protocol 5 hardware 2 bootloader 3 crc 0x6603896e' })).status,
+    'FAIL', 'IO 固件版本有回显但缺少初始化状态字段 → FAIL');
   eq((await testEthernetPhy({ sendNshCommand: async () => '', getDmesg: async () => '' })).status, 'FAIL', 'eth0 无输出 → FAIL');
   eq((await testSdCard({ sendNshCommand: async () => '' })).status, 'FAIL', 'SD 卡未挂载 → FAIL');
 }
