@@ -229,3 +229,12 @@
 - 验证状态：仅源码静态审查、GitHub 远端复读与差异核对；未运行测试、构建、Electron、CI、硬件检测或故障注入。上述变更须由用户后续统一打包验证，正式产线状态仍为 **NOT RELEASED**。
 - 补充：IO 的 `alarm_pwm_error` 缺失或值不可识别时也返回 WARN；只有明确 false/0 才能作为无 PWM 告警证据，明确 true/1 仍判 FAIL。
 - 补充：FRAM 写入后的第一次或第二次 `bsondump` 无输出时返回 WARN 并保留 persistentWrite 阶段证据；不把无法复读/链路中断直接归因 FRAM 故障。
+
+
+### SRC-P1-23：传感器样本 age 缺失不得由缓存时间伪装为新鲜数据
+
+- 文件：`js-app/app/core/data-quality.js`、`js-app/app/core/sensors.js`
+- 原问题：`effectiveAgeSec()` 在平台样本 age 缺失时以零作为基准，再叠加缓存驻留时间；这只能说明快照被缓存多久，不能证明传感器样本何时更新。向量传感器/气压计的质量门控也允许关键新鲜度或采样充足性证据为 null 后继续判定。
+- 修复：平台样本 age 缺失时保留 null，不用 fetchedAt 推导虚假的样本年龄；向量传感器要求 freshness 与 sample sufficiency 可评估，气压计要求 freshness 可评估。关键证据缺失时质量状态转为 INSUFFICIENT，经统一门控返回 SKIP/待复测，不进入 PASS 判定。
+- 不把未知证据判为硬件 FAIL；不改变检测项目、默认勾选或采样阈值数值。GPS/电池原有显式新鲜度检查保持不变。
+- 验证状态：仅静态源码审查与远端复读；未运行测试、构建、Electron、CI 或硬件检测。需由后续打包回归覆盖 age 缺失、缓存驻留、样本数缺失及正常有效样本路径。正式产线状态保持 **NOT RELEASED**。
