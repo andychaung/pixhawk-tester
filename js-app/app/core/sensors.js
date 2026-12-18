@@ -359,6 +359,42 @@ export async function sampleTopic(conn, state, topic, { force = false } = {}) {
   return map;
 }
 
+// 当 listener 返回的最新样本本身已过期时，不能把“重新执行了一次命令”
+// 等同于“取得了新样本”。等待驱动发布下一帧并有限重读；门限始终不变。
+const FRESHNESS_REFRESH_ATTEMPTS = 3;
+const FRESHNESS_REFRESH_INTERVAL_MS = 60;
+
+async function refreshStaleSnapshot(conn, state, topic, instance, initialMap, maxAgeSec) {
+  let map = initialMap;
+  let sample = map?.[instance];
+  let previousTimestamp = Number.isFinite(sample?.ts) ? sample.ts : null;
+  const attempts = [];
+  const currentAge = () => {
+    const fetchedAt = state?.sensorFetchedAt?.get(topic) ?? null;
+    if (!Number.isFinite(sample?.age)) return null;
+    const residence = Number.isFinite(fetchedAt) ? Math.max(0, (Date.now() - fetchedAt) / 1000) : 0;
+    return sample.age + residence;
+  };
+
+  for (let attempt = 0; attempt <= FRESHNESS_REFRESH_ATTEMPTS; attempt++) {
+    const ageSec = currentAge();
+    const timestampAdvanced = previousTimestamp === null || !Number.isFinite(sample?.ts)
+      || sample.ts > previousTimestamp;
+    attempts.push({ attempt, ageSec, timestamp: Number.isFinite(sample?.ts) ? sample.ts : null,
+      timestampAdvanced });
+    if (ageSec !== null && ageSec <= maxAgeSec && timestampAdvanced) {
+      return { map, attempts, refreshed: attempt > 0, fresh: true };
+    }
+    if (attempt === FRESHNESS_REFRESH_ATTEMPTS || ageSec === null) break;
+    if (Number.isFinite(sample?.ts)) previousTimestamp = sample.ts;
+    await new Promise((resolve) => setTimeout(resolve, FRESHNESS_REFRESH_INTERVAL_MS));
+    map = await sampleTopic(conn, state, topic, { force: true });
+    sample = map?.[instance];
+    if (!sample) break;
+  }
+  return { map, attempts, refreshed: attempts.length > 1, fresh: false };
+}
+
 const AP_TOPIC_KEY = {
   sensor_gyro: 'gyro',
   sensor_accel: 'accel',
@@ -822,6 +858,11 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   const refreshSnapshot = !cachedSample
     || cachedSampleAge + cachedResidenceSec > VEC_QUALITY_POLICY.maxAgeSec;
   let instMap = await sampleTopic(conn, state, topic, { force: refreshSnapshot });
+  const freshnessRefresh = refreshStaleSnapshot(
+    conn, state, topic, instance, instMap, VEC_QUALITY_POLICY.maxAgeSec,
+  );
+  const refreshed = await freshnessRefresh;
+  instMap = refreshed.map;
   const model0 = resolveSampleDevice(registry, instMap?.[instance], topic)?.model || '';
   const { min: rateMin, basis, nominal, configured, scale } = rateMinFor(state, topic, instance, kind, model0);
   const rateUnverified = ['fallback', 'default', 'conservative'].includes(basis);
@@ -1014,6 +1055,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       evaluated: errorDelta !== null,
     },
     metric: metric || '',
+    freshnessRefresh: refreshed,
     temperature: temperatureAssessment(kind, devModel, s),
     peerMode: peer?.mode || '',
     peerNote: peer?.note || '',
@@ -1190,6 +1232,10 @@ export async function testBaro(conn, state, instance) {
         peerMode: '', peerNote: '', peers: [] },
       detail: `uorb top 显示实例 ${instance} 在发布，但 listener 快照未取得该实例（仅见 ${avail}）；数据源/解析可能瞬时异常，待复测，不判器件故障${missTxt}` };
   }
+  const baroFreshnessRefresh = await refreshStaleSnapshot(
+    conn, state, 'sensor_baro', instance, instMap, BARO_QUALITY_POLICY.maxAgeSec,
+  );
+  instMap = baroFreshnessRefresh.map;
   const rate = rates[instance];
   const model0 = resolveSampleDevice(registry, instMap[instance], 'sensor_baro')?.model || '';
   const { min: rateMin, basis } = rateMinFor(state, 'sensor_baro', instance, 'baro', model0);
@@ -1306,6 +1352,7 @@ export async function testBaro(conn, state, instance) {
       evaluated: errorDelta !== null,
     },
     metric: (p !== null && p !== undefined && Number.isFinite(p)) ? `${p.toFixed(1)} Pa` : '',
+    freshnessRefresh: baroFreshnessRefresh,
     temperature: temperatureAssessment('baro', devModel, s),
     peerMode: c.peer?.mode || '',
     peerNote: c.peer?.note || '',
