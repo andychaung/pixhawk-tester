@@ -1347,8 +1347,9 @@ export function createBasicView(root) {
       const count = verdict.counts
         ? `；项目 ${verdict.counts.total}（PASS ${verdict.counts.pass} / FAIL ${verdict.counts.fail} / WARN ${verdict.counts.warn} / SKIP ${verdict.counts.skip}）`
         : '';
-      const level = verdict.status === 'VERIFIED' ? 'ok'
-        : (verdict.readable ? 'warn' : 'err');
+      const level = verdict.verified && verdict.semanticCompatible ? 'ok'
+        : (['LEGACY_UNVERIFIED', 'LEGACY_UNVERIFIED_WITH_UNKNOWN_EXTENSIONS',
+          'INTEGRITY_UNAVAILABLE', 'VERIFIED_WITH_UNKNOWN_EXTENSIONS'].includes(verdict.status) ? 'warn' : 'err');
       toast(`${verdict.status}：${verdict.message || ''}${count}`, level, 6500);
       ctx.log(level === 'ok' ? 'ok' : level === 'warn' ? 'warn' : 'error',
         `证据文件校验 ${file.name}：${verdict.status}；${verdict.message || ''}`);
