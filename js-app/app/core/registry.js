@@ -35,7 +35,8 @@ function sensorSlots(kind, profile, inventory, topology, t) {
     const slots = Array.from({ length: n }, (_, i) => i);
     return { mode: 'actual', entry: null, align: null, slots, expectedSlots: slots };
   }
-  const expectedSlots = entry ? [...entry.slots] : [];
+  const baselineSlots = DEFAULT_BASELINE_SENSOR_SLOTS[kind] || [];
+  const expectedSlots = [...new Set([...(entry ? entry.slots : []), ...baselineSlots])].sort((a, b) => a - b);
   const discovered = Array.isArray(topology?.instances?.[kind]) ? topology.instances[kind] : null;
   const align = alignInstances(expectedSlots, discovered);
   const slots = [...new Set([...expectedSlots, ...(discovered || [])])].sort((a, b) => a - b);
@@ -104,13 +105,11 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     const items = s.slots.map((inst) => {
       const inProfile = s.mode !== 'profile' || (s.entry ? s.entry.slots.includes(inst) : false);
       const extra = s.mode === 'profile' && !inProfile;
-      const fallbackDefault = defaultRule ? defaultRule(inst) : true;
-      const useDefault = extra
-        ? true
-        : (s.mode === 'profile' && inProfile ? true : fallbackDefault);
-      const required = s.mode === 'profile'
-        ? (inProfile ? !!s.entry?.required : false)
-        : fallbackDefault;
+      const baselineSlot = (DEFAULT_BASELINE_SENSOR_SLOTS[kind] || []).includes(inst);
+      // 默认项目和必需性均由 master 基准决定；Profile 的额外实例只展示/可手动选，
+      // 不得把 #2/#3 磁力计等额外项自动扩入默认测试集。
+      const useDefault = baselineSlot;
+      const required = baselineSlot;
       const item = {
         id: `${id}:${inst}`,
         label: makeLabel(inst, extra),
