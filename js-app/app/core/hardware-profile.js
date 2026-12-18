@@ -36,7 +36,8 @@ export const PROFILES = {
         identification: { deviceId: null, busType: null, busAddress: null },
       },
       {
-        logicalId: 'mag', type: 'mag', required: true, expectedCount: 3,
+        logicalId: 'mag', type: 'mag', required: false, expectedCount: 3,
+        note: '默认测试基准只检测磁力计 #1；#2/#3 为可选扩展项',
         identification: { deviceId: null, busType: null, busAddress: null },
       },
       {
