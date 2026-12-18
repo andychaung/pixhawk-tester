@@ -1,5 +1,5 @@
 scenario_id,name,plan_ref,injection_method,expected,status,evidence,notes
-H01,正常板完整检测,计划3.2-H01,无（基线）,正常项目 PASS,已实测,PX4-BOARD-001/evidence/ + logs/（10:53:10正式轮）,真机完整执行15项：13PASS/1FAIL(IMU板EEPROM)/1WARN(以太网PHY无网线)→overall=FAIL 如实判定不掩盖；证据JSON+截图+日志齐备
+H01,正常板完整检测,计划3.2-H01,无（基线）,正常项目 PASS,已实测,PX4-BOARD-001/evidence/ + logs/（10:53:10正式轮）,真机完整执行15项：13PASS/1FAIL(IMU板EEPROM)/1WARN(旧判定：以太网PHY无网线)→overall=FAIL；按新规则该 Ethernet 项应为 PASS（驱动已注册+MAC有效，未勾选 ping），历史原始记录保留，需复测归档新判定；证据JSON+截图+日志齐备
 H02,传感器异常,计划3.2-H02,已知异常样本,对应项目 FAIL/WARN,已实测（天然样本）,PX4-BOARD-001/test-results.csv 行H02 + evidence/,本板自带真实故障：IMU板EEPROM读取失败（09:58/10:17/10:53各轮复现）/启动日志白名单外报错（部分轮次）/气压实例缺失（部分轮次）——非受控注入 样本来源与轮间差异均已注明
 H03,传感器缺失,计划3.2-H03,断开指定传感器或受控模拟数据,按判据 SKIP/FAIL,已实测（天然样本）,PX4-BOARD-001/test-results.csv 行H03,本板气压实例0缺失+磁力计0/0未识别：真实缺失状态，判定FAIL如实给出；受控断开IMU待治具
 H04,通信断流,计划3.2-H04,中断MAVLink数据,正确超时或WARN/FAIL,待实测,—,需物理中断数据链路（拔线/拔USB）——本机无物理操作能力；旁证：09:58:40 device lost断流处理日志
