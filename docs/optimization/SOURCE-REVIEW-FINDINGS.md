@@ -88,8 +88,36 @@
 - 前一轮曾误将需要外部条件的测试项目从操作员清单和高级测试入口移除；该做法已按用户澄清纠正。
 - PX4/ArduPilot 的完整测试清单已恢复；高级动态测试页面与导航入口已恢复。
 - GPS/电池等外接模块、Ethernet Link/Ping、CAN、动态姿态/外设/环境测试等保留功能，当前无对应条件时默认不勾选，由操作员在环境准备后手动选择。
-- PX4 SD 卡检测与 Ethernet PHY/Link 检测默认改为不勾选；FRAM 写入、CAN、Ethernet Ping 等原本默认关闭的项目继续保持关闭。
+- PX4 SD 卡检测默认勾选；FRAM 读取默认勾选；FRAM 持久化写入、Ethernet PHY/Link、Ethernet Ping、CAN 等仍默认关闭。
 - ArduPilot 原有项目定义恢复，包含按固件能力标记的 PX4 专属占位说明；这些占位不应被误认为实际执行了检测。
 - 覆盖矩阵恢复为完整 60 项，并新增 default_selected 与 execution_gate 字段区分默认选择与执行前置条件。
 - 未选择项目必须保持“未选择/未执行”，不产生 PASS，也不应被误记为硬件 SKIP/FAIL。
 - 本次仅进行源码/文档静态维护，未运行测试、编译、Electron、CI 或硬件检测；所有恢复与默认状态修改待验证。
+
+
+## 7. 本轮源码整改记录（2026-12-18）
+
+### SRC-P0-03：ArduPilot SYS_STATUS 全零健康位不得 PASS
+- `js-app/app/core/ap-tests.js`：health 位图全 0 时由 PASS 改为 WARN/未验证；避免把“没有任何健康位被置位”当作健康证明，也不单凭该位图判硬件故障。
+
+### SRC-P1-05：ArduPilot IMU 消息流分别评估
+- RAW_IMU、SCALED_IMU、HIGHRES_IMU 分别记录速率和是否观测到。
+- 不再用最高速率覆盖其他已观测到的慢流；未发布的流明确记为未观测，不直接归因器件故障。
+
+### SRC-P1-06：ArduPilot 参数读取失败与硬件故障解耦
+- PARAM_REQUEST_LIST 无响应或请求失败改为 WARN，记录超时/声明条数/接收条数，不再直接判参数存储器 FAIL。
+- 无有效 param_count 时不宣称参数表完整；部分参数仍提示通信/超时与参数完整性待确认。
+- 当前实现尚未增加基于 PARAM_REQUEST_READ 的缺失索引补读；需要在确认 MAVLink 连接对象的请求 API 与重试语义后另行实现。
+
+### SRC-P1-07：Ethernet Ping 改为飞控侧对端验证
+- `hardware.js`：不再 ping eth0 自身 IP；必须配置有效且不同于本机的对端 IPv4，并从飞控 eth0 发起 ping。
+- `basic.js`：增加对端 IPv4 输入；未配置、配置为本机地址、命令输出无法解析或丢包时均不伪造 PASS，不单凭网络路径失败判 PHY 硬件 FAIL。
+- 对端地址由操作员在连接后填写，仅在手动勾选 Ethernet Ping 时使用。
+
+### SRC-P1-08：采样时间序列按到达顺序评估
+- `sample-buffer.js`：不再排序时间戳后计算速率/断流；发现时间戳回拨时速率无效。
+- 未配置 maxGapMs 时明确 `continuityEvaluated=false`，`data-quality.js` 不将未评估连续性当作通过。
+
+### 验证边界
+- 本轮仅做远端源码静态维护和复读；没有运行测试、编译、Electron、CI、硬件检测或故障注入。
+- 以上代码修改均为待验证状态。正式产线结论继续为 **NOT RELEASED**。
