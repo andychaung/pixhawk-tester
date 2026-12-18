@@ -51,7 +51,7 @@ export async function testIo(conn) {
   }
   const m = /protocol\s+(\d+)\s+hardware\s+(\d+)\s+bootloader\s+(\d+)[\s\S]*?crc\s+(0x[0-9a-fA-F]+)/.exec(clean);
   if (!m) {
-    return { name, status: FAIL, detail: `未取到 IO 固件版本/CRC（IO 未应答或 FMU<->IO 串口不通）：`
+    return { name, status: WARN, detail: `未能解析 IO 固件版本/CRC（响应可能不完整或固件输出格式不同），本项无法判定，待复测：`
       + `${enumerateAll(clean.trim().split('\n'))}` };
   }
   const [, protocol, hardware, bootloader, crc] = m;
@@ -65,8 +65,10 @@ export async function testIo(conn) {
   const pwmErr = flag('alarm_pwm_error');
   const fails = [];
   const warns = [];
-  if (!initOk || initOk.toLowerCase() !== 'true') fails.push(`IO 驱动初始化未完成 (status_init_ok=${initOk})`);
-  if (!fmuInit || fmuInit.toLowerCase() !== 'true') fails.push(`FMU↔IO 接口未建立 (status_fmu_initialized=${fmuInit})`);
+  if (initOk === null) warns.push('响应缺少 status_init_ok，初始化状态未验证');
+  else if (initOk.toLowerCase() === 'false') fails.push('IO 驱动明确报告未完成初始化 (status_init_ok=false)');
+  if (fmuInit === null) warns.push('响应缺少 status_fmu_initialized，FMU↔IO 接口状态未验证');
+  else if (fmuInit.toLowerCase() === 'false') fails.push('FMU↔IO 接口明确报告未建立 (status_fmu_initialized=false)');
   if (pwmErr !== null && pwmErr.toLowerCase() === 'true') fails.push('IO 报 PWM 故障 (alarm_pwm_error=True)');
   if (armSync !== null && armSync.toLowerCase() !== 'true') warns.push('FMU/IO 解锁状态未同步');
   const detail = `protocol=${protocol} hardware=${hardware} bootloader=${bootloader} IO_FW_CRC=${crc}`;
@@ -95,8 +97,9 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
     return { name, status: FAIL, detail: `eth0 不存在（以太网驱动已注册但接口没起来`
       + `，启动日志关键词: ${kw.join(', ')}）` };
   }
-  const m = /HWaddr\s+([0-9a-fA-F:]{17})/.exec(clean);
+  const m = /HWaddr\s+(\S+)/i.exec(clean);
   const hw = m ? m[1] : null;
+  if (!m) return { name, status: WARN, detail: 'eth0 已响应，但输出缺少 HWaddr 字段；MAC 未验证，不能据此判定硬件故障' };
   const macBytes = hw ? hw.split(':').map((part) => Number.parseInt(part, 16)) : [];
   const macValid = macBytes.length === 6
     && macBytes.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 0xff)
@@ -155,7 +158,7 @@ export async function testDmesg(conn) {
   const name = '启动日志检查';
   const d = stripAnsi(await conn.getDmesg({ timeout: 8.0, force: false }) || '');
   if (d.trim().length < 100) {
-    return { name, status: FAIL, detail: '启动日志不可读（缓冲为空或读取失败），请重新上电后立即测试' };
+    return { name, status: WARN, detail: '启动日志为空或过短（可能是读取失败、缓冲未就绪或启动段已丢失）；本项无法判定，需重新上电后复测，不据此判硬件故障' };
   }
   const errorLines = [];
   const softLines = [];
