@@ -342,3 +342,12 @@ html[data-theme="light"] .device-state-pill.fail { color: #991b1b; background: #
 html[data-theme="light"] .stat.error { background: #f1ebff; border-color: #c4b5fd; }
 html[data-theme="light"] .stat.error b { color: #6d28d9; }
 html[data-theme="light"] .stat.error span { color: #5b21b6; }
+
+
+html[data-theme="light"] .manual-review-form .manual-review-warning {
+  color: #78350f;
+  background: #fff8e7;
+  border-color: #e8c46a;
+}
+html[data-theme="light"] .manual-review-row { border-top-color: #e2e8f0; }
+html[data-theme="light"] .manual-review-row p { color: #475569; }
