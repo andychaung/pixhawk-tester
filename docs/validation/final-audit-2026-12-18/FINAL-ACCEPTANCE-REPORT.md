@@ -264,3 +264,4 @@ FRAM 写入路径未在本机执行（仅测取消与离线回归）。
 **本阶段静态复核边界：** 已复核 `hardware.js`、`sensors.js`、`memory.js`、`registry.js`、`can.js`、`ap-tests.js`、`test-runner.js`、`data-quality.js` 与报告状态汇总路径，并远端复读本阶段修改文件。没有运行测试、构建、Electron、CI、硬件检测或故障注入；这不是运行验收或正式放行。用户后续统一打包验证后，仍需完成对应自动化回归与实机环境验证。
 
 **放行决定不变：NOT RELEASED FOR PRODUCTION。** 本阶段未新增固件烧录、升级或刷机能力；未开展密钥、签名或验签工作。
+- 补充复核：IO 的 `alarm_pwm_error` 缺失/未知值不得视为无告警；FRAM 写入后任一复读阶段无输出，均标记为结果未验证并保留写入阶段证据，不直接判存储器硬件故障。
