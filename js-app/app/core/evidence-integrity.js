@@ -13,6 +13,7 @@ const LEGACY_SCOPE = 'JSON.stringify(payload_without_integrity)';
 const CANONICAL_SCOPE = 'canonical-json(payload_without_integrity)';
 const KNOWN_EXTENSIONS = new Set([
   'sensor-identity-inventory@1',
+  'sensor-identity-events@1',
   'profile-inventory-diff@1',
   'execution-plan@1',
 ]);
