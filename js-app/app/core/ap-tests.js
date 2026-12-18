@@ -723,10 +723,11 @@ async function fetchParams(t, conn, timeoutMs) {
   const indexes = new Set(received.map((p) => p.index).filter(Number.isInteger)
     .filter((i) => i >= 0 && Number.isInteger(declared) && i < declared));
   const indexedCount = received.filter((p) => Number.isInteger(p.index)).length;
+  const indexMetadataComplete = indexedCount === received.length && received.length > 0;
   const missingIndexes = Number.isInteger(declared) && declared > 0 && indexedCount > 0
     ? Array.from({ length: declared }, (_, i) => i).filter((i) => !indexes.has(i))
     : null;
-  return { received, declared, requestAt, indexes: [...indexes].sort((a, b) => a - b), missingIndexes };
+  return { received, declared, requestAt, indexes: [...indexes].sort((a, b) => a - b), missingIndexes, indexMetadataComplete };
 }
 
 export async function testApParams(conn, state) {
@@ -753,15 +754,15 @@ export async function testApParams(conn, state) {
       evidence: { received: 0, declared, timeoutMs, transportOnly: true },
     };
   }
-  if (declared && (got < declared || (r.missingIndexes && r.missingIndexes.length))) {
+  if (declared && (got < declared || (r.missingIndexes && r.missingIndexes.length) || !r.indexMetadataComplete)) {
     const missing = r.missingIndexes;
     return {
       name,
       status: WARN,
       detail: `参数区尚未证明完整：收到 ${got} 项，固件声明 ${declared} 项`
-        + (missing ? `；按 param_index 发现缺失索引 ${missing.length} 项（前 20 项：${missing.slice(0, 20).join(', ')}）` : '')
+        + (missing ? `；按 param_index 发现缺失索引 ${missing.length} 项（前 20 项：${missing.slice(0, 20).join(', ')}）` : (!r.indexMetadataComplete ? '；本轮部分 PARAM_VALUE 未提供有效 param_index，无法证明索引覆盖完整' : ''))
         + '；当前仅完成缺项定位，未自动补读（连接层尚无已确认的 PARAM_REQUEST_READ API）；可能是链路丢包/等待不足，不直接判存储器硬件故障',
-      evidence: { received: got, declared, indexedCount: r.indexes?.length || 0, missingIndexes: missing, completenessVerified: false },
+      evidence: { received: got, declared, indexedCount: r.indexes?.length || 0, indexMetadataComplete: r.indexMetadataComplete, missingIndexes: missing, completenessVerified: false },
     };
   }
   if (declared && got > declared) {
@@ -771,6 +772,9 @@ export async function testApParams(conn, state) {
       detail: `参数条数异常：收到 ${got} 项，固件声明 ${declared} 项——超出声明数，判读到的内容可能有重复或串扰`,
       evidence: { received: got, declared },
     };
+  }
+  if (!r.indexMetadataComplete) {
+    return { name, status: WARN, detail: `收到 ${got} 项参数，但 PARAM_VALUE 索引元数据不完整；无法验证参数索引覆盖，不能判定参数表完整`, evidence: { received: got, declared, indexMetadataComplete: false } };
   }
   if (!Number.isInteger(declared) || declared <= 0) {
     return {
