@@ -73,6 +73,7 @@ export function createSampleBuffer({ maxGapMs = null } = {}) {
         continuityEvaluated: maxGapMs !== null,
         rateValid: regressions === 0 && rateHz !== null,
       };
+    },
   };
   return api;
 }
