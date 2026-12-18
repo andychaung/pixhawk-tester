@@ -38,6 +38,7 @@ export function createSampleBuffer({ maxGapMs = null } = {}) {
       const invalidCount = total - validList.length;
       const tsOrdered = validList.filter((s) => s.t !== null).map((s) => s.t);
       let regressions = 0;
+      let duplicates = 0;
       let gaps = 0;
       let maxGapMsSeen = null;
       let durationMs = null;
@@ -50,11 +51,15 @@ export function createSampleBuffer({ maxGapMs = null } = {}) {
           regressions++;
           continue;
         }
+        if (delta === 0) {
+          duplicates++;
+          continue;
+        }
         if (maxGapMsSeen === null || delta > maxGapMsSeen) maxGapMsSeen = delta;
         if (maxGapMs !== null && delta > maxGapMs) gaps++;
       }
 
-      if (tsOrdered.length >= 2 && regressions === 0) {
+      if (tsOrdered.length >= 2 && regressions === 0 && duplicates === 0) {
         durationMs = tsOrdered[tsOrdered.length - 1] - tsOrdered[0];
         if (durationMs > 0) rateHz = (tsOrdered.length - 1) / (durationMs / 1000);
       }
@@ -70,8 +75,9 @@ export function createSampleBuffer({ maxGapMs = null } = {}) {
         gaps,
         maxGapMsSeen,
         regressions,
+        duplicates,
         continuityEvaluated: maxGapMs !== null,
-        rateValid: regressions === 0 && rateHz !== null,
+        rateValid: regressions === 0 && duplicates === 0 && rateHz !== null,
       };
     },
   };
