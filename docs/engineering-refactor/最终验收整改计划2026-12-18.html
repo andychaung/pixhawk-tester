@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixhawk Tester v2.0.2 最终验收整改计划</title>
+<style>
+:root{--bg:#f3f6fb;--paper:#fff;--ink:#202b3c;--muted:#64748b;--line:#dce4ef;--blue:#2457a7;--red:#b42318;--amber:#946200;--green:#16794b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.75 "Microsoft YaHei","PingFang SC",Arial,sans-serif}
+main{max-width:1080px;margin:32px auto;padding:0 18px}header{padding:36px;border-radius:16px;background:linear-gradient(130deg,#173b70,#2d6bb5);color:white}
+h1{font-size:clamp(26px,4vw,36px);line-height:1.3;margin:0 0 12px}header p{margin:5px 0;color:#e8f1ff}
+h2{font-size:25px;margin:38px 0 15px;padding-bottom:9px;border-bottom:1px solid var(--line)}h3{font-size:19px;margin:24px 0 8px}
+.card,.phase,.notice{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px 23px;margin:14px 0}
+.phase{border-left:5px solid var(--blue)}.notice{background:#fff7df;border-color:#f0d58a}.danger{background:#fff0ee;border-color:#efb9b3}.success{background:#eaf8f0;border-color:#b9e2c9}
+.tag{display:inline-block;border-radius:20px;padding:1px 9px;font-size:12px;font-weight:bold;margin-left:8px}.red{background:#ffe0dc;color:var(--red)}.amber{background:#ffedb5;color:var(--amber)}
+table{width:100%;border-collapse:collapse;margin:14px 0 22px;background:white;font-size:14px}th,td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}th{background:#edf2f8}tr:nth-child(even) td{background:#fafbfd}
+pre{background:#111827;color:#e5e7eb;padding:17px;border-radius:9px;overflow:auto;font-size:13px;line-height:1.55}code{font-family:Consolas,monospace}p code,li code,td code{background:#edf1f6;padding:2px 5px;border-radius:4px;color:#263449}
+.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.grid .card{margin:0}
+.checklist{list-style:none;padding:0}.checklist li{padding:6px 0;border-bottom:1px dashed var(--line)}input{accent-color:var(--blue);margin-right:8px}
+footer{text-align:center;color:var(--muted);border-top:1px solid var(--line);margin-top:40px;padding:22px;font-size:13px}
+@media(max-width:680px){main{margin:12px auto;padding:0 10px}header{padding:24px}.card,.phase,.notice{padding:16px}.grid{grid-template-columns:1fr}table{display:block;overflow-x:auto}}
+@media print{body{background:white}main{max-width:none;margin:0}header{background:white;color:#111;border:2px solid #333}header p{color:#333}.card,.phase,.notice{break-inside:avoid}}
+</style>
+</head>
+<body><main>
+<header>
+<h1>Pixhawk Tester v2.0.2<br>最终验收整改计划</h1>
+<p>后续整改执行方案 · 2026-12-18</p>
+<p>目标：完成代码安全、自动化回归、界面验收、真实硬件验证和最终审计。</p>
+</header>
+
+<section class="card">
+<h2 style="margin-top:0">一、整改目标与基线</h2>
+<p>本计划以审计报告记载的验证提交 <code>d4747d33cca52aa2622e77740e6a5f4ef026dacf</code> 为参考起点。正式开工前必须重新检查远端分支和最新 SHA，不得假设该提交仍是最新版本。</p>
+<div class="notice danger"><strong>当前结论：</strong>报告记载自动化测试 27/27 通过、Electron IPC 冒烟 PASS、静态审计 54/54 通过；真实硬件矩阵尚未完成，因此不能宣布产线验收通过。</div>
+<ul>
+<li>先完成软件安全和资源清理，再进行真实硬件验证。</li>
+<li>每个阶段独立提交、独立测试，保留日志和提交 SHA。</li>
+<li>不得通过删除测试、放宽判据或伪造数据获得 PASS。</li>
+<li>没有充分证据的项目继续标记 WARN、SKIP 或 UNVERIFIED。</li>
+<li>不新增固件烧录、固件升级或刷机功能，也不修改既有烧录实现。</li>
+</ul>
+</section>
+
+<section><h2>二、总体整改路线</h2>
+<div class="phase"><b>阶段 1：关闭 REM-04 — SD 卡临时文件可靠清理</b><span class="tag red">P0</span><p>修复异常、超时和清理失败路径，增加异常注入测试。</p></div>
+<div class="phase"><b>阶段 2：关闭 REM-06 — Electron 界面完整验收</b><span class="tag red">P0</span><p>验证完整操作流程、取消行为、安全确认、断连恢复和结果展示。</p></div>
+<div class="phase"><b>阶段 3：关闭 REM-02 — 真实 Pixhawk 硬件矩阵</b><span class="tag red">产线阻断项</span><p>使用真实板卡、故障样本和测试治具完成 8 个硬件场景。</p></div>
+<div class="phase"><b>阶段 4：关闭 REM-03 — PX4 / ArduPilot 阈值校准</b><span class="tag amber">P1</span><p>按芯片型号、固件版本、温度和供电条件建立基线。</p></div>
+<div class="phase"><b>阶段 5：处理 REM-05 — 传感器身份与 CAN 物理层证据</b><p>补充诊断证据，明确软件可观测能力边界。</p></div>
+<div class="phase"><b>阶段 6：关闭 REM-07 — FRAM 安全和产线 SOP</b><p>明确持久化写入授权、参数快照、写后复核和记录要求。</p></div>
+<div class="phase"><b>阶段 7：最终全仓深度审计</b><p>完成全套自动化测试、UI 验收、真机验证和最终风险审查。</p></div>
+</section>
+
+<section><h2>三、阶段 1：修复 SD 卡临时文件清理（REM-04）</h2>
+<span class="tag red">第一项必须完成</span>
+<h3>1.1 定位代码</h3>
+<p>检查 SD 卡检测函数、临时文件创建/写入/读取/删除逻辑和异常退出路径。</p>
+<pre><code>grep -RInE "hwdiag_|mktemp|unlink|writeFile|openSync|closeSync" js-app</code></pre>
+<p>Windows PowerShell：</p>
+<pre><code>Get-ChildItem js-app -Recurse -File |
+  Select-String -Pattern 'hwdiag_|mktemp|unlink|writeFile|openSync|closeSync'</code></pre>
+<h3>1.2 整改方法</h3>
+<ol><li>创建临时文件，记录完整路径和文件归属。</li><li>执行写入、读取和内容校验。</li><li>成功、失败、超时或异常均进入清理流程。</li><li>清理失败必须记录明确 WARN，不能伪装成清理成功。</li><li>启动时可扫描本程序专属的过期临时文件，但必须校验路径、命名规则和归属，严禁误删用户文件。</li></ol>
+<p>推荐采用 <code>try/finally</code> 管理临时文件生命周期，以下为结构示例，实施时应适配项目现有 API：</p>
+<pre><code>async function runSdCardTest() {
+  let tempFile = null;
+  try {
+    tempFile = await createDiagnosticFile();
+    await writeDiagnosticData(tempFile);
+    await verifyDiagnosticData(tempFile);
+    return { status: 'PASS' };
+  } catch (error) {
+    return { status: 'FAIL', reason: error.message };
+  } finally {
+    if (tempFile) {
+      try {
+        await removeDiagnosticFile(tempFile);
+      } catch (error) {
+        console.error('SD temporary file cleanup failed:', error);
+      }
+    }
+  }
+}</code></pre>
+<div class="notice"><strong>注意：</strong><code>finally</code> 无法保证在进程被强制终止、系统崩溃或断电时执行，因此仍需安全的启动恢复清理机制。</div>
+<h3>1.3 必须新增的测试</h3>
+<table><thead><tr><th>场景</th><th>预期结果</th></tr></thead><tbody>
+<tr><td>正常写入</td><td>PASS，临时文件删除</td></tr><tr><td>写入失败</td><td>FAIL，仍尝试删除</td></tr><tr><td>读取失败</td><td>FAIL，仍尝试删除</td></tr><tr><td>校验失败</td><td>FAIL，仍尝试删除</td></tr><tr><td>清理失败</td><td>明确 WARN，记录残留文件</td></tr><tr><td>中途抛出异常</td><td>进入清理流程</td></tr><tr><td>重启后发现残留文件</td><td>只清理符合规则的本程序文件</td></tr><tr><td>SD 卡拔出</td><td>不崩溃，正确报告检测失败</td></tr>
+</tbody></table>
+<p><strong>完成标准：</strong>新增独立 SD 清理回归测试；原有及新增测试全部通过；保留异常注入日志；不得放宽判据获得 PASS。</p>
+</section>
+
+<section><h2>四、阶段 2：Electron 界面完整验收（REM-06）</h2>
+<p>界面验收不能只检查程序能否启动，必须验证操作员能否安全、完整地执行检测。</p>
+<table><thead><tr><th>模块</th><th>检查内容</th></tr></thead><tbody>
+<tr><td>主界面</td><td>设备连接状态、固件类型、设备信息</td></tr><tr><td>基础检测</td><td>单项检测、批量检测、取消操作</td></tr><tr><td>深度检测</td><td>检测顺序、进度、失败提示</td></tr><tr><td>高级动态检测</td><td>操作引导、人工记录、数据保存</td></tr><tr><td>结果页面</td><td>PASS / WARN / FAIL / SKIP 显示</td></tr><tr><td>日志页面</td><td>错误日志、检测记录、时间戳</td></tr><tr><td>安全确认</td><td>FRAM 写入二次确认</td></tr><tr><td>异常处理</td><td>断连、超时、无响应、设备拔出</td></tr>
+</tbody></table>
+<h3>2.1 Electron 界面验收清单</h3>
+<ul class="checklist">
+<li><label><input type="checkbox">程序正常启动，无控制台致命错误</label></li>
+<li><label><input type="checkbox">PX4 设备连接与断开正常</label></li>
+<li><label><input type="checkbox">ArduPilot 设备连接与断开正常</label></li>
+<li><label><input type="checkbox">基础检测全部流程正常</label></li>
+<li><label><input type="checkbox">单项检测和重复检测正常</label></li>
+<li><label><input type="checkbox">批量检测正常</label></li>
+<li><label><input type="checkbox">用户取消检测后能正确停止</label></li>
+<li><label><input type="checkbox">FRAM 写入默认不勾选</label></li>
+<li><label><input type="checkbox">FRAM 写入必须经过明确确认</label></li>
+<li><label><input type="checkbox">取消 FRAM 确认后不执行 param save</label></li>
+<li><label><input type="checkbox">深度检测流程正常</label></li>
+<li><label><input type="checkbox">高级动态检测引导完整</label></li>
+<li><label><input type="checkbox">PASS / WARN / FAIL / SKIP 显示正确</label></li>
+<li><label><input type="checkbox">设备拔出后界面不会卡死</label></li>
+<li><label><input type="checkbox">检测报告保存与重新打开正常</label></li>
+<li><label><input type="checkbox">日志记录与错误提示正常</label></li>
+</ul>
+<p><strong>验收要求：</strong>每项保留实际操作证据，建议录屏并保存截图、日志。FRAM 项必须验证底层 MAVLink 命令确实没有发送，不能只确认弹窗出现。</p>
+</section>
+
+<section><h2>五、阶段 3：真实 Pixhawk 硬件测试（REM-02）</h2>
+<p>这是决定能否进入产线验收的核心阶段。</p>
+<h3>3.1 测试环境</h3>
+<div class="grid">
+<div class="card"><b>Pixhawk 测试板</b><p>正常板、已知故障板，记录具体型号和硬件版本。</p></div>
+<div class="card"><b>通信设备</b><p>USB、UART 和必要的调试接口。</p></div>
+<div class="card"><b>测量工具</b><p>万用表、符合要求的稳定电源。</p></div>
+<div class="card"><b>辅助设备</b><p>示波器、逻辑分析仪或适用的外部测试治具。</p></div>
+</div>
+<p>每次测试记录板卡型号、主控芯片、固件类型和版本、供电电压、环境温度、通信接口、软件版本及 Git SHA、测试人员和时间。</p>
+<h3>3.2 八个硬件测试场景</h3>
+<table><thead><tr><th>编号</th><th>场景</th><th>测试方法</th><th>预期</th></tr></thead><tbody>
+<tr><td>H01</td><td>正常板完整检测</td><td>完整执行检测流程</td><td>正常项目 PASS</td></tr>
+<tr><td>H02</td><td>传感器异常</td><td>使用已知异常样本</td><td>对应项目 FAIL / WARN</td></tr>
+<tr><td>H03</td><td>传感器缺失</td><td>断开指定传感器或使用受控模拟数据</td><td>按判据 SKIP / FAIL</td></tr>
+<tr><td>H04</td><td>通信断流</td><td>中断 MAVLink 数据</td><td>正确超时或 WARN / FAIL</td></tr>
+<tr><td>H05</td><td>SD 卡异常</td><td>使用缺失、只读或故障介质</td><td>正确识别，不遗留临时文件</td></tr>
+<tr><td>H06</td><td>Ethernet 异常</td><td>分别测试接口、链路、IP 和通信</td><td>不误判 PHY</td></tr>
+<tr><td>H07</td><td>电源异常</td><td>在安全额定范围和受控条件内测试</td><td>正确记录异常</td></tr>
+<tr><td>H08</td><td>动态检测</td><td>按操作规程进行姿态及功能测试</td><td>保存真实测量证据</td></tr>
+</tbody></table>
+<div class="notice danger"><strong>禁止事项：</strong>不得用软件模拟 PASS 替代真实硬件测试。CAN 帧收到不代表 CAN 物理层正常；Ethernet 有 MAC 不代表 PHY 正常；有电池电流不代表电压检测正常；有 IMU 数据不代表物理传感器身份已被证明。</div>
+<h3>3.3 硬件证据目录</h3>
+<pre><code>docs/hardware-validation/
+├── README.md
+├── hardware-matrix.csv
+├── PX4-BOARD-001/
+│   ├── board-info.md
+│   ├── test-results.csv
+│   ├── logs/
+│   └── evidence/
+├── PX4-BOARD-002/
+└── ARDUPILOT-BOARD-001/</code></pre>
+<p>每个项目保存原始证据、判定结果、操作记录和测试环境信息。</p>
+</section>
+
+<section><h2>六、阶段 4：PX4 / ArduPilot 阈值校准（REM-03）</h2>
+<p>当前阈值为 <code>UNVERIFIED</code>，不能直接使用经验值宣称硬件合格。</p>
+<h3>4.1 分型号建立基线</h3>
+<table><thead><tr><th>维度</th><th>必须记录的信息</th></tr></thead><tbody>
+<tr><td>硬件</td><td>飞控型号、主控芯片、传感器型号</td></tr><tr><td>固件</td><td>PX4 / ArduPilot 及版本号</td></tr><tr><td>环境</td><td>温度、湿度</td></tr><tr><td>供电</td><td>输入电压、供电方式</td></tr><tr><td>传感器</td><td>IMU、气压计、磁力计</td></tr><tr><td>测试数据</td><td>原始数据、均值、最大值、最小值、异常值</td></tr>
+</tbody></table>
+<h3>4.2 阈值校准步骤</h3>
+<ol><li>收集正常板卡数据。</li><li>收集已知异常板卡数据。</li><li>在不同环境条件下重复测试。</li><li>统计正常分布和异常分布。</li><li>识别误报和漏报。</li><li>确定各硬件型号适用阈值。</li><li>由技术负责人审核。</li><li>版本化保存阈值配置。</li></ol>
+<p>建议配置目录：</p>
+<pre><code>js-app/app/config/thresholds/
+├── px4/
+│   ├── board-model-a.json
+│   └── board-model-b.json
+└── ardupilot/
+    ├── board-model-a.json
+    └── board-model-b.json</code></pre>
+<p>每组阈值必须记录适用硬件型号、固件版本、单位、参考依据、样本数量、审核状态和生效版本。证据不足时继续标记 <code>UNVERIFIED</code>。</p>
+</section>
+
+<section><h2>七、阶段 5：完善 ArduPilot 传感器与 CAN 检测（REM-05）</h2>
+<h3>5.1 传感器身份检测</h3>
+<ol><li>解析 ArduPilot 可用的传感器状态信息。</li><li>在协议和固件支持时，解析传感器实例数量及健康状态。</li><li>通过设备 ID 或专用诊断信息辅助确认物理设备。</li><li>将软件报告状态与实际物理证据区分。</li><li>缺少物理证据时保留 WARN / SKIP。</li></ol>
+<h3>5.2 CAN 分层检测</h3>
+<table><thead><tr><th>层次</th><th>检测内容</th><th>证据边界</th></tr></thead><tbody>
+<tr><td>L1</td><td>MAVLink CAN 消息观察</td><td>只能证明观察到相关消息</td></tr>
+<tr><td>L2</td><td>CAN 控制器和驱动状态</td><td>需要控制器或驱动诊断证据</td></tr>
+<tr><td>L3</td><td>CAN 收发器和物理总线状态</td><td>需要外部治具或物理层测量</td></tr>
+</tbody></table>
+<p>L1 通过不等于 L2、L3 通过。L2、L3 应借助飞控支持的诊断接口或外部测试治具验证。</p>
+</section>
+
+<section><h2>八、阶段 6：FRAM 安全与产线 SOP（REM-07）</h2>
+<div class="notice danger"><strong>风险说明：</strong><code>param save</code> 不是普通读取操作，可能将当前全部参数持久化。不得绕过默认关闭和二次确认机制。</div>
+<table><thead><tr><th>步骤</th><th>操作要求</th></tr></thead><tbody>
+<tr><td>1</td><td>确认板卡型号及序列号</td></tr><tr><td>2</td><td>读取并保存当前参数快照</td></tr><tr><td>3</td><td>确认是否允许持久化写入</td></tr><tr><td>4</td><td>检查供电稳定</td></tr><tr><td>5</td><td>由授权人员明确确认</td></tr><tr><td>6</td><td>执行测试</td></tr><tr><td>7</td><td>重新读取参数并比较</td></tr><tr><td>8</td><td>记录执行结果、授权人和异常</td></tr>
+</tbody></table>
+<p>如果产线要求完全禁止持久化写入，应保持 FRAM 检测关闭，不能为了追求检测覆盖率绕过安全门。</p>
+</section>
+
+<section><h2>九、阶段 7：全仓深度审计</h2>
+<table><thead><tr><th>审计类别</th><th>检查重点</th></tr></thead><tbody>
+<tr><td>PX4</td><td>传感器、存储、网络、通信、状态判定</td></tr><tr><td>ArduPilot</td><td>遥测解析、电池、CAN、传感器、状态判定</td></tr><tr><td>基础检测</td><td>检测顺序、超时、异常恢复</td></tr><tr><td>深度检测</td><td>检测证据、判定准确性</td></tr><tr><td>高级动态检测</td><td>操作安全、测量数据、人工记录</td></tr><tr><td>公共架构</td><td>状态机、资源管理、日志、错误处理</td></tr><tr><td>UI</td><td>交互、取消、断连恢复</td></tr><tr><td>测试</td><td>单元、集成、回归、硬件矩阵</td></tr><tr><td>安全</td><td>命令白名单、持久化写入、危险操作</td></tr><tr><td>文档</td><td>检测矩阵、测试结果、SOP、已知限制</td></tr>
+</tbody></table>
+<h3>9.1 最终自动化验证命令</h3>
+<pre><code>npm test
+npm run test:hardware
+node tools/smoke-electron-ipc.mjs
+node tools/audit-static.mjs</code></pre>
+<p>同时执行 Electron 实际界面验收、PX4 真机检测、ArduPilot 真机检测、SD 卡异常退出测试、网络和 CAN 物理层测试，以及报告导出和数据一致性检查。最终报告必须记录准确 SHA、命令输出、退出码、硬件型号和测试证据。</p>
+</section>
+
+<section><h2>十、最终验收标准</h2>
+<table><thead><tr><th>验收项</th><th>放行条件</th></tr></thead><tbody>
+<tr><td>自动化测试</td><td>全部通过</td></tr><tr><td>静态审计</td><td>全部通过</td></tr><tr><td>Electron UI</td><td>全流程实际验收通过</td></tr><tr><td>SD 卡清理</td><td>异常路径清理通过</td></tr><tr><td>硬件矩阵</td><td>8 个场景均有真实证据</td></tr><tr><td>阈值</td><td>经过型号和环境验证</td></tr><tr><td>CAN / 传感器</td><td>证据边界准确</td></tr><tr><td>FRAM</td><td>SOP 和授权机制通过审核</td></tr><tr><td>最终报告</td><td>所有高风险遗留问题有明确处置</td></tr>
+</tbody></table>
+<div class="notice danger"><strong>最终放行规则：</strong>REM-02 和 REM-03 未关闭前，不得宣布正式产线验收通过。</div>
+</section>
+
+<section><h2>十一、GitHub 提交安排</h2>
+<table><thead><tr><th>建议提交</th><th>工作内容</th></tr></thead><tbody>
+<tr><td><code>fix(sd-cleanup)</code></td><td>SD 卡临时文件清理</td></tr><tr><td><code>test(sd-fault-injection)</code></td><td>SD 异常注入测试</td></tr><tr><td><code>test(electron-ui-acceptance)</code></td><td>UI 验收与测试记录</td></tr><tr><td><code>test(hardware-matrix)</code></td><td>硬件测试矩阵和证据模板</td></tr><tr><td><code>feat(threshold-profiles)</code></td><td>型号化阈值配置</td></tr><tr><td><code>fix(ap-sensor-can-evidence)</code></td><td>传感器和 CAN 证据边界</td></tr><tr><td><code>docs(production-sop)</code></td><td>产线操作规程</td></tr><tr><td><code>audit(final-v2.0.2)</code></td><td>最终全仓审计报告</td></tr>
+</tbody></table>
+<p>每个提交单独运行相关测试，最后再运行完整测试套件。</p>
+</section>
+
+<section><h2>十二、第一轮立即执行任务</h2>
+<ol><li>重新读取 GitHub 最新分支和 SHA。</li><li>检查 SD 卡检测完整调用链。</li><li>找到所有临时文件创建和删除入口。</li><li>修复正常、异常、超时情况下的清理机制。</li><li>新增异常注入测试。</li><li>运行完整自动化测试、硬件矩阵诚实性测试、Electron IPC 冒烟和静态审计。</li><li>提交代码并更新审计报告。</li><li>确认 REM-04 关闭后，再开始 REM-06。</li></ol>
+</section>
+
+<footer>Pixhawk Tester v2.0.2 · 后续整改与最终验收执行计划<br>本文件为执行计划，不代表尚未完成的硬件测试或产线验收已经通过。</footer>
+</main></body></html>

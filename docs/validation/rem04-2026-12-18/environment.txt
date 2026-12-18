@@ -1,0 +1,5 @@
+﻿阶段=REM-04 SD临时文件清理
+基准SHA=fcac1be28e6add8ac3b8cbf48f68c14c8322b37c
+日期=2026-12-18 09:44:16
+环境=Windows/PowerShell5/node v24.14.1
+
