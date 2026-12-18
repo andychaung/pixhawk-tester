@@ -6,6 +6,7 @@
  * 与 PX4 路线的分工：
  *   - PX4 走 NSH（listener/uorb/bsondump），判据在 core/sensors.js、core/memory.js；
  *   - ArduPilot 没有 shell，全部证据只能来自 MAVLink，本文件是 AP 的等价实现。
+ *   - USB 单线检测仅保留板载传感器/固件状态/只读参数；GPS、电源模块和 CAN 外部链路不列入清单。
  *
  * 所有判据遵守同一套口径：
  *   - 器件自证（非有限值 / 打端点 / 整路恒定 / 固件自报不健康 / 参数区完全读不出）→ FAIL；
@@ -1369,16 +1370,6 @@ export function buildApGroups(topology) {
   });
 
   groups.push({
-    id: 'gps', label: 'GPS', hint: '需外接模块', accent: 'cyan',
-    items: [{ id: 'ap:gps', label: 'GPS', default: false, run: (c, s) => testApGps(c, s) }],
-  });
-
-  groups.push({
-    id: 'battery', label: '电池', hint: '需电源模块', accent: 'cyan',
-    items: [{ id: 'ap:battery', label: '电压/电流', default: false, run: (c, s) => testApBattery(c, s) }],
-  });
-
-  groups.push({
     id: 'storage', label: '参数区', hint: 'PARAM 协议（只读）', accent: 'violet',
     items: [
       { id: 'ap:params', label: '参数区完整性 (PARAM_REQUEST_LIST)', default: true, run: (c, s) => testApParams(c, s) },
@@ -1399,10 +1390,7 @@ export function buildApGroups(topology) {
     ],
   });
 
-  groups.push({
-    id: 'can', label: 'CAN 总线', hint: '需转发 CAN 帧', accent: 'rose',
-    items: [{ id: 'ap:can', label: 'CAN 帧转发状态', default: false, run: (c, s) => testApCan(c, s) }],
-  });
+
 
   // 统一元数据（计划 11.2）：三级检测等级 + 前置条件（计划 10.1/10.2 口径：
   // 基础 = 身份/链路/启动/存在性/采样率；深度 = 传感器统计、参数系统、通信质量）。
