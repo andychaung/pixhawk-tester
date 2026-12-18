@@ -1,0 +1,24 @@
+﻿
+=== 分组 hardware（1 套件）===
+node : (node:34376) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_
+20261123_01/a72c3ce7/js-app/app/core/hardware-matrix.js is not specified and it doesn't parse as CommonJS.
+所在位置 行:15 字符: 3574
++ ... TCODE=$e1"; node tools\run-tests.mjs --group hardware *> "..\$log\har ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:34376) [M...se as CommonJS.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 测试矩阵（15.1 八场景） —
+— 实测记录模板（15.2 四类记录） —
+— 矩阵状态：无真机不得报已验证 —
+— 阈值验证状态（15 警示：不得标记已完成硬件验证） —
+
+hardware-matrix: 通过 57 / 失败 0
+✔ test-hardware-matrix.mjs
+
+=== 汇总：套件通过 1 / 失败 0（分组：hardware）===
+EXITCODE=0

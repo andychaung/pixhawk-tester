@@ -1,0 +1,5 @@
+﻿SHA=d4747d33cca52aa2622e77740e6a5f4ef026dacf
+日期=2026-12-18 08:25:13
+环境=Windows 10/PowerShell 5/node v24.14.1
+命令=npm test(=run-tests) / run-tests --group hardware / smoke-electron-ipc / audit-static
+

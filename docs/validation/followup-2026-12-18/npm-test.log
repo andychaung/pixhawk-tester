@@ -1,0 +1,773 @@
+﻿
+=== 分组 unit（12 套件）===
+node : (node:39116) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_
+20261123_01/a72c3ce7/js-app/app/core/ardupilot.js is not specified and it doesn't parse as CommonJS.
+所在位置 行:15 字符: 3452
++ ...  cd js-app; node tools\run-tests.mjs *> "..\$log\npm-test.log"; $e1=$ ...
++                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: ((node:39116) [M...se as CommonJS.:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— P0-05：motionGate 双侧信号拆分 —
+— P0-05：噪声大的陀螺必须判出来（缺陷场景回归） —
+— P0-05：交叉门控（被测信号的对侧当门） —
+— 静止置信：双侧合并门语义不变 —
+
+ap-detection: 通过 24 / 失败 0
+✔ test-ap-detection.mjs
+(node:35552) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/measurement.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 5.3 八项检查与 5.4 六态状态（单元） —
+— qualityGate 状态映射（5.4 处理规则） —
+— effectiveAgeSec 缓存陈旧计算 —
+— sample-buffer 统计（5.3-8 异常统计） —
+— 5.5-1/6 关键检测统一质量检查 + 结果可追溯（集成） —
+— 5.5-2 NaN 不能通过温度/压力类检测 —
+— 5.5-3 旧缓存数据不能冒充新数据 —
+— 5.5-4 不同设备实例数据不混用（身份字段） —
+— 5.5-5 采样不足不能被误判为正常 —
+— 电池检测质量证据（5.5-1/2） —
+— buildMeasurement / newMeasurementId 基础 —
+
+通过 82 / 失败 0
+✔ test-data-quality.mjs
+(node:20160) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/hardware-profile.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 4.5-6 Profile 解析与版本 —
+— 4.5-1/2 预期清单与差异比对 —
+— 4.5-1/3/4/5/7 Profile 模式检测项生成 —
+— 旧行为保留：无 Profile 退化为按实际路数生成 —
+— 计划元数据（Profile 版本进入计划/报告，4.5-6） —
+— 端到端：uORB 只发布 2 路 → 检测计划仍有 3 路陀螺（P0-01 主链路） —
+— 4.5-7 缺失设备不能获得 PASS（judgeVecSensor 缺实例路径） —
+— 实例身份工具（device-identity） —
+— instancesFromUorb 真实编号保留 —
+
+通过 77 / 失败 0
+✔ test-device-inventory.mjs
+(node:42612) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/dynamic.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— P0-03：累计旋转替代首尾夹角 —
+— P0-04：六面加速度 WARN 不升级 FAIL —
+
+.updateDynamic: 通过 21 / 失败 0
+✔ test-dynamic-detection.mjs
+(node:19500) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/fwdetect.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 固件识别 —
+— detectFirmware —
+— 拓扑计数 —
+— detectTopology —
+— 检测项目动态生成 —
+
+通过 40 / 失败 0
+✔ test-firmware-plan.mjs
+(node:14268) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/sensors.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 互证框架 —
+ok   只有本路偏离 → 差模（期望 "outlier"，实际 "outlier"）
+ok   全部同向偏离 → 共模（期望 "common"，实际 "common"）
+ok   部分偏离 → 混合（期望 "mixed"，实际 "mixed"）
+ok   本路正常但同板其它异常（期望 "peers_bad"，实际 "peers_bad"）
+ok   只有一路 → 无对照（期望 "single"，实际 "single"）
+ok   差模结论指向本器件
+ok   共模结论不判器件
+— PX4：陀螺差模 vs 共模 —
+ok   三路同时零偏超差 → 不判器件（实际 WARN）
+ok   结论写明共模
+ok   证据里带共模归因
+ok   只有本路零偏超差 → 判本器件（实际 FAIL）
+ok   结论写明差模
+ok   证据里带差模归因
+ok   同板正常的那一路不受牵连
+ok   打端点（器件自证）→ 仍判坏（实际 FAIL）
+— PX4：加计差模 vs 共模 —
+ok   三路模长同时超差 → 不判器件（实际 WARN）
+ok   结论写明共模
+ok   只有本路模长超差 → 判本器件（实际 FAIL）
+ok   结论写明差模
+— PX4：多路气压互证 —
+ok   两路气压差 1050 Pa → 偏离路判坏（实际 FAIL）
+ok   结论写明差模
+ok   参考路不判坏
+ok   参考路证据标出同板另一路异常
+ok   两路气压差 10 Pa → 两路都通过（实际 PASS）
+— ArduPilot：多实例 IMU / 气压 —
+ok   单实例陀螺正常 → PASS（实际 PASS）
+ok   写明同板只有一路
+ok   证据里有一路实例
+ok   两个 IMU 实例分别判定（实际 2）
+ok   外接 IMU 零偏超差 → 判坏（实际 FAIL）
+ok   内置实例正常、外接实例判坏
+ok   外接实例标为差模
+ok   内置实例标出同板另一路异常
+ok   两实例同时超差 → 不判器件（实际 WARN）
+ok   两路都标为共模
+ok   两个气压实例分别判定（实际 2）
+ok   气压互差超限 → 至少一路判坏
+ok   气压互差 1000 Pa → 判坏（实际 FAIL）
+37 assertions, 0 failed
+✔ test-instances.mjs
+(node:38424) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/result-model.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 6.5-1 一致的结果模型（reasonCode/reasonText/evidence 齐全） —
+— 6.5-2/3 聚合：WARN 不升级 FAIL、FAIL 不被 PASS 覆盖（6.3-1/4） —
+— 6.5-4/5 程序错误与硬件故障区分、缺数据不 PASS（6.3-2/3/5） —
+— 6.3-8 复测历史：不覆盖初次、保留全部尝试与采用规则 —
+— 6.5-6 阈值结构：指标/单位/来源/验证状态（6.4） —
+— AP 判定器出口 reasonCode（6.3-7 源头归一） —
+— registry 必需性与 Profile 模式默认（6.3 前置口径） —
+
+通过 93 / 失败 0
+✔ test-judgment-engine.mjs
+(node:32792) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/mavlink.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+mavlink-defs: 53 项断言通过
+✔ test-mavlink-defs.mjs
+(node:28648) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/can.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— P0-06 CAN 方向矩阵：单向回环不得判通过 —
+— 计划 7.5：链路/固件配置问题不判该路硬件故障 —
+— 未安装/链路无输出 → SKIP（不判故障） —
+— SKIP 语义进入聚合：必需待复测项 → 检测不完整（不 PASS） —
+
+通过 31 / 失败 0
+✔ test-px4-detection.mjs
+(node:17120) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/sensors.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ok   rev3 BMI088 加计 200Hz PASS 带半率说明
+ok   rev3 陀螺 PASS 无版本 WARN
+ok   rev3 磁 PASS
+ok   rev1 ICM-20649 加计 400Hz PASS（全率判据，无 WARN）
+ok   rev1 加计掉到 100Hz 仍 FAIL 且点名标称
+ok   rev8 ICM-45686 陀螺 PASS 带保守说明
+ok   rev8 ICM-45686 加计半率 PASS 带保守说明
+ok   rev8 ICP20100 气压 PASS 带保守说明
+ok   rev8 BMP388 气压按固定下限 PASS
+ok   rev8 陀螺 40Hz 严重掉速仍 FAIL
+ok   型号识别不出仍 WARN
+ok   板子实际 200Hz → 按 200Hz 判 PASS（不按 400Hz 判）
+ok   板子实际 200Hz 却只发 100Hz → 仍 FAIL（按实际速率的下限）
+ok   代码里不再写 IMU_GYRO_RATEMAX（不改板子实际速率）
+ok   速率统一模块已删除
+15 assertions, exit=0
+✔ test-rate-models.mjs
+(node:35376) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/profiles/index.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ok   A01 资产清单至少 5 个型号
+ok   A02 型号 id 全局唯一
+ok   A03 id 格式合法
+ok   A04 displayName/vendor 非空
+ok   A05 每型号有正整数 boardIds
+ok   A06 每型号含 STM32 ROM DFU 依据
+ok   A07 pixhawk6x 含 PX4 USB bootloader 依据
+ok   A08 cubeorange 不冒用 PX4 bootloader 依据
+ok   A09 MCU/Flash/Bootloader 信息来源齐全
+ok   A10 identity 实证状态为布尔 true
+ok   A11 每型号声明 px4/ap 固件目标
+ok   A12 pixhawk6x 的 PX4 target（期望 "pixhawk6x"，实际 "pixhawk6x"）
+ok   A13 cubeorange 无 PX4 target（如实声明）（期望 null，实际 null）
+ok   A14 ArduPilot target 对应齐全
+ok   A15 Pixhawk6X AP target 与板型表一致（期望 "Pixhawk6X"，实际 "Pixhawk6X"）
+ok   A16 每型号至少一条 Revision 配置
+ok   A17 Revision 配置结构完整（独立配置能力）
+ok   A18 profileVersion 格式 x.y.z-nnn
+ok   A19 追溯四要素齐全（改了/谁改/谁批/何时）
+ok   A20 每型号关联检测方案版本 R17
+ok   A21 sensorsConfirmed 为布尔
+ok   A22 Pixhawk6X 传感器清单已确认（4 项）
+ok   A23 未实证型号传感器不冒填
+ok   A24 Pixhawk6X board_id=53（期望 [53]，实际 [53]）
+ok   A25 ARKV6X board_id=57（期望 [57]，实际 [57]）
+ok   A26 CubeOrange board_id=140（期望 [140]，实际 [140]）
+ok   A27 CUAV-V6X-v2 board_id=7001（期望 [7001]，实际 [7001]）
+ok   A28 bdshot 变体与 6X 共用 53（冲突源，需裁决）
+ok   A29 资产证据说明含反冒充约束
+ok   A30 ROM DFU 常量正确（期望 [1155,57105]，实际 [1155,57105]）
+ok   A31 PX4 bootloader VID/PID 与 flash.js 白名单一致（期望 [12642,75]，实际 [12642,75]）
+ok   A32 资产清单冻结，运行期不可篡改
+ok   A33 每型号附 boardId 证据出处
+ok   B01 合法 Profile 校验通过
+ok   B02 缺 id 报错
+ok   B03 大写 id 报错
+ok   B04 缺 displayName 报错
+ok   B05 非法 status 报错
+ok   B06 版本缺段报错
+ok   B07 缺检测方案版本报错
+ok   B08 缺追溯块报错
+ok   B09 缺批准人报错（谁批准的必须有）
+ok   B10 日期格式报错
+ok   B11 空修改列表报错（改了什么必须有）
+ok   B12 缺 boardIds 报错
+ok   B13 非正整数 boardId 报错
+ok   B14 超范围 VID 报错
+ok   B15 usb 缺 role 报错
+ok   B16 缺 MCU 报错
+ok   B17 非法 Flash 容量报错
+ok   B18 缺 Bootloader 报错
+ok   B19 缺 AP 固件目标键报错
+ok   B20 固件目标确认态非布尔报错
+ok   B21 空 Revision 列表报错
+ok   B22 Revision 重复报错
+ok   B23 Revision 缺 testOverrides 键报错
+ok   B24 传感器非字符串报错
+ok   B25 确认态非布尔报错
+ok   B26 集合 id 重复报错
+ok   B27 内置集合整体校验通过
+ok   B28 非数组集合报错
+ok   B29 深拷贝不回写原对象（期望 1，实际 1）
+ok   B30 校验器对合法样本稳定
+ok   C01 加载数量与资产清单一致
+ok   C02 默认走缓存（同一引用）
+ok   C03 force 可重建缓存
+ok   C04 listProfiles 全量返回
+ok   C05 active 型号排前
+ok   C06 按 id 查询命中
+ok   C07 未知 id 返回 null
+ok   C08 当前 Profile 版本可查（追溯问 1）（期望 "2.0.1-001"，实际 "2.0.1-001"）
+ok   C09 当前检测方案版本可查（追溯问 2）（期望 "R17"，实际 "R17"）
+ok   C10 批准人可查（追溯问 3），未签署如实显示 pending（期望 "pending"，实际 "pending"）
+ok   C11 修改内容可查
+ok   C12 未知型号无变更记录
+ok   C13 Revision 独立配置可取（原则②）
+ok   C14 不存在的 Revision 返回 null
+ok   C15 批次使用记录写入（追溯问 4）（期望 "BATCH-2026-1216"，实际 "BATCH-2026-1216"）
+ok   C16 批次记录绑定当时的 Profile 版本（期望 "2.0.1-001"，实际 "2.0.1-001"）
+ok   C17 未知型号写批次抛错
+ok   C18 空批次号抛错
+ok   C19 批次列表可查
+ok   C20 配置 Schema 版本可查（期望 "2.0.1"，实际 "2.0.1"）
+ok   C21 版本总览覆盖全部型号
+ok   D01 boardId 57 唯一命中 ARKV6X（期望 ["known","arkv6x"]，实际 ["known","arkv6x"]）
+ok   D02 boardId 140 唯一命中 CubeOrange（期望 ["known","cubeorange"]，实际 ["known","cubeorange"]）
+ok   D03 boardId 7001 命中 CUAV V6X V2（期望 "known"，实际 "known"）
+ok   D04 boardId 53 双命中 → 冲突（bdshot 变体）（期望 "conflict"，实际 "conflict"）
+ok   D05 冲突时列出全部候选
+ok   D06 53 + PX4-USB 仍无法区分 6X/bdshot → 冲突（不猜）（期望 "conflict"，实际 "conflict"）
+ok   D07 清单外 boardId → 未知（期望 "unknown"，实际 "unknown"）
+ok   D08 未知原因说明 boardId 不在清单（含 "不在资产清单"）
+ok   D09 仅 ROM DFU、无 boardId → 未知（选择≠识别）（期望 "unknown"，实际 "unknown"）
+ok   D10 未识别原因指向 bootloader 阶段（含 "bootloader"）
+ok   D11 无法解析的 VID/PID → 未知（期望 "unknown"，实际 "unknown"）
+ok   D12 陌生 USB 且无 boardId → 未知（期望 "unknown"，实际 "unknown"）
+ok   D13 USB 与 boardId 归属矛盾 → 冲突（期望 "conflict"，实际 "conflict"）
+ok   D14 ROM DFU + 唯一 boardId 可识别（期望 "known"，实际 "known"）
+ok   D15 PX4-USB + boardId 可识别（期望 "known"，实际 "known"）
+ok   D16 CubeOrange 不该以 PX4-USB 出现 → 冲突（期望 "conflict"，实际 "conflict"）
+ok   D17 识别给出证据链
+ok   D18 证据含 boardId 命中记录（含 "boardId 57"）
+ok   D19 各状态都有 reason
+ok   D20 无参数识别 → 未知（期望 "unknown"，实际 "unknown"）
+ok   D21 字符串 boardId 不冒充整数（期望 "unknown"，实际 "unknown"）
+ok   D22 未限定工单：识别成功即可（ANY）（期望 [true,"ANY"]，实际 [true,"ANY"]）
+ok   D23 工单与识别一致 → 放行（期望 [true,"OK"]，实际 [true,"OK"]）
+ok   D24 工单 A 实际 B → 阻止（选择≠认定）（期望 [false,"MISMATCH"]，实际 [false,"MISMATCH"]）
+ok   D25 mismatch 消息点名工单预期型号（显示名）（含 "Pixhawk 6X"）
+ok   D26 mismatch 消息点名实际识别型号（含 "arkv6x"）
+ok   D27 冲突身份即使与工单同名也阻止？——不，冲突无 profile，一律阻止（期望 [false,"CONFLICT"]，实际 [false,"CONFLICT"]）
+ok   D28 未知身份阻止（即使工单选了型号）（期望 [false,"UNKNOWN"]，实际 [false,"UNKNOWN"]）
+ok   D29 阻止消息含"禁止"（含 "禁止"）
+ok   D30 无识别结果一律阻止（期望 false，实际 false）
+ok   D31 识别结果稳定（缓存一致）
+ok   E01 ROM DFU 芯片枚举允许进入烧录（期望 [true,"DFU-ENTRY"]，实际 [true,"DFU-ENTRY"]）
+ok   E02 PX4 bootloader 枚举允许进入（期望 true，实际 true）
+ok   E03 陌生芯片枚举在入口即阻止（期望 [false,"UNKNOWN"]，实际 [false,"UNKNOWN"]）
+ok   E04 无 USB 身份不放行（期望 false，实际 false）
+ok   E05 入口阶段 identity=null（未识别，不冒充认定）（期望 null，实际 null）
+ok   E06 入口不因工单选择而"认定"型号（期望 "DFU-ENTRY"，实际 "DFU-ENTRY"）
+ok   E07 bootloader 识别成功、未限定工单 → 放行（期望 [true,"ANY"]，实际 [true,"ANY"]）
+ok   E08 工单与识别一致 → 放行（期望 [true,"OK"]，实际 [true,"OK"]）
+ok   E09 工单型号与实际不符 → 阻止烧录（期望 [false,"MISMATCH"]，实际 [false,"MISMATCH"]）
+ok   E10 冲突身份不得进入烧录流程（期望 [false,"CONFLICT"]，实际 [false,"CONFLICT"]）
+ok   E11 未知型号不得进入烧录流程（期望 [false,"UNKNOWN"]，实际 [false,"UNKNOWN"]）
+ok   E12 未取得 boardId 不放行（期望 [false,"UNKNOWN"]，实际 [false,"UNKNOWN"]）
+ok   E13 门禁带回识别结果供界面显示
+ok   E14 放行/阻止集合正确
+ok   E15 CubeOrange 工单一致放行（期望 "OK"，实际 "OK"）
+ok   E16 默认 stage=bootloader（期望 "ANY"，实际 "ANY"）
+ok   E17 阻止消息面向操作员可读
+ok   E18 冲突详情可追溯到候选
+ok   E19 入口不产出身份结论（期望 null，实际 null）
+ok   E20 未知身份原因含具体 boardId
+ok   F01 判据版本仍为 R17（本次升级未动判据）（期望 "R17"，实际 "R17"）
+ok   F02 阈值表冻结
+ok   F03 零偏可疑/判坏线锚点存在
+ok   F04 阈值解析确定性（关键线两次一致）
+ok   F05 生效阈值含零偏线
+ok   F06 基线可用性接口正常（是否已采基线取决于现场）
+ok   F07 基线摘要可读
+ok   F08 阈值表存在
+ok   F09 判坏线结构完整
+ok   F10 判据版本号格式有效
+ok   F11 可疑线与判坏线同时受锚点保护
+ok   F12 判据模块导出完整（ap-thresholds 未被本次升级破坏）
+
+总计 147 项，失败 0 项
+✔ test-v201-profiles.mjs
+(node:14208) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/security/manifest-schema.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ok   S01 合法 Manifest 通过
+ok   S02 合法 Manifest 无错误
+ok   错误含 $.manifestVersion[missing]
+ok   错误含 $.manifestVersion[version]
+ok   错误含 $.extra[unknown_key]
+ok   错误含 $.firmware[missing]
+ok   错误含 $.firmware.sha256[format]
+ok   S08 sha256 大写 64 位合法（比对时规范化）
+ok   错误含 $.firmware.sha256[format]
+ok   错误含 $.firmware.size[range]
+ok   错误含 $.firmware.size[range]
+ok   错误含 $.firmware.format[enum]
+ok   错误含 $.firmware.kind[enum]
+ok   错误含 $.firmware.builtAt[format]
+ok   S15 version=PENDING 结构合法（语义待消费方判定）
+ok   错误含 $.firmware.version[null_not_allowed]
+ok   错误含 $.firmware.version[missing]
+ok   S18 空数组结构合法（空≠通配，语义由消费方判定）
+ok   错误含 $.compatibility.boardIds[0][range]
+ok   S20 flashSize=null 结构合法（明确无值≠通配）
+ok   错误含 $.compatibility.profileIds[0][format]
+ok   错误含 $.compatibility.mcu[missing]
+ok   错误含 $.signature.algorithm[algorithm]
+ok   错误含 $.signature.keyId[type]
+ok   错误含 $.signature[missing]
+ok   错误含 $.authorization.nonce[missing]
+ok   S27 expiresAt=PENDING 结构合法（不得当有效授权）
+ok   错误含 $.compatibility[type]
+ok   错误含 $.firmware.unknown[unknown_key]
+ok   S30 hasPending 识别顶层
+ok   S31 合法样本无 PENDING
+ok   S32 hasPending 识别数组内
+ok   H01 空文件标准向量（期望 "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"，实际 "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"）
+ok   H02 "abc" 标准向量（期望 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"，实际 "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"）
+ok   H03 2MB 二进制流式哈希与一次性计算一致（期望 "15d80ba308304e391a817479e20a3922787105dfdff12e2251e83d80f8c32195"，实际 "15d80ba308304e391a817479e20a3922787105dfdff12e2251e83d80f8c32195"）
+ok   H04 哈希比对大小写不敏感
+ok   H05 哈希不匹配（期望 [false,"mismatch"]，实际 [false,"mismatch"]）
+ok   H06 期望值格式非法（期望 [false,"expected_invalid"]，实际 [false,"expected_invalid"]）
+ok   H07 文件不存在 → io_error 不吞异常
+ok   H08 compareSha256 规范化比较（期望 [true,"ok"]，实际 [true,"ok"]）
+ok   H09 格式校验通过（期望 true，实际 true）
+ok   H10 63 位拒绝（期望 false，实际 false）
+ok   J01 属性顺序不同 → JCS 结果相同（期望 "{\"a\":2,\"b\":1}"，实际 "{\"a\":2,\"b\":1}"）
+ok   J02 去除 signature 后参与签名的字节一致（期望 "{\"x\":1}"，实际 "{\"x\":1}"）
+ok   J03 字符串转义符合 JSON 规则
+ok   J04 数字 1.0 规范化为 1（期望 "{\"n\":1}"，实际 "{\"n\":1}"）
+ok   J05 科学计数法规范化（期望 "{\"n\":100}"，实际 "{\"n\":100}"）
+ok   J06 Unicode 键保留
+ok   J07 嵌套结构顺序无关（期望 "{\"a\":[1,{\"y\":2,\"z\":1}],\"b\":\"x\"}"，实际 "{\"a\":[1,{\"y\":2,\"z\":1}],\"b\":\"x\"}"）
+ok   J08 多字节字符串按 UTF-8 字节处理
+ok   G01 运行时签名生成
+ok   G02 合法签名验证通过（期望 [true,"ok"]，实际 [true,"ok"]）
+ok   G03 非法公钥 → bad_key（期望 [false,"bad_key"]，实际 [false,"bad_key"]）
+ok   G04 篡改 sha256 → 验签失败（期望 [false,"verify_failed"]，实际 [false,"verify_failed"]）
+ok   G05 篡改 boardIds → 验签失败（期望 false，实际 false）
+ok   G06 篡改授权有效期 → 验签失败（期望 false，实际 false）
+ok   G07 缺签名（期望 [false,"missing_signature"]，实际 [false,"missing_signature"]）
+ok   G08 签名长度非法（期望 [false,"bad_format"]，实际 [false,"bad_format"]）
+ok   G09 算法非 Ed25519 拒绝（期望 [false,"bad_format"]，实际 [false,"bad_format"]）
+ok   G10 他人公钥验签失败（期望 [false,"verify_failed"]，实际 [false,"verify_failed"]）
+ok   G11 非 32 字节公钥抛错
+ok   K01 空配置结构合法（期望 [true,0]，实际 [true,0]）
+ok   K02 空列表 → not_configured（绝不等于可信）（期望 "not_configured"，实际 "not_configured"）
+ok   K03 无配置 → not_configured（期望 "not_configured"，实际 "not_configured"）
+ok   K04 已知 keyId → ok（期望 "ok"，实际 "ok"）
+ok   K05 未知 keyId → unknown（不自动信任）（期望 "unknown_keyId"，实际 "unknown_keyId"）
+ok   K06 重复 keyId 报错
+ok   K07 非法公钥长度报错
+ok   K08 已撤销密钥拒绝（期望 "revoked"，实际 "revoked"）
+ok   K09 不支持的配置版本报错
+ok   K10 密钥条目未知字段报错
+ok   I01 空公钥列表 → ok=false（期望 false，实际 false）
+ok   I02 signature=not_configured（非 passed）（期望 "not_configured"，实际 "not_configured"）
+ok   I03 trustedKey=not_configured（期望 "not_configured"，实际 "not_configured"）
+ok   I04 状态非通过
+ok   I05 无文件路径 → not_checked（期望 "not_checked"，实际 "not_checked"）
+ok   I06 schema passed（期望 "passed"，实际 "passed"）
+ok   I06b fileSize passed（实际字节=声明）（期望 "passed"，实际 "passed"）
+ok   I07 哈希 passed（期望 "passed"，实际 "passed"）
+ok   I08 签名 passed（期望 "passed"，实际 "passed"）
+ok   I09 可信公钥 passed（期望 "passed"，实际 "passed"）
+ok   I10 完整性验证通过 → integrity_verified（期望 "integrity_verified"，实际 "integrity_verified"）
+ok   I11 ok=true（=完整性通过，非生产放行）（期望 true，实际 true）
+ok   I12 文件篡改 → fileHash=failed（期望 "failed"，实际 "failed"）
+ok   I13 integrity_failed 状态（期望 "integrity_failed"，实际 "integrity_failed"）
+ok   I14 未知 keyId → trustedKey=failed（期望 "failed"，实际 "failed"）
+ok   I15 错误明细含 unknown_keyId
+ok   I16 存在 PENDING → compatibility=pending（期望 "pending"，实际 "pending"）
+ok   I17 pending 场景绝不产生生产授权（期望 false，实际 false）
+ok   I18 schema failed（期望 "failed"，实际 "failed"）
+ok   I19 schema 失败 → fileHash 不计算（期望 "not_checked"，实际 "not_checked"）
+ok   R01 integrity_verified 也绝不 productionAuthorized（期望 false，实际 false）
+ok   R02 scope 恒为 offline_only（期望 "offline_only"，实际 "offline_only"）
+ok   R03 revision 恒 not_checked（无观测）（期望 "not_checked"，实际 "not_checked"）
+ok   R04 deviceIdentity 恒 not_checked（离线不接触设备）（期望 "not_checked"，实际 "not_checked"）
+ok   R05 完整样本 compatibility=declared（期望 "declared"，实际 "declared"）
+ok   R06 完整性通过 → integrity_verified
+ok   R07 警告明确"不能作为放行依据"
+ok   R08 警告明确"设备兼容未验证"
+ok   R09 默认不判窗 → keyValidity=not_checked（不伪装已验证）（期望 "not_checked"，实际 "not_checked"）
+ok   R10 警告披露密钥有效期未检查
+ok   R11 永不产出兼容/生产授权状态（期望 true，实际 true）
+ok   R12 非 ASCII 文件名哈希正常（期望 "passed"，实际 "passed"）
+ok   R13 篡改 kind → 验签失败（期望 false，实际 false）
+ok   R14 篡改 revisions → 验签失败（期望 false，实际 false）
+ok   R15 篡改 issuer → 验签失败（期望 false，实际 false）
+ok   R16 未知字段 → 验签前 schema 预检拒绝（期望 "schema_invalid"，实际 "schema_invalid"）
+ok   R17 非法结构不进规范化（期望 "schema_invalid"，实际 "schema_invalid"）
+ok   R18 循环引用 → 规范化抛错（不静默、不死循环）
+ok   R19 JCS 顺序无关（签名字节级一致）（期望 "{\"a\":2,\"b\":1}"，实际 "{\"a\":2,\"b\":1}"）
+ok   R20 错误 OID 的 DER 公钥拒绝（期望 "bad_key"，实际 "bad_key"）
+ok   R21 31 字节公钥拒绝（期望 "bad_key"，实际 "bad_key"）
+ok   R22 33 字节公钥拒绝（期望 "bad_key"，实际 "bad_key"）
+ok   R23 notBefore 格式非法 → 拒绝配置
+ok   R24 notAfter 非法 → 拒绝配置（防 Date.parse NaN 恒通过）
+ok   R25 默认不判窗 → windowChecked=false（期望 ["ok",false]，实际 ["ok",false]）
+ok   R26 已过 notAfter → expired（期望 ["expired",true]，实际 ["expired",true]）
+ok   R27 未到 notBefore → expired（期望 "expired"，实际 "expired"）
+ok   R28 now 非法 → 拒绝而非放行（期望 "expired"，实际 "expired"）
+ok   R29 超长字符串 → 拒绝
+ok   R30 超长数组 → 拒绝
+ok   R31 JSON __proto__ 自有键 → unknown_key 拒绝
+ok   R32 原型未被污染（期望 undefined，实际 undefined）
+ok   R33 路径穿越文件名拒绝
+ok   R34 盘符路径文件名拒绝
+ok   R35 目录分隔符文件名拒绝
+ok   R36 size 不匹配 → fileSize=failed（期望 "failed"，实际 "failed"）
+ok   R37 size 不匹配 → 整体 integrity_failed（期望 "integrity_failed"，实际 "integrity_failed"）
+ok   R38 文件不存在 → fileSize=failed（期望 "failed"，实际 "failed"）
+ok   R39 文件不存在 → fileHash=failed（期望 "failed"，实际 "failed"）
+ok   R40 错误信息不泄露完整路径
+ok   R41 IO 错误以错误码呈现
+ok   R42 schema 失败（期望 "failed"，实际 "failed"）
+ok   R43 schema 失败 → 不读文件（fileSize not_checked）（期望 "not_checked"，实际 "not_checked"）
+ok   R44 schema 失败 → 不验签（期望 "not_checked"，实际 "not_checked"）
+ok   R45 关键失败 → integrity_failed（期望 "integrity_failed"，实际 "integrity_failed"）
+ok   N01 安全模块不引用烧录/IPC 模块
+ok   N02 测试仅 import node:* / app/security / canonicalize（违规：无）
+ok   N04 测试不启动外部进程（无子进程调用）
+
+总计 139 项，失败 0 项
+✔ test-v202-firmware-security.mjs
+
+=== 分组 integration（14 套件）===
+(node:41488) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/ardupilot.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 单位换算 —
+— 速率统计 —
+— SYS_STATUS 传感器位 —
+— 陀螺判据（每轴独立） —
+— 加速度判据 —
+— 磁力计判据（R14：量级越界不判器件） —
+— 气压与温度 —
+— 运动门 —
+— 复读确认（首轮失败不复现 → 降为警告） —
+— 链路 / 固件 / 静止置信 —
+— GPS / 电池 / CAN / 数据流 —
+— 参数区（只读） —
+— 传感器位自检（位运算） —
+— 阈值与基线（只收紧不放松） —
+— 项目清单 —
+— 动态通道守卫 —
+— 动态采集走 MAVLink —
+
+ardupilot: 116 项断言通过，0 项失败
+✔ test-ardupilot.mjs
+(node:20312) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/ap-readiness.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 健康位分级 —
+ok   GPS/RC 不健康不算自带器件问题（期望 []，实际 []）
+ok   GPS/RC 归入外部依赖位（期望 ["GPS","RC 接收"]，实际 ["GPS","RC 接收"]）
+ok   功能位不在前两类里（期望 0，实际 0）
+ok   气压位不健康归到自带器件（期望 ["baro"]，实际 ["baro"]）
+ok   健康的自带器件位单列（期望 ["gyro","accel","mag"]，实际 ["gyro","accel","mag"]）
+ok   解锁检查位不判器件（期望 0，实际 0）
+ok   解锁检查位归功能位（期望 1，实际 1）
+ok   固件没启用任何位时不判器件（期望 0，实际 0）
+ok   固件没启用时不列外部依赖位（期望 0，实际 0）
+— 固件文本分类 —
+ok   未标定 → 外部条件（期望 "external"，实际 "external"）
+ok   解锁被拦 → 外部条件（期望 "external"，实际 "external"）
+ok   GPS 未就绪 → 外部条件（期望 "external"，实际 "external"）
+ok   EKF 等 GPS → 外部条件（期望 "external"，实际 "external"）
+ok   EKF 初始化失败（无 GPS）→ 外部条件（期望 "external"，实际 "external"）
+ok   版本横幅 → 启动信息（期望 "init"，实际 "init"）
+ok   器件探测行 → 启动信息（期望 "init"，实际 "init"）
+ok   打不开设备 → 硬件可疑（期望 "hardware"，实际 "hardware"）
+ok   总线错误 → 硬件可疑（期望 "hardware"，实际 "hardware"）
+ok   统计总数（期望 4，实际 4）
+ok   启动信息 1 条（期望 1，实际 1）
+ok   外部条件 1 条（期望 1，实际 1）
+ok   硬件可疑 1 条（期望 1，实际 1）
+ok   其它 1 条（期望 1，实际 1）
+— 传感器位自检：剥离初始化状态噪声 —
+ok   GPS/RC 未就绪不再判坏（固件自报在位 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、GPS、RC_RECEIVER；已启用 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、GPS、RC_RECEIVER——未就绪但属初始化状态、不判器件的位：GPS：没有卫星/未定位（未收到 GPS 数据流，模块未上报，无法据此判器件）；RC 接收：未接遥控接收机）（期望 "PASS"，实际 "PASS"）
+ok   明细里点名 GPS
+ok   写明未就绪不判器件
+ok   气压位不健康且无反证 → FAIL（固件自报在位 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE；已启用 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE——自带器件健康位：气压计：固件已启用但未置健康位，本轮没有该器件的数据流证据——固件自报该路不健康属器件自证，判该器件异常）（期望 "FAIL"，实际 "FAIL"）
+ok   点名气压计
+ok   数据流通过则不以健康位判坏（固件自报在位 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE；已启用 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE——自带器件健康位：气压计：固件健康位未刷新，但该器件数据流判定通过（气压计）→ 以数据流为准，判正常）（期望 "PASS"，实际 "PASS"）
+ok   写明以数据流为准
+ok   健康位与数据流都指向异常 → FAIL（期望 "FAIL"，实际 "FAIL"）
+ok   写明两路证据一致
+ok   未静止跳过时只警告不判坏（期望 "WARN"，实际 "WARN"）
+ok   写明不判器件
+ok   health 全 0 → PASS（期望 "PASS"，实际 "PASS"）
+ok   写明固件未上报健康位
+— 开机自检信息（只说明不改状态） —
+ok   开机自检信息不改变判定状态（期望 "PASS"，实际 "PASS"）
+ok   写明不参与器件判定
+ok   统计外部条件未就绪 1 条（期望 1，实际 1）
+ok   统计硬件可疑 1 条（期望 1，实际 1）
+ok   硬件可疑消息原文带出来
+ok   没有固件文本也正常（期望 "PASS"，实际 "PASS"）
+ok   写明没有固件文本
+— 就绪等待 —
+ok   没有数据流时不等成（期望 false，实际 false）
+ok   写明缺 SYS_STATUS
+ok   有 SYS_STATUS + 数据流 → 就绪（SYS_STATUS 已到、IMU 数据流稳定（5.5 Hz））（期望 true，实际 true）
+— 初始化状态整机回归：好板不得判坏 —
+ok   ap:bootstate 在初始化状态下不判坏（PASS：固件共输出 8 条开机自检消息（启动过程信息 4 条，外部条件未就绪 4 条，其它固件消息 0 条）；以上为初始化状态的固件自述，不参与器件健康判定）
+ok   ap:link 在初始化状态下不判坏（PASS：链路正常：心跳 2 次/1.00 s 平均间隔（最大 1.00 s），近 5 s 速率 0.0 Hz；sysid 1/compid 1，autopilot=3（）
+ok   ap:firmware 在初始化状态下不判坏（PASS：飞控版本 4.5.0（release），板型版本 1179）
+ok   ap:still 在初始化状态下不判坏（PASS：静止条件满足：采集期间无振动、板子平放且 |a| 在 1 g 附近（60 帧（RAW_IMU），陀螺 X -0.00/σ0.10 dps，Y -0.01/σ0.）
+ok   ap:gyro 在初始化状态下不判坏（PASS：同类器件仅 1 路（无同板对照）：实例#1（RAW_IMU）：PASS，零偏 0.0 dps——静止零偏与噪声均在未校准可接受范围内：最大单轴 |均值| 0.0）
+ok   ap:accel 在初始化状态下不判坏（PASS：同类器件仅 1 路（无同板对照）：实例#1（RAW_IMU）：PASS，|a| 偏离 1 g 0.000 m/s²——静置模长在未校准可接受范围内：|a| 中位）
+ok   ap:mag 在初始化状态下不判坏（PASS：同类器件仅 1 路（无同板对照）：实例#1（RAW_IMU）：PASS，|m| 0.3000 Ga——模长在未校准宽区间内：|m| 中位 0.3000 Ga（0）
+ok   ap:baro 在初始化状态下不判坏（PASS：同类器件仅 1 路（无同板对照）：实例#1（SCALED_PRESSURE）：PASS，100849.5 Pa——气压在合理区间：60 帧，来源 SCALED_）
+ok   ap:temp 在初始化状态下不判坏（PASS：温度通道在器件输出范围内：IMU 温度 25.0℃（24.8~25.2℃，60 帧）；气压计温度 25.0℃（24.8~25.2℃，60 帧）（范围 -40~8）
+ok   ap:rate 在初始化状态下不判坏（WARN：IMU 数据流掉速（实测 RAW_IMU 19.7 Hz（RAW 19.7 / SCALED 0.0 / HIGHRES 0.0），气压流 19.7 Hz；请求）
+ok   ap:sensors 在初始化状态下不判坏（PASS：固件自报在位 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、GPS、RC_RECEIVER；已启用 3D_GYRO、3D_）
+ok   传感器位自检在初始化状态下通过（期望 "PASS"，实际 "PASS"）
+58 assertions, 0 failed
+✔ test-readiness.mjs
+(node:30244) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/registry.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 11.2/11.4-1：唯一 ID 与统一元数据 —
+— 11.3-3：执行顺序由依赖关系决定 —
+— 11.3-4：超时 / 失败 / 跳过独立状态（执行器） —
+— 11.4：runSelected 调度集成（伪计划，不连硬件） —
+— 10.4：三级分级规则 —
+
+registry-scheduling: 通过 74 / 失败 0
+✔ test-registry-scheduling.mjs
+(node:22232) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/test-session.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 检测会话（12.2-1/2） —
+— 证据存储（12.4） —
+— 报告组装（12.2 十三类信息） —
+— 缺失数据明确标记（12.4-5） —
+— 报告封印（12.4-3 哈希识别修改） —
+— HTML 报告（12.3 用户可读、与 JSON 同源） —
+
+report-evidence: 通过 102 / 失败 0
+✔ test-report-evidence.mjs
+(node:16532) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/registry.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— FRAM 持久化写入必须默认关闭 —
+— FRAM 写入必须在批量检测和单项复测前二次确认 —
+— ArduPilot CAN_FRAME 观察不得冒充 CAN 控制器硬件通过 —
+— 以太网接口注册但物理链路 DOWN 不得判 PHY PASS —
+\n通过 13 / 失败 0
+✔ test-safety-guards.mjs
+— 报告页接线（13.5） —
+— 13.6-4：界面只读，不覆盖判定 —
+— 单项详情组件（13.3 / 13.6-2） —
+— 基础检测界面（13.2） —
+— 高级检测操作指导（13.4 / 13.6-3） —
+— 样式落位 —
+
+ui-stage9: 通过 62 / 失败 0
+✔ test-ui-stage9.mjs
+(node:39720) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/views/flash.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— T01/T02 summarizeBoard 快照（动态） —
+— T04/T05 结算与单路（动态） —
+— T03/T06/T07 渲染接线（静态） —
+
+P2-03 整板结果 UI：20/20 PASS
+PASS（summarizeBoard 动态、渲染接线静态；真实烧录整板展示 NOT VERIFIED）
+✔ test-v203-p203-board-result-ui.mjs
+(node:36908) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/link.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— T01/T06/T07 SerialLink.close 生命周期（动态） —
+— T05 断开 / T04 中止不提前确认 / T10 重启 —
+— T02/T03/T08/T09 flash.js 清理流程（静态断言） —
+
+P2-04 串口资源释放治理：28/28 PASS
+PASS（SerialLink 为动态 Mock 测试；flash.js 闭包层为静态断言；真实串口硬件 NOT VERIFIED）
+✔ test-v203-p204-serial-resource-release.mjs
+(node:36832) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/px4boot.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— T01 应答即返回 / T04 成功判据不变 —
+— T02 无应答超时 / T03 中止立即返回 —
+
+P2-05 chipErase 取消响应：10/10 PASS
+PASS（全部为 mock link 断言：真实串口烧录与中止行为仍为 NOT VERIFIED）
+✔ test-v203-p205-chip-erase-abort.mjs
+(node:29432) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/views/flash.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— T01/T02/T03 定时器创建与清理（静态） —
+— T04/T06 世代守卫（动态） —
+
+P2-06 detectDfu 定时器治理：19/19 PASS
+PASS（guard 为动态测试、接线为静态断言；真实 USB 枚举行为 NOT VERIFIED）
+✔ test-v203-p206-detect-dfu-timer.mjs
+— 8.1 任务身份 —
+— 8.2 事件隔离 —
+— 8.3 取消机制（mock 子进程，无真实 CLI / 无硬件） —
+(node:4816) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_20261123
+_01/a72c3ce7/js-app/app/views/flash.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— 8.4 整板结果聚合 —
+— 10.4 单路兼容 —
+— C 组：取消轮询（createAbortPoll，真实定时器驱动） —
+— F 组：IO / Main 任务独立性 —
+— G 组：原有三条 Main 路径与 IO 路径结构保留 —
+— 结算与身份（2A.1） —
+
+总计 145 项，失败 0 项（全部为离线 Mock 断言，Mock 通过 ≠ 真实硬件通过）
+✔ test-v203-stage2a-task-management.mjs
+— T01~T06 停止确认（abort handler 层，FakeChild） —
+(node:11920) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/views/flash.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— T05~T06 error/close 竞态（真实 flash-stlink handler + FakeChild） —
+— T07~T09 多段段间取消 —
+— T10 迟到 close 的身份隔离 —
+— T11~T14 渲染层结算语义（模块级 + 静态断言，边界如实标注） —
+
+Stage 2C-2 ST-LINK 取消链路：59/59 PASS
+PASS（全部为 Mock 断言：真实 CLI 取消与硬件行为仍为 NOT VERIFIED）
+✔ test-v203-stage2c2-stlink-abort.mjs
+— T01~T04 双向互斥与竞争 —
+— T05~T08 完成与失败的释放 —
+— T09~T12 取消与占用保持 —
+— T13~T15 迟到/幂等/UI不一致 —
+
+Stage 2C-3 IO/Main 执行互斥：62/62 PASS
+PASS（全部为 Mock 断言：真实硬件并行安全仍 NOT VERIFIED / HW-03 BLOCKED）
+✔ test-v203-stage2c3-flash-mutex.mjs
+(node:10376) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/dfu.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— T01 正常读取 —
+— T02 超时退出 —
+— T03 设备断开 / T04 API 异常 —
+— T05~T07 竞态与清理 —
+
+Stage 2C-4 DFU 描述符超时治理：33/33 PASS
+PASS（全部为 Mock 断言：真实 USB 设备与真实 DFU 烧录仍为 NOT VERIFIED）
+✔ test-v203-stage2c4-dfu-descriptor-timeout.mjs
+
+=== 分组 regression（1 套件）===
+(node:37396) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///C:/Users/zry/Documents/Trae-CN/temp_2026112
+3_01/a72c3ce7/js-app/app/core/registry.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\js-app\pack
+age.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+— P0-01：预期 3 颗陀螺、实际只发布 2 颗 → 缺失项必须被发现 —
+— P0-02：实例编号 #0、#2 → 不能错误重排 —
+— P0-03：磁力计 360° 覆盖判据 —
+— P0-04：六面加速度某面 WARN → 不能升级 FAIL —
+— P0-05：陀螺噪声异常不能被运动门控跳过 —
+— P0-06：单个 CAN 端口活动 → 不能判双向回环通过 —
+
+regression(P0): 通过 19 / 失败 0
+✔ test-regression.mjs
+
+=== 汇总：套件通过 27 / 失败 0（分组：unit, integration, regression）===
+EXITCODE=0

@@ -10,6 +10,23 @@
 
 **结论：** 本轮源码复核发现并修复了若干会造成错误通过、错误失败或未经授权写入的缺陷；对应回归用例与静态审计检查已经补入仓库。由于当前提交没有 GitHub Actions workflow run / commit status，且本次会话未能在本地取得可执行的仓库工作副本，**当前版本的自动化测试尚未运行，不能宣称整改已通过测试或可直接用于产线放行**。
 
+**2026-12-18 更新（REM-01 已关闭）：** 上述"测试尚未运行"状态已解除。已在提交
+`d4747d33cca52aa2622e77740e6a5f4ef026dacf` 本地执行全部四项验证并完整留档于
+`docs/validation/followup-2026-12-18/`（含 environment.txt 记录 SHA/日期/环境、
+各命令完整输出与 EXITCODE）：
+
+| 命令 | 结果 | 退出码 |
+|---|---|---|
+| `npm test`（run-tests：unit 12 + integration 14 + regression 1） | **27/27 套件通过** | 0 |
+| `npm run test:hardware` | **通过**（矩阵诚实性，阈值 UNVERIFIED） | 0 |
+| `node tools/smoke-electron-ipc.mjs` | **PASS** | 0 |
+| `node tools/audit-static.mjs` | **54/54 通过** | 0 |
+
+复跑中发现并修复了两处**测试代码**缺陷（被测源码零改动）：`test-data-quality.mjs`
+误用不存在的 `Number.isInfinite`、`test-px4-detection.mjs` 未导入 `WARN`——两处均属
+第 2 节所述新扩展测试在写入后从未运行的证据，修复见提交 `d4747d3`。
+**REM-01 关闭；REM-02（硬件实测）仍未关闭。**
+
 本轮没有新增固件烧录、固件升级或刷机能力，也没有修改既有烧录实现。
 
 ## 1. 本轮关闭的缺陷
@@ -44,36 +61,31 @@
 
 ## 3. 当前测试状态
 
-当前测试入口预期分组：
+**2026-12-18 实测（SHA `d4747d3`，日志 `docs/validation/followup-2026-12-18/`）：**
 
-| 分组 | 套件数 | 当前状态 |
+| 分组 | 套件数 | 实际结果 |
 |---|---:|---|
-| unit | 12 | 未执行 |
-| integration | 14 | 未执行 |
-| regression | 1 | 未执行 |
-| 合计 `npm test` | **27** | **未执行** |
-| 硬件矩阵诚实性测试 | 1 | 未执行 |
-| Electron IPC 冒烟 | — | 未执行 |
-| 静态审计 | 预计 54 项 | 未执行 |
+| unit | 12 | 全部通过 |
+| integration | 14 | 全部通过 |
+| regression | 1 | 全部通过 |
+| 合计 `npm test` | **27** | **27/27 通过，EXITCODE=0** |
+| 硬件矩阵诚实性测试 | 1 | 通过，EXITCODE=0 |
+| Electron IPC 冒烟 | — | PASS，EXITCODE=0 |
+| 静态审计 | 54 | **54/54 通过，EXITCODE=0** |
 
-GitHub 对代码基线提交 `daa9e4ff01b668654021b2eb3a5069c45a3a0fcd` 未返回 workflow runs 或 commit status。本轮没有可引用的当前测试日志，因此不把测试代码已写入仓库等同于测试通过。
+口径说明：历史 `FINAL-AUDIT-REPORT.md` 的 27/27 与历史 `TEST-RESULTS.md` 的 26/26
+差异源于计数口径（26 套件 + hardware 组 1 套 = 27）；本节为当前 SHA 的实测值，
+以本节与留档日志为准。
 
-建议在仓库 `js-app/` 目录执行：
-
-```bash
-npm test
-npm run test:hardware
-node tools/smoke-electron-ipc.mjs
-node tools/audit-static.mjs
-```
-
-必须保存完整命令输出、退出码、执行环境与最终 SHA，再将本报告更新为实际结果。
+环境与命令输出、退出码、执行环境与最终 SHA 均已保存在
+`docs/validation/followup-2026-12-18/`（environment.txt / npm-test.log /
+hardware.log / smoke.log / audit-static.log）。
 
 ## 4. 尚存问题与风险
 
 | 编号 | 风险 | 遗留事项 | 关闭条件 |
 |---|---|---|---|
-| REM-01 | 阻断产线验收 | 当前代码测试未执行；历史 `FINAL-AUDIT-REPORT.md` 声称 27/27，而历史 `TEST-RESULTS.md` 表格写 26/26，存在结果口径不一致 | 在当前 SHA 执行全部自动化、冒烟和静态审计，核对实际套件清单与计数 |
+| REM-01 | ~~阻断产线验收~~ **已关闭（2026-12-18）** | 当前代码测试未执行；历史 `FINAL-AUDIT-REPORT.md` 声称 27/27，而历史 `TEST-RESULTS.md` 表格写 26/26，存在结果口径不一致 | ✅ 已在 SHA `d4747d3` 执行全部自动化（27/27）、冒烟、静态审计（54/54），日志留档 `docs/validation/followup-2026-12-18/`，口径差异已在本报告第 3 节说明 |
 | REM-02 | 阻断产线验收 | 无真实 Pixhawk 板卡、故障样本和治具实测；硬件矩阵 8 个场景仍待实测 | 正常板、已知异常板、缺失/断流、存储、接口和动态测试全部留存实测证据 |
 | REM-03 | 高 | PX4/AP 阈值仍标记 `UNVERIFIED`；经验阈值不能当作芯片级或环境级已验证规格 | 按芯片型号、固件版本、温度/供电条件建立样本基线并审批阈值版本 |
 | REM-04 | 中 | SD 卡检测会写临时文件；异常提前退出时可能残留 `.hwdiag_*` 文件 | 将清理改为可靠的 finally/恢复路径，并做异常注入验证 |
@@ -93,8 +105,9 @@ node tools/audit-static.mjs
 
 当前分支已提交上述代码和测试整改，但由于 REM-01 与 REM-02 未关闭，结论为：
 
-**代码整改：已提交，待当前 SHA 自动化复跑确认。**  
-**硬件检测能力：未完成真机验证，不可据此宣告产线验收通过。**  
-**遗留问题：REM-01 至 REM-07。**
+**代码整改：已提交，并已在 SHA `d4747d3` 通过全部自动化复跑确认（27/27 + 冒烟 + 静态审计 54/54，日志留档）。**  
+**硬件检测能力：未完成真机验证（REM-02），不可据此宣告产线验收通过。**  
+**遗留问题：REM-01 已关闭；REM-02 至 REM-07 仍在。**
 
-后续只有在当前 SHA 的 27 套件、硬件矩阵诚实性测试、Electron 冒烟、静态审计全部取得实际通过日志，并完成真实硬件验证后，才能把本报告状态更新为最终验收通过。
+后续只有在完成真实硬件验证（REM-02，进而按芯片/环境条件校准阈值 REM-03）后，
+才能把本报告状态更新为最终验收通过。

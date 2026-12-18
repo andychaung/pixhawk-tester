@@ -1,0 +1,29 @@
+﻿V2.0.3 Stage 2B · 2B-2 无硬件 Electron IPC 冒烟测试
+执行时间: 2026-12-18T00:25:47.247Z (UTC) / 2026/12/18 08:25:47 (CST)
+安全边界: 不调用任何 spawn CLI 接口；唯一取消调用为不存在 taskId 的幂等查询。
+
+— 第 1 轮：启动真实 Electron 应用 —
+  [PASS] R1-01 应用启动且 renderer 可附着（target=untitled）
+  [PASS] R1-01b 页面加载完成（readyState=complete）
+  [PASS] R1-02 preload contextBridge 注入 window.native
+  [PASS] R1-03 preload API 清单完整（31 项，缺失：[]）
+  [PASS] R1-04 页面加载状态=complete，title=ZettaTree PIXhawk 6X 产线检测工具 · 2.0.1
+  [PASS] R1-05 真实 IPC 往返 app:info → {"version":"2.0.1","electron":"45.2.3","chrome":"156.0.8078.80","node":"24.22.2","platform":"win32","userData":"C:\\Users\\zry\\AppData\\Roaming\\pixhawk-tester-js"}
+  [PASS] R1-06 取消桥接契约：abortCubeBootloader(不存在任务) → {"stopped":true,"reason":"not_running"}（幂等，无副作用）
+  [PASS] R1-07 cube:progress 订阅/退订可用，安静期事件数=0（无硬件无伪造事件）
+  [PASS] R1-08 窗口关闭后 Electron 进程退出（code=0, signal=null）
+— 第 2 轮：启动真实 Electron 应用 —
+  [PASS] R2-01 应用启动且 renderer 可附着（target=127.0.0.1:47931/index.html）
+  [PASS] R2-01b 页面加载完成（readyState=complete）
+  [PASS] R2-02 preload contextBridge 注入 window.native
+  [PASS] R2-03 preload API 清单完整（31 项，缺失：[]）
+  [PASS] R2-04 页面加载状态=complete，title=ZettaTree PIXhawk 6X 产线检测工具 · 2.0.1
+  [PASS] R2-05 真实 IPC 往返 app:info → {"version":"2.0.1","electron":"45.2.3","chrome":"156.0.8078.80","node":"24.22.2","platform":"win32","userData":"C:\\Users\\zry\\AppData\\Roaming\\pixhawk-tester-js"}
+  [PASS] R2-06 取消桥接契约：abortCubeBootloader(不存在任务) → {"stopped":true,"reason":"not_running"}（幂等，无副作用）
+  [PASS] R2-07 cube:progress 订阅/退订可用，安静期事件数=0（无硬件无伪造事件）
+  [PASS] R2-08 窗口关闭后 Electron 进程退出（code=0, signal=null）
+
+结论: PASS（仅限无硬件冒烟范围；2B-2 完整用例仍 NOT VERIFIED）
+证据: C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\docs\validation\stage2b\electron-ipc\smoke-2026-12-18-002547.json
+日志: C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\docs\validation\stage2b\electron-ipc\smoke-2026-12-18-002547.log
+EXITCODE=0
