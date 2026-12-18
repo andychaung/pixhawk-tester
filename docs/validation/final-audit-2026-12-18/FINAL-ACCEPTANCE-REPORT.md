@@ -201,7 +201,7 @@ FRAM 写入路径未在本机执行（仅测取消与离线回归）。
 
 ## 十六、证据 JSON 版本兼容与完整性校验（2026-12-18）
 
-- 新增 `js-app/app/core/evidence-integrity.js`，对现有 `pixhawk-tester/evidence@1` JSON payload（排除 integrity 字段）计算 SHA-256，输出算法、摘要范围、摘要值和摘要生成时间。
+- 新增 `js-app/app/core/evidence-integrity.js`，对现有 `pixhawk-tester/evidence@1` JSON payload（排除 integrity 字段）计算 SHA-256，输出算法、摘要范围、摘要值；报告生成时间由 payload.generatedAt 提供。
 - “校验证据”入口支持选择 JSON 文件；检查 schema、必需字段、逐项 id/status、summary.total 与 items 数量一致性，并对受保护 payload 重新计算 SHA-256。
 - 状态分层：`VERIFIED` 表示摘要匹配；`LEGACY_UNVERIFIED` 表示旧版文件可读但无摘要；`INTEGRITY_MISMATCH` 表示摘要不匹配；另区分 JSON 语法错误、结构错误、不支持 schema/扩展及当前环境无法计算摘要。
 - 旧版 `evidence@1` 不因缺少 integrity 被拒绝；读取兼容不等于完整性已验证。
