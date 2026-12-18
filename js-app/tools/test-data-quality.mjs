@@ -321,20 +321,19 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
 }
 
 // ============================================================================
-console.log('— 5.5-3 旧缓存数据不能冒充新数据 —');
+console.log('— 5.5-3 超龄缓存自动刷新 —');
 {
   const conn = makeConn({ sensor_gyro: gyroBlock(0) + gyroBlock(1) + gyroBlock(2) });
   const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
-  // 预置 10 秒前抓取的缓存：sampleTopic 命中缓存不会重新抓取
+  // 预置 10 秒前抓取的缓存：检测入口识别超龄后重新读取，不应误伤健康器件。
   const map = parseListener(gyroBlock(0) + gyroBlock(1) + gyroBlock(2));
   st.sensorCache.set('sensor_gyro', map);
   st.sensorFetchedAt.set('sensor_gyro', Date.now() - 10000);
   const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  ok(r.status !== PASS, `10s 前的缓存不得 PASS（实际 ${r.status}）`);
-  eq(r.status, FAIL, '陈旧缓存 → FAIL（STALE）');
-  ok(String(r.detail).includes('STALE'), `结论写明 STALE（${r.detail.slice(0, 60)}…）`);
+  eq(r.status, PASS, '超龄缓存自动刷新后健康器件 PASS');
+  eq(r.evidence?.measurement?.qualityStatus, QualityStatus.VALID, '刷新后质量 VALID');
+  ok(r.evidence?.measurement?.ageSec <= 0.2, '刷新后测量年龄回到 0.2s 门限内');
 }
-
 // ============================================================================
 console.log('— 5.5-4 不同设备实例数据不混用（身份字段） —');
 {
