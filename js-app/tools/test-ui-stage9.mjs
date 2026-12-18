@@ -91,7 +91,7 @@ has(basic, '必需项未执行时总体判 INCOMPLETE', '未执行 ≠ 失败的
 has(basic, 'nameCell', '名称单元格（必需/可选标）');
 has(basic, 'device-overview', '首页首屏设备识别/准备总览');
 has(basic, "makeStat('错误', 'error')", 'ERROR 与硬件 FAIL 分开展示');
-has(basic, "filter: 'error'", 'ERROR 有独立筛选入口');
+has(basic, "setFilter('error')", 'ERROR 有独立筛选入口');
 has(basic, 'item.required === false', '检测清单逐项标记必需/可选');
 has(basic, "'可选'", '可选标签（13.2-3 视觉区分）');
 has(basic, "'必需'", '必需标签（未执行必需项醒目）');
