@@ -1301,8 +1301,22 @@ export function createBasicView(root) {
           + `${ctx.state.apReady.ready ? '' : '（未就绪，相关判据结论可信度下降）'}`);
       }
     }
-    lines.push(`本轮：${results.length} 项 — 通过 ${statusCount('PASS')} / 失败 ${statusCount('FAIL')}`
-      + ` / 警告 ${statusCount('WARN')} / 跳过 ${statusCount('SKIP')}`);
+    const execution = executionPlanSnapshot();
+    const executionCounts = {
+      total: execution.length,
+      selected: execution.filter((x) => x.selected).length,
+      notRun: execution.filter((x) => x.executionStatus === 'NOT_RUN').length,
+      notSelected: execution.filter((x) => x.executionStatus === 'NOT_SELECTED').length,
+      skipped: execution.filter((x) => x.executionStatus === 'SKIP').length,
+      error: execution.filter((x) => x.executionStatus === 'ERROR').length,
+    };
+    lines.push(`检测计划：${executionCounts.total} 项；已选择 ${executionCounts.selected}；未选择 ${executionCounts.notSelected}；已选择但未执行 ${executionCounts.notRun}`);
+    lines.push(`本轮结果：${results.length} 项 — 通过 ${statusCount('PASS')} / 失败 ${statusCount('FAIL')}`
+      + ` / 警告 ${statusCount('WARN')} / 跳过 ${statusCount('SKIP')} / 错误 ${statusCount('ERROR')}`);
+    for (const item of execution) {
+      if (item.executionStatus === 'NOT_SELECTED') lines.push(`  [NOT_SELECTED] ${item.group} / ${item.name}${item.required ? '（必需项未选择）' : ''}`);
+      else if (item.executionStatus === 'NOT_RUN') lines.push(`  [NOT_RUN] ${item.group} / ${item.name}（已选择但未取得结果）`);
+    }
     const matrix = sensorMatrix();
     if (matrix.length) {
       lines.push('传感器实例矩阵（逐实例结论 + 同板互证）：');
@@ -1327,9 +1341,16 @@ export function createBasicView(root) {
     }
     lines.push('='.repeat(72));
     const fail = statusCount('FAIL');
+    const error = statusCount('ERROR');
     const warn = statusCount('WARN');
-    lines.push(fail ? `总体：FAIL（${fail} 项失败）`
-      : (warn ? `总体：WARN（${warn} 项警告，需补条件复测）` : '总体：PASS'));
+    const skipped = statusCount('SKIP');
+    const incomplete = executionCounts.notRun + executionCounts.notSelected + skipped;
+    const unknownStatuses = results.filter((r) => !['PASS', 'FAIL', 'WARN', 'SKIP', 'ERROR'].includes(r.status)).length;
+    if (fail) lines.push(`总体：FAIL（${fail} 项失败；另有 ${incomplete} 项未执行/未选择/跳过）`);
+    else if (error) lines.push(`总体：ERROR（${error} 项执行错误；不得视为通过）`);
+    else if (warn) lines.push(`总体：WARN（${warn} 项警告，需补条件复测；未执行/未选择/跳过 ${incomplete} 项）`);
+    else if (incomplete || unknownStatuses) lines.push(`总体：INCOMPLETE（未执行/未选择/跳过 ${incomplete} 项；未知状态 ${unknownStatuses} 项；不构成完整通过）`);
+    else lines.push('总体：PASS（检测计划内所有项目均已执行且通过）');
     lines.push(`说明：本报告由 ZettaTree 产线检测工具 JS 版生成；判据 ${ruleStamp()}。`);
     lines.push('完整性说明：SHA-256 摘要仅随“证据 JSON”导出；本 TXT 文本报告未附加摘要，不可作为完整性校验对象。');
     return lines.join('\n');
@@ -1351,16 +1372,19 @@ export function createBasicView(root) {
       profile: inventorySnapshot().profile,
       inventoryDiff: inventorySnapshot().diff,
       sensorIdentity: sensorIdentitySnapshot(),
-      executionPlan: executionPlanSnapshot(),
+      executionPlan: execution,
       thresholds: isApFirmware() ? resolveThresholds() : null,
       summary: {
         total: results.length,
+        planTotal: execution.length,
+        selected: execution.filter((x) => x.selected).length,
         pass: results.filter((r) => r.status === 'PASS').length,
         fail: results.filter((r) => r.status === 'FAIL').length,
         warn: results.filter((r) => r.status === 'WARN').length,
         skip: results.filter((r) => r.status === 'SKIP').length,
-        notRun: executionPlanSnapshot().filter((x) => x.executionStatus === 'NOT_RUN').length,
-        notSelected: executionPlanSnapshot().filter((x) => x.executionStatus === 'NOT_SELECTED').length,
+        error: results.filter((r) => r.status === 'ERROR').length,
+        notRun: execution.filter((x) => x.executionStatus === 'NOT_RUN').length,
+        notSelected: execution.filter((x) => x.executionStatus === 'NOT_SELECTED').length,
       },
       sensorMatrix: sensorMatrix(),
       bootNoise: bootNoise(),
