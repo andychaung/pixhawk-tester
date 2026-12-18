@@ -84,11 +84,10 @@ export async function testFramRead(conn) {
   await conn.flush(40);
   const probe = await probeMtdInstance(conn, 0);
   if (probe.state === 'absent') {
-    return { name, status: SKIP, detail: '本板固件的 MTD 清单里没有 mtd 实例 0——该板没有 FRAM/MTD 参数存储件，'
-      + '无 FRAM 读通路可测（参数区可读性项另行判定）' };
+    return { name, status: FAIL, detail: '主分支默认必测 FRAM：MTD 实例 0 不存在，FRAM 读通路未建立' };
   }
   const out = probe.output;
-  if (!out || !out.trim()) return { name, status: SKIP, detail: 'mtd readtest 无输出（链路或 shell 异常）——无法判定，待复测（不判硬件故障）' };
+  if (!out || !out.trim()) return { name, status: FAIL, detail: 'mtd readtest 无输出（主分支默认必测项无法取得有效结果）' };
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
   if (low.includes('command not found') || low.includes('unknown command')) {
@@ -113,11 +112,10 @@ export async function testFramRead(conn) {
 async function mtdReadtest(conn, instance, name) {
   const probe = await probeMtdInstance(conn, instance);
   if (probe.state === 'absent') {
-    return { name, status: SKIP, detail: `本板固件的 MTD 清单里没有 mtd 实例 ${instance}——该板不装此存储器件，`
-      + '无可测项（不是器件故障）' };
+    return { name, status: FAIL, detail: `主分支默认必测 EEPROM：MTD 实例 ${instance} 不存在` };
   }
   const out = probe.output;
-  if (!out) return { name, status: SKIP, detail: 'mtd readtest 无输出（链路或 shell 异常）——无法判定，待复测（不判硬件故障）' };
+  if (!out) return { name, status: FAIL, detail: 'mtd readtest 无输出（主分支默认必测项无法取得有效结果）' };
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
   if (low.includes('command not found') || low.includes('unknown command')) {
@@ -192,11 +190,10 @@ export async function testParamStoreReadable(conn, state) {
   await conn.flush(40);
   const probe = await probeMtdInstance(conn, 0);
   if (probe.state === 'absent') {
-    return { name, status: SKIP, detail: '本板固件的 MTD 清单里没有 mtd 实例 0——该板没有 FRAM/MTD 参数存储件，'
-      + '无可测的参数区（不是器件故障）' };
+    return { name, status: FAIL, detail: '主分支默认必测参数区：MTD 实例 0 不存在' };
   }
   const t = await bsondumpTrace(conn, PARAM_FILE);
-  if (t.noOutput) return { name, status: SKIP, detail: 'bsondump 无输出（链路或 shell 异常）——无法判定参数包，待复测（不判硬件故障）' };
+  if (t.noOutput) return { name, status: FAIL, detail: 'bsondump 无输出（主分支默认必测项无法取得有效结果）' };
   if (!t.available) return { name, status: WARN, detail: '本固件没有 bsondump 命令，参数包可读性无法判定' };
   if (!t.opened) {
     return { name, status: FAIL, detail: `${PARAM_FILE} 打不开（FRAM 未被固件挂载：器件未焊/供电异常/`
@@ -236,12 +233,11 @@ export async function testFramWriteRoundtrip(conn) {
   await conn.flush(40);
   const probe = await probeMtdInstance(conn, 0);
   if (probe.state === 'absent') {
-    return { name, status: SKIP, detail: '本板固件的 MTD 清单里没有 mtd 实例 0——该板没有 FRAM/MTD 参数存储件，'
-      + '无可测的写通路（不是器件故障）', evidence: { phase: 'probe', persistentWrite: false } };
+    return { name, status: FAIL, detail: '主分支默认必测 FRAM 写通路：MTD 实例 0 不存在', evidence: { phase: 'probe', persistentWrite: false } };
   }
   const t0 = await bsondumpTrace(conn, PARAM_FILE);
   if (t0.noOutput) {
-    return { name, status: WARN, detail: 'bsondump 无输出（链路或 shell 异常），无法建立写前快照；为避免盲写，本项未执行写入',
+    return { name, status: FAIL, detail: 'bsondump 无输出（主分支默认必测项无法建立写前快照）；为避免盲写，本项未执行写入',
       evidence: { phase: 'snapshot', snapshot: null, persistentWrite: false } };
   }
   if (!t0.available) {
@@ -256,7 +252,7 @@ export async function testFramWriteRoundtrip(conn) {
   const asFoundOk = t0.eoo && t0.decoded !== null && t0.docSize === t0.decoded;
   const sv = stripAnsi(await conn.sendNshCommand('param save', { timeout: 30.0, maxRetries: 1, idleTimeout: 2.0 }) || '');
   if (!sv.trim()) {
-    return { name, status: WARN, detail: 'param save 无输出（链路或 shell 异常）；写入命令是否执行无法确认，需复读核验，不据此判 FRAM 故障',
+    return { name, status: FAIL, detail: 'param save 无输出（主分支判定：写入命令无有效回显即失败）',
       evidence: { phase: 'save', snapshot: bsonSummary(t0), persistentWrite: true } };
   }
   const badLines = sv.split('\n').map((l) => l.trim())
@@ -315,6 +311,8 @@ export async function testFramWriteRoundtrip(conn) {
   };
 }
 
+const SD_MIN_CAPACITY_GIB = 7.0; // master pixhawk_v6x_tests.py
+
 export async function testSdCard(conn) {
   const name = 'SD 卡';
   const stamp = Math.floor(Date.now() / 1000);
@@ -333,26 +331,26 @@ export async function testSdCard(conn) {
   let result = null;
   let cardPresent = false;
   let capTxt = '';
+  let capacityGiB = null;
   const cleanupNotes = [];
   let staleRemoved = 0;
 
   try {
     const dfOut = await run('df', 4.0);
-    let capGiB = null;
     for (const line of lines(dfOut)) {
       const s = line;
       if (!s.endsWith('/fs/microsd')) continue;
       const nums = s.slice(0, s.lastIndexOf('/fs/microsd')).match(/\d+/g);
       if (nums && nums.length >= 4) {
         const blockSize = Number(nums[0]); const blocks = Number(nums[1]);
-        if (blockSize && blocks) capGiB = blockSize * blocks / (1024 ** 3);
+        if (blockSize && blocks) capacityGiB = blockSize * blocks / (1024 ** 3);
       }
     }
-    if (capGiB === null) {
-      result = { name, status: SKIP, detail: 'df 无 /fs/microsd——本板未插 SD 卡或没有卡座，无可测的 SD 卡（不是卡故障）' };
+    if (capacityGiB === null) {
+      result = { name, status: FAIL, detail: 'df 无 /fs/microsd（主分支默认必测 SD 卡未挂载）' };
     } else {
       cardPresent = true;
-      capTxt = `容量 ${capGiB.toFixed(1)} GiB`;
+      capTxt = `容量 ${capacityGiB.toFixed(1)} GiB`;
 
       // 残留清扫（启动恢复的板端等价点：本工具无法在无链路时扫描板上 SD，
       // 故在每次检测入口清扫历史残留；只匹配本程序命名规则）
@@ -396,8 +394,7 @@ export async function testSdCard(conn) {
             if (!read2.includes(magic2) || read2.includes(magic1)) {
               result = { name, status: FAIL, detail: `覆盖写校验失败（读回 ${read2.trim() || '空'}，${capTxt}）` };
             } else {
-              // PX4/NuttX 对 SD 卡只有 32GB 上限（SD Spec v2.0），没有最小容量要求，
-              // 读写全通过、且删除经 finally 确认后即 PASS。
+              // 容量下限在 finally 后统一按 master 的 7 GiB 规则裁决。
               result = { name, status: PASS, detail: `新建写/覆盖写/读回全通过（${capTxt}）` };
             }
           }
@@ -426,6 +423,9 @@ export async function testSdCard(conn) {
   if (!result) result = { name, status: PASS, detail: `新建写/覆盖写/读回/删除全通过（${capTxt}）` };
   if (staleRemoved > 0) {
     result = { ...result, detail: `${result.detail}；另清理历史残留临时文件 ${staleRemoved} 个` };
+  }
+  if (result.status === PASS && capacityGiB !== null && capacityGiB < SD_MIN_CAPACITY_GIB) {
+    result = { ...result, status: WARN, detail: `${result.detail}；容量 ${capacityGiB.toFixed(1)} GiB 低于主分支规格下限 ${SD_MIN_CAPACITY_GIB} GiB` };
   }
   if (cleanupNotes.length) {
     const note = cleanupNotes.join('；');
