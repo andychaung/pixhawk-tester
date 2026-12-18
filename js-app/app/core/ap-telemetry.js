@@ -239,6 +239,7 @@ export class ApTelemetry {
             value: num(f.param_value),
             type: num(f.param_type),
             count: num(f.param_count),
+            index: num(f.param_index),
             at: prev ? prev.at : now,      // 首次收到的时间
             lastAt: now,                   // 最近一次收到的时间（用于"本轮收到几条"）
           });
