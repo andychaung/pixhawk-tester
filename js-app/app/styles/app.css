@@ -1096,3 +1096,24 @@ html[data-theme="light"] .results-head { background: rgba(247, 250, 253, .9); }
   .manual-review-form { grid-template-columns: 1fr; }
   .manual-review-form .field:last-child { grid-column: auto; }
 }
+
+
+.report-device-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+  margin: 10px 0;
+}
+.report-device-cell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: rgba(10, 19, 33, .6);
+}
+.report-device-cell small { color: var(--muted); font-size: 9.5px; }
+.report-device-cell b { color: var(--text-2); font-size: 11px; overflow-wrap: anywhere; }
+@media (max-width: 900px) { .report-device-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
