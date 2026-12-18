@@ -1,0 +1,139 @@
+{
+  "schema": "threshold-profile/1",
+  "profileId": "ardupilot-zp-mh743-r17",
+  "firmware": "ArduPilot",
+  "thresholdVersion": "R17",
+  "hardware": {
+    "boardId": "ARDUPILOT-BOARD-001",
+    "model": "zp-mh743",
+    "hwVersion": "板型版本 85393408（固件自报）",
+    "mcu": null,
+    "mcuNote": "主控芯片未读取 → 如实 null，不猜测",
+    "sensors": {
+      "imu": "陀螺/加计 2 路（RAW_IMU + SCALED_IMU2，67 帧窗口）",
+      "baro": "SCALED_PRESSURE 1 路（77 帧）",
+      "mag": "2 路：#1 正常（|m| 0.7078 Ga），#2 整路恒定 0（σ=0，FAIL 天然样本）",
+      "battery": "1 路（SYS_STATUS/BATTERY_STATUS，本轮电池项未见异常）",
+      "gps": "本轮未取到定位数据，未列样本"
+    }
+  },
+  "firmwareVersion": {
+    "type": "ArduPilot（HEARTBEAT autopilot=3）· MAVLink 57600 bps",
+    "version": "4.8.0（dev）",
+    "note": "固件自报版本（09:56:56 运行日志「飞控版本 4.8.0（dev），板型版本 85393408」）"
+  },
+  "environment": {
+    "temperatureC": null,
+    "humidityPct": null,
+    "supplyVoltageV": null,
+    "supplyMethod": null,
+    "note": "未记录（本机无万用表/温度计操作能力）——仅器件自报温度可参考：IMU 34.1 ℃（31.8~36.5 ℃，154 帧）、气压计 32.1 ℃（77 帧）"
+  },
+  "thresholds": [
+    {
+      "metric": "gyroBias",
+      "unit": "rad/s",
+      "warning": { "operator": ">", "value": 0.05 },
+      "failure": { "operator": ">", "value": 0.175 },
+      "reference": "spec：可疑线 0.05 rad/s≈2.9 dps 只提示复测；判坏线 0.175 rad/s=10 dps 器件规格上限（ap-thresholds.js TH）",
+      "sampleCount": 1,
+      "sampleNote": "09:56 轮 2 实例 ×67 帧：最大单轴 |均值| 0.0 dps（inst#1 RAW_IMU：X -0.0/Y -0.0/Z 0.0 dps；inst#2 全 0.0）——远低于判坏线，但仅 1 轮 1 环境",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "gyroNoise",
+      "unit": "rad/s",
+      "warning": { "operator": ">", "value": 0.05 },
+      "failure": { "operator": ">", "value": 0.15 },
+      "reference": "empirical：静止噪声可疑线 2.9 dps / 判坏线 8.6 dps（器件自证级）",
+      "sampleCount": 1,
+      "sampleNote": "09:56 轮 2 实例 ×67 帧：最大单轴 σ 0.2 dps（inst#1：X σ0.2/Y σ0.1/Z σ0.0 dps）≈0.0035 rad/s；inst#2 全 0.0——单轮单环境",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "accel",
+      "unit": "m/s²",
+      "warning": { "operator": ">", "value": 0.5 },
+      "failure": { "operator": ">", "value": 1.0 },
+      "reference": "spec：未校准加速度计灵敏度误差 ±1%≈0.1 m/s²；可疑线 0.5 / 判坏线 1.0 m/s²（10 倍余量）",
+      "sampleCount": 1,
+      "sampleNote": "09:56 轮 2 实例 ×67 帧：|a| 中位 9.731（偏离 1g 0.076）与 9.919（偏离 0.112）m/s²——均远小于 0.5 可疑线，单轮单环境",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "accelNoise",
+      "unit": "m/s²",
+      "warning": { "operator": ">", "value": 0.3 },
+      "failure": { "operator": ">", "value": 1.0 },
+      "reference": "empirical：静止噪声可疑线 0.3 / 判坏线 1.0 m/s²",
+      "sampleCount": 1,
+      "sampleNote": "09:56 轮 2 实例 ×67 帧：最大单轴 σ 0.010（inst#1）/ 0.007（inst#2）m/s²——单轮单环境",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "magNoise",
+      "unit": "Ga",
+      "warning": { "operator": ">", "value": 0.05 },
+      "failure": { "operator": ">", "value": 0.2 },
+      "reference": "empirical：静止磁噪声可疑线 0.05 / 判坏线 0.2 Ga",
+      "sampleCount": 1,
+      "sampleNote": "09:56 轮 inst#1 ×67 帧：最大单轴 σ 0.0059/0.0052/0.0057 Ga（|m| 中位 0.7078 Ga）——inst#2 恒定 0 已判 FAIL，不计入良品样本",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "baroNoise",
+      "unit": "Pa",
+      "warning": { "operator": ">", "value": 30.0 },
+      "failure": { "operator": ">", "value": 100.0 },
+      "reference": "empirical：静止气压噪声可疑线 30 Pa / 判坏线 100 Pa（BMP388 类静态 σ 约 1~5 Pa）",
+      "sampleCount": 1,
+      "sampleNote": "09:56 轮 77 帧：中位 1018.93 hPa，范围 1018.93~1018.94 hPa，σ 0.22 Pa——单轮单环境",
+      "validationStatus": "UNVERIFIED"
+    }
+  ],
+  "samples": {
+    "rounds": [
+      {
+        "id": "ap-20261218-095654",
+        "at": "2026-12-18T09:56:54+08:00",
+        "kind": "AP 板连接基线轮（含天然故障，非受控注入）",
+        "source": "docs/hardware-validation/PX4-BOARD-001/logs/h01-run-log-20261218.txt（09:56:42-09:57:04 段，应用运行日志提取）",
+        "data": {
+          "link": "心跳 19 次/0.72 s（最大 1.00 s），sysid 1/compid 1，机型四旋翼",
+          "frames": { "rawImu": 67, "scaledImu2": 67, "baro": 77, "temp": 154 },
+          "gyro": { "inst1": "X -0.0/σ0.2, Y -0.0/σ0.1, Z 0.0/σ0.0 dps", "inst2": "全 0.0/σ0.0 dps", "unit": "dps（均值/σ）" },
+          "accel": { "inst1": "|a| 中位 9.731（σmax 0.010）", "inst2": "|a| 中位 9.919（σmax 0.007）", "unit": "m/s²" },
+          "mag": { "inst1": "|m| 中位 0.7078 Ga（σmax 0.0059）", "inst2": "恒定 0（σ=0）→ FAIL", "unit": "Ga" },
+          "baro": { "medianHPa": 1018.93, "rangeHPa": [1018.93, 1018.94], "sigmaPa": 0.22 },
+          "temp": { "imuC": [34.1, 31.8, 36.5], "baroC": [32.1, 32.1, 32.1], "note": "值/最小/最大" },
+          "params": { "count": 1254, "complete": true },
+          "anomalies": [
+            "FAIL：磁力计 inst#2 整路恒定（77 帧 σ=0，双窗口复读确认）",
+            "FAIL：关键参数取值非法 INS_GYR_ID=2818…（09:57:04 日志）",
+            "WARN：7 项参数极端值超 ±1e6（如 COMPASS_…）",
+            "WARN：IMU 数据流掉速（实测 RAW_IMU 低于请求速率）",
+            "SKIP：FRAM/EEPROM/SD 与 IO/以太网（ArduPilot 路线无对应项）"
+          ]
+        }
+      }
+    ],
+    "knownBad": [
+      {
+        "id": "natural-mag-frozen",
+        "at": "2026-12-18T09:56:56+08:00",
+        "kind": "天然样本（非受控注入）",
+        "observed": "磁力计 SCALED_IMU2 整路恒定 0（77 帧 σ=0，第二个采集窗口同样异常）→ FAIL",
+        "reproducedRounds": ["09:56"]
+      }
+    ],
+    "environmentRuns": [],
+    "environmentRunsNote": "未做不同环境/供电条件重复测试（计划 4.2 第 3 步未执行——需温箱与受控电源）"
+  },
+  "sampleCount": 1,
+  "reviewStatus": "pending",
+  "reviewedBy": null,
+  "effectiveVersion": null,
+  "validationStatus": "UNVERIFIED",
+  "createdAt": "2026-12-18",
+  "note": "证据不足：环境/供电未记录、样本 n=1 单轮单环境、已知异常板未系统采集分布、无误报漏报统计——按计划 4.2 保持 UNVERIFIED，禁止用于宣称硬件合格或放行产线。"
+}

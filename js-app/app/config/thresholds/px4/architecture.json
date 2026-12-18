@@ -1,0 +1,149 @@
+{
+  "schema": "threshold-profile/1",
+  "profileId": "px4-architecture-r16",
+  "firmware": "PX4",
+  "thresholdVersion": "R16-2026.11.21",
+  "hardware": {
+    "boardId": "PX4-BOARD-001",
+    "model": "architecture",
+    "hwVersion": "0x008",
+    "mcu": null,
+    "mcuNote": "主控芯片未读取（ver all 输出未存证）→ 如实 null，不猜测",
+    "sensors": {
+      "imu": "ICM-45686 ×3（Type 0x34 @SPI:1/2/3，10:53 轮全在位；09:58/10:17 轮为 2 路）",
+      "baro": "BMP388 ×1（23 Hz）",
+      "mag": "未识别（0/0，本板无磁力计在位证据）",
+      "storage": "FRAM 32768B + BASE 板 EEPROM + IMU 板 EEPROM（FAIL）+ SD 28.8 GiB",
+      "io": "IO 协处理器（protocol=5 hardware=2 bootloader=3）",
+      "ethernet": "MAC b2:b3:1c:92:54:8e，链路 DOWN（网线未接）"
+    }
+  },
+  "firmwareVersion": {
+    "type": "PX4（HEARTBEAT autopilot=12）· 协议 uorb+nsh",
+    "version": null,
+    "note": "固件版本号未读取存证 → 如实 null（报告 firmwareEnv.firmwareVersion=PX4 仅为类型标识）"
+  },
+  "environment": {
+    "temperatureC": null,
+    "humidityPct": null,
+    "supplyVoltageV": null,
+    "supplyMethod": null,
+    "note": "未记录（本机无万用表/温度计操作能力）——计划 4.1 环境与供电维度缺失，是本档案保持 UNVERIFIED 的主因之一；仅器件自报温度可参考：气压计 32.50 ℃（10:53 轮）"
+  },
+  "thresholds": [
+    {
+      "metric": "gyroBias",
+      "unit": "rad/s",
+      "warning": { "operator": ">", "value": 0.05 },
+      "failure": { "operator": ">", "value": 0.175 },
+      "reference": "spec：可疑线 0.05 rad/s≈2.9 dps 只提示复测；判坏线 0.175 rad/s=10 dps 器件规格上限（ap-thresholds.js TH，与 sensors.js GYRO_BIAS_MAX 同口径）",
+      "sampleCount": 0,
+      "sampleNote": "10:53 轮 PX4 路线未记录零偏均值/σ（记录的是峰值 max|ω|）→ 样本 0，不得据此收紧或宣称验证",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "gyroNoise",
+      "unit": "rad/s",
+      "warning": { "operator": ">", "value": 0.05 },
+      "failure": { "operator": ">", "value": 0.15 },
+      "reference": "empirical：静止噪声可疑线 2.9 dps / 判坏线 8.6 dps（器件自证级）",
+      "sampleCount": 0,
+      "sampleNote": "σ 未采集；仅有峰值样本见 samples.rounds[0].data.gyroPeakPerInstance（0.0031/0.0041/0.0137 rad/s，n=3 实例）——峰值≠σ，样本 0",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "accel",
+      "unit": "m/s²",
+      "warning": { "operator": ">", "value": 0.5 },
+      "failure": { "operator": ">", "value": 1.0 },
+      "reference": "spec：未校准加速度计灵敏度误差 ±1%≈0.1 m/s²；可疑线 0.5（6 倍余量）/ 判坏线 1.0（10 倍余量），模长与摆放姿态无关",
+      "sampleCount": 1,
+      "sampleNote": "10:53 轮 3 实例 |a| = 9.677/9.788/9.949 m/s²（mean 9.838，min 9.677，max 9.949），对 9.80665 最大偏离 0.142 m/s²，均在可疑线内",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "accelNoise",
+      "unit": "m/s²",
+      "warning": { "operator": ">", "value": 0.3 },
+      "failure": { "operator": ">", "value": 1.0 },
+      "reference": "empirical：静止噪声可疑线 0.3 / 判坏线 1.0 m/s²",
+      "sampleCount": 0,
+      "sampleNote": "σ 未采集（PX4 路线本轮仅记录模长与 error_count=0/clip=[0,0,0]）→ 样本 0",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "magNoise",
+      "unit": "Ga",
+      "warning": { "operator": ">", "value": 0.05 },
+      "failure": { "operator": ">", "value": 0.2 },
+      "reference": "empirical：静止磁噪声可疑线 0.05 / 判坏线 0.2 Ga",
+      "sampleCount": 0,
+      "sampleNote": "本板磁力计 0/0 未识别，无磁数据可采 → 样本 0（不适用本板，不等于该阈值已验证）",
+      "validationStatus": "UNVERIFIED"
+    },
+    {
+      "metric": "baroNoise",
+      "unit": "Pa",
+      "warning": { "operator": ">", "value": 30.0 },
+      "failure": { "operator": ">", "value": 100.0 },
+      "reference": "empirical：BMP388 类器件静态 σ 约 1~5 Pa；可疑线 30 Pa / 判坏线 100 Pa",
+      "sampleCount": 0,
+      "sampleNote": "σ 未采集；仅有单点样本 1020.24 hPa @23 Hz（10:53 轮）→ 样本 0",
+      "validationStatus": "UNVERIFIED"
+    }
+  ],
+  "qualityGates": [
+    { "gate": "VEC", "maxAgeSec": 2.0, "minSamples": 8, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" },
+    { "gate": "BARO", "maxAgeSec": 0.2, "minSamples": null, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" },
+    { "gate": "GPS", "maxAgeSec": 1.5, "minSamples": null, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" },
+    { "gate": "BATT", "maxAgeSec": 3.0, "minSamples": null, "source": "EMPIRICAL", "validationStatus": "UNVERIFIED" }
+  ],
+  "samples": {
+    "rounds": [
+      {
+        "id": "h01-20261218-105310",
+        "at": "2026-12-18T10:53:10+08:00",
+        "kind": "正常板基线轮（含天然故障，非受控注入）",
+        "source": "docs/hardware-validation/PX4-BOARD-001/evidence/h01-evidence-20261218-105310.json",
+        "data": {
+          "gyroRateHz": 400,
+          "gyroPeakPerInstance": [0.0031, 0.0041, 0.0137],
+          "gyroPeakMean": 0.007,
+          "gyroPeakMin": 0.0031,
+          "gyroPeakMax": 0.0137,
+          "gyroErrorCount": 0,
+          "accelNormPerInstance": [9.677, 9.788, 9.949],
+          "accelNormMean": 9.838,
+          "accelNormMin": 9.677,
+          "accelNormMax": 9.949,
+          "baroHPa": 1020.24,
+          "baroRateHz": 23,
+          "baroTempC": 32.5,
+          "anomalies": [
+            "FAIL：IMU 板 EEPROM 分区不完整（缺 caldata/mft_rev/id）",
+            "WARN：以太网 PHY 链路 DOWN（无网线）",
+            "磁力计 0/0 未识别"
+          ]
+        }
+      }
+    ],
+    "knownBad": [
+      {
+        "id": "natural-imu-eeprom",
+        "at": "2026-12-18T10:53:13+08:00",
+        "kind": "天然样本（非受控注入）",
+        "observed": "存储器 / IMU 板 EEPROM FAIL——mtd readtest 分区不完整",
+        "reproducedRounds": ["09:58", "10:17", "10:53"]
+      }
+    ],
+    "environmentRuns": [],
+    "environmentRunsNote": "未做不同环境/供电条件重复测试（计划 4.2 第 3 步未执行——需温箱与受控电源）"
+  },
+  "sampleCount": 1,
+  "reviewStatus": "pending",
+  "reviewedBy": null,
+  "effectiveVersion": null,
+  "validationStatus": "UNVERIFIED",
+  "createdAt": "2026-12-18",
+  "note": "证据不足：环境/供电未记录、样本 n=1 单轮单环境、σ 类指标 0 样本、无跨环境重复——按计划 4.2 保持 UNVERIFIED，禁止用于宣称硬件合格或放行产线。"
+}
