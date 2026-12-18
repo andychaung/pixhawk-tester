@@ -120,7 +120,7 @@ export async function testEthernetPing(conn) {
   const m = /inet addr:\s*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/.exec(clean);
   const ip = m ? m[1] : null;
   if (!ip || ip === '0.0.0.0' || /down/i.test(clean)) {
-    return { name, status: FAIL, detail: 'eth0 无有效 IP 或链路 DOWN（请用网线连接电脑与飞控后再测）' };
+    return { name, status: WARN, detail: 'eth0 尚未建立可 ping 的链路/IP（可能未接网线或网络配置未就绪）；本项待接线/配置后复测，不据此判 PHY 硬件故障' };
   }
   const res = await window.native.ping(ip);
   if (!res.ok && !res.output) return { name, status: FAIL, detail: 'ping 执行失败' };
