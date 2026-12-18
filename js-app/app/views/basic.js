@@ -371,7 +371,6 @@ export function createBasicView(root) {
       }
       countNode.textContent = `${on}/${group.items.length}`;
       const allOn = group.items.length > 0 && on === group.items.length;
-      if (arguments.length) { /* keep this function side-effect free beyond visible selection state */ }
       const controls = groupNodes.get(group.id);
       if (controls?.selectGroupBtn) {
         controls.selectGroupBtn.textContent = allOn ? '清空' : '全选';
