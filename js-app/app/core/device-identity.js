@@ -69,3 +69,73 @@ export function describeIdentity(regEntry) {
   if (regEntry.addr) parts.push(regEntry.addr);
   return parts.join(' / ');
 }
+
+
+/**
+ * 构建逐实例传感器身份档案，并在同一应用会话内追踪槽位身份变化。
+ * 不把实例号当作物理身份；优先 device_id，其次使用型号/总线/地址组合。
+ */
+export function recordSensorIdentity(state, { topic, instance, sample, device, profile, inventoryDiff }) {
+  const type = ({
+    sensor_gyro: 'gyro', sensor_accel: 'accel', sensor_mag: 'mag',
+    sensor_baro: 'baro', sensor_gps: 'gps', battery_status: 'battery',
+  })[topic] || topic;
+  const expected = (profile?.expectedDevices || []).find((entry) => entry.type === type) || null;
+  const profileExpected = profile?.configured
+    ? !!expected && instance >= 0 && instance < Number(expected.expectedCount || 0)
+    : null;
+  const inventoryMatch = inventoryDiff?.matched?.some((entry) => entry.type === type && entry.instance === instance) ?? null;
+  const inventoryMissing = inventoryDiff?.missing?.some((entry) => entry.type === type && entry.instance === instance) ?? null;
+  const bus = sample?.device_bus || null;
+  const deviceId = Number.isInteger(sample?.device_id) ? sample.device_id : null;
+  const model = device?.model || '';
+  const driver = device?.driver || '';
+  const isExternal = typeof sample?.is_external === 'boolean' ? sample.is_external : null;
+  const physicalToken = deviceId !== null
+    ? `dev:${deviceId}`
+    : (model || driver || bus)
+      ? [model, driver, bus?.type || '', bus?.num ?? '', bus?.addr || '', isExternal ?? ''].join('|')
+      : null;
+  const slotKey = `${topic}#${instance}`;
+  const history = state.sensorIdentityHistory instanceof Map
+    ? state.sensorIdentityHistory
+    : (state.sensorIdentityHistory = new Map());
+  const previous = history.get(slotKey) || null;
+  const changed = !!(previous?.physicalToken && physicalToken && previous.physicalToken !== physicalToken);
+  const record = {
+    slotKey,
+    stableKey: stableDeviceKey(topic, instance, { deviceId }),
+    topic,
+    type,
+    instance,
+    deviceId,
+    deviceType: sample?.device_type || null,
+    model: model || null,
+    driver: driver || null,
+    bus: bus ? { type: bus.type, number: bus.num, address: bus.addr || null } : null,
+    isExternal,
+    profileId: profile?.profileId || null,
+    profileVersion: profile?.profileVersion || null,
+    profileExpected,
+    profileInventoryStatus: inventoryMatch ? 'MATCHED' : inventoryMissing ? 'MISSING' : profileExpected === false ? 'EXTRA' : null,
+    expected: expected ? {
+      logicalId: expected.logicalId,
+      required: !!expected.required,
+      expectedCount: expected.expectedCount,
+      identification: expected.identification || null,
+    } : null,
+    physicalToken,
+    identityChangedSincePreviousObservation: changed,
+    previous: changed ? {
+      deviceId: previous.deviceId ?? null,
+      model: previous.model ?? null,
+      driver: previous.driver ?? null,
+      bus: previous.bus ?? null,
+      isExternal: previous.isExternal ?? null,
+    } : null,
+  };
+  history.set(slotKey, record);
+  state.sensorIdentityInventory ||= {};
+  state.sensorIdentityInventory[slotKey] = record;
+  return record;
+}
