@@ -1114,6 +1114,7 @@ export async function testBaro(conn, state, instance) {
   const registry = await sensorRegistry(conn);
   let instMap = await sampleTopic(conn, state, 'sensor_baro');
   if (rates[instance] === undefined) {
+    const absent = Object.keys(rates).length === 0;
     const avail = Object.keys(rates).sort().join(',') || '无';
     const miss = missingDevice(registry, 'sensor_baro', state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
