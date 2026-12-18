@@ -352,3 +352,11 @@ html[data-theme="light"] .manual-review-form .manual-review-warning {
 }
 html[data-theme="light"] .manual-review-row { border-top-color: #e2e8f0; }
 html[data-theme="light"] .manual-review-row p { color: #475569; }
+
+
+html[data-theme="light"] .report-device-cell {
+  background: #f8fafd;
+  border-color: #dbe4ee;
+}
+html[data-theme="light"] .report-device-cell small { color: #64748b; }
+html[data-theme="light"] .report-device-cell b { color: #334155; }
