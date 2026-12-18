@@ -867,6 +867,7 @@ export function createBasicView(root) {
     for (const node of itemNodes.values()) node.input.disabled = on;
     updateResetBtn();
     updateOverall();
+    updateDeviceOverview();
   }
 
   function markItem(id, status) {
