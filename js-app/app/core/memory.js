@@ -91,7 +91,7 @@ export async function testFramRead(conn) {
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
   if (low.includes('command not found') || low.includes('unknown command')) {
-    return { name, status: WARN, detail: '当前固件不支持 mtd readtest 命令；FRAM 读取能力未验证' + readtestEvidence(clean) };
+    return { name, status: FAIL, detail: '主分支默认必测 FRAM：固件不支持 mtd readtest 命令' + readtestEvidence(clean) };
   }
   const fail = commonFail(low, 0);
   if (fail) return { name, status: FAIL, detail: fail + readtestEvidence(clean) };
@@ -106,7 +106,7 @@ export async function testFramRead(conn) {
   if (low.includes('failed to read partition')) {
     return { name, status: FAIL, detail: 'FRAM 读取字节数不符，器件中途不应答' + readtestEvidence(clean) };
   }
-  return { name, status: WARN, detail: 'readtest 输出无法识别；结果未验证，需检查固件命令格式/链路后复测' + readtestEvidence(clean) };
+  return { name, status: FAIL, detail: 'readtest 输出无法识别（主分支默认必测项未取得有效结果）' + readtestEvidence(clean) };
 }
 
 async function mtdReadtest(conn, instance, name) {
@@ -119,7 +119,7 @@ async function mtdReadtest(conn, instance, name) {
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
   if (low.includes('command not found') || low.includes('unknown command')) {
-    return { name, status: WARN, detail: `当前固件不支持 mtd readtest 命令；实例 ${instance} 读取能力未验证` + readtestEvidence(clean) };
+    return { name, status: FAIL, detail: `主分支默认必测 EEPROM：固件不支持 mtd readtest 命令（实例 ${instance}）` + readtestEvidence(clean) };
   }
   const fail = commonFail(low, instance);
   if (fail) return { name, status: FAIL, detail: fail + readtestEvidence(clean) };
@@ -133,7 +133,7 @@ async function mtdReadtest(conn, instance, name) {
   if (low.includes('failed')) {
     return { name, status: FAIL, detail: '器件读取失败（EEPROM 未焊接/损坏或 I2C 不通）' + readtestEvidence(clean) };
   }
-  return { name, status: WARN, detail: 'readtest 输出无法识别；结果未验证，需检查固件命令格式/链路后复测' + readtestEvidence(clean) };
+  return { name, status: FAIL, detail: 'readtest 输出无法识别（主分支默认必测 EEPROM 未取得有效结果）' + readtestEvidence(clean) };
 }
 
 export const testBaseEeprom = (conn) => mtdReadtest(conn, 1, 'BASE 板 EEPROM');
@@ -263,7 +263,7 @@ export async function testFramWriteRoundtrip(conn) {
   }
   const t1 = await bsondumpTrace(conn, PARAM_FILE);
   if (t1.noOutput) {
-    return { name, status: WARN, detail: 'param save 后 bsondump 无输出；写后内容无法读取，不能区分链路异常与存储故障，需重新连接复核',
+    return { name, status: FAIL, detail: 'param save 后 bsondump 无输出（主分支判定：写后内容无法复读即失败）',
       evidence: { phase: 'reread', snapshot: bsonSummary(t0), reread1: bsonSummary(t1), persistentWrite: true } };
   }
   if (!t1.eoo || t1.decoded === null || t1.docSize !== t1.decoded) {
@@ -276,7 +276,7 @@ export async function testFramWriteRoundtrip(conn) {
   }
   const t2 = await bsondumpTrace(conn, PARAM_FILE);
   if (t2.noOutput) {
-    return { name, status: WARN, detail: '第二次独立复读 bsondump 无输出；无法完成稳定性比对，需重新连接复核，不据此判 FRAM 故障',
+    return { name, status: FAIL, detail: '第二次独立复读 bsondump 无输出（主分支判定：无法完成独立复读即失败）',
       evidence: { phase: 'reread', snapshot: bsonSummary(t0), reread1: bsonSummary(t1), reread2: bsonSummary(t2), persistentWrite: true } };
   }
   if (!t2.eoo || t2.docSize !== t1.docSize || t2.decoded !== t1.decoded
@@ -402,7 +402,7 @@ export async function testSdCard(conn) {
       }
     }
   } catch (e) {
-    result = { name, status: WARN, detail: `SD 检测中途异常（${e && e.message ? e.message : e}）——异常可能来自命令/链路/文件系统；已进入清理流程，结果未验证` };
+    result = { name, status: FAIL, detail: `SD 检测异常（${e && e.message ? e.message : e}）；已进入清理流程` };
   } finally {
     if (cardPresent) {
       try {
