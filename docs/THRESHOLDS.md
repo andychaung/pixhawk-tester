@@ -42,6 +42,7 @@
 | BARO | 0.2 | — | EMPIRICAL / UNVERIFIED |
 | GPS | 1.5 | — | EMPIRICAL / UNVERIFIED |
 | BATT | BATT_AGE_MAX | — | EMPIRICAL / UNVERIFIED |
+| SD 卡容量 | 7.0 GiB 最低 | — | master 默认项目；低于下限 WARN |
 
 语义：PX4 默认向量项沿用 master：age 缺失或 >0.2s → FAIL；三轴字段缺失/非法 → FAIL；发布率按固件参数/器件调度规则判断。不得额外用 8 样本门槛把主分支原本可判定的单快照降为 SKIP。其他明确配置了样本数门槛的项目仍可使用 `INSUFFICIENT → SKIP`。age = 平台 age + 缓存驻留（`effectiveAgeSec`）。
 
