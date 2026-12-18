@@ -168,6 +168,19 @@ export function createBasicView(root) {
     h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, trustManageBtn, signerManageBtn, signingStatusNode, stopBtn, runBtn),
   );
 
+  const deviceState = h('span', { class: 'device-state-pill', text: '未连接' });
+  const deviceName = h('b', { text: '等待连接飞控' });
+  const deviceFirmware = h('span', { text: '固件：未识别' });
+  const deviceBoard = h('span', { text: '板型：未识别' });
+  const deviceProfile = h('span', { text: 'Profile：未匹配' });
+  const deviceRule = h('span', { text: `判据：${RULE_STAMP}` });
+  const deviceNote = h('p', { class: 'device-overview-note', text: '连接飞控后自动识别设备；检测必须由操作员手动开始。' });
+  const deviceOverview = h('section', { class: 'device-overview card', 'aria-label': '当前设备总览' },
+    h('div', { class: 'device-overview-head' }, h('div', {}, h('small', { text: '当前设备' }), deviceName), deviceState),
+    h('div', { class: 'device-overview-grid' }, deviceFirmware, deviceBoard, deviceProfile, deviceRule),
+    deviceNote,
+  );
+
   const progressBar = h('div', { class: 'progress-bar' });
   const progressText = h('span', { class: 'progress-text', text: '0 / 0' });
   const progressRow = h('div', { class: 'progress-wrap' },
@@ -187,7 +200,7 @@ export function createBasicView(root) {
       h('h3', { text: '检测结果' }),
       resultCount,
       h('div', { class: 'spacer' }),
-      filterChips.all, filterChips.fail, filterChips.warn),
+      filterChips.all, filterChips.fail, filterChips.warn, filterChips.error),
     invBanner,
     h('div', { class: 'table-wrap' },
       h('table', { class: 'results' },
@@ -212,7 +225,7 @@ export function createBasicView(root) {
   );
 
   const mainCol = h('section', { class: 'main-col' },
-    summaryRow, progressRow, resultsCard, detailCard);
+    summaryRow, deviceOverview, progressRow, resultsCard, detailCard);
   const layout = h('div', { class: 'basic-layout' },
     h('aside', { class: 'side' }, connCard, selectionWrap),
     mainCol);
@@ -388,6 +401,37 @@ export function createBasicView(root) {
     statNodes.error.b.textContent = String(count('ERROR'));
     statNodes.skip.b.textContent = String(count('SKIP'));
     resultCount.textContent = `${results.length} 项`;
+    updateDeviceOverview();
+  }
+
+  function updateDeviceOverview() {
+    const fw = ctx.state?.firmware;
+    const topo = ctx.state?.topology;
+    const profile = ctx.state?.profile;
+    let state = '未连接';
+    let stateClass = 'idle';
+    if (maintenance) { state = '维护中'; stateClass = 'warn'; }
+    else if (running) { state = '检测中'; stateClass = 'busy'; }
+    else if (ctx.connecting) { state = '连接中'; stateClass = 'busy'; }
+    else if (ctx.connected && !fw) { state = '识别中'; stateClass = 'busy'; }
+    else if (ctx.connected && topo?.confirmed === false) { state = '识别未确认'; stateClass = 'warn'; }
+    else if (ctx.connected && !ranOnce) { state = '待检测'; stateClass = 'ready'; }
+    else if (ctx.connected && results.length) { state = overall.textContent || '已检测'; stateClass = String(overall.textContent || '').toLowerCase(); }
+    deviceState.textContent = state;
+    deviceState.className = `device-state-pill ${stateClass}`;
+    const hb = ctx.conn?.heartbeatInfo;
+    deviceName.textContent = ctx.connected
+      ? `${ctx.portLabel} · SYS ${hb?.sysid ?? '—'} / COMP ${hb?.compid ?? '—'}`
+      : '等待连接飞控';
+    deviceFirmware.textContent = `固件：${fw?.label || '未识别'}`;
+    deviceBoard.textContent = `板型：${fw?.board || ctx.state?.board || '未识别'}`;
+    deviceProfile.textContent = `Profile：${profile?.profileId || profile?.name || '未匹配/未确认'}`;
+    deviceRule.textContent = `判据：${ruleStamp()}`;
+    deviceNote.textContent = !ctx.connected
+      ? '连接飞控后自动识别设备；检测不会自动开始。'
+      : !fw ? '正在读取固件和硬件拓扑，请稍候。'
+        : topo?.confirmed === false ? '硬件拓扑尚未确认；缺失设备不会被虚构为通过。'
+          : '设备已识别。请检查检测项目与外设准备状态，再手动开始检测。';
   }
 
   /** 名称单元格：必需/可选视觉区分（13.2-3）——可选项带「可选」标，未执行必需项带「必需」标。 */
@@ -760,6 +804,7 @@ export function createBasicView(root) {
         : '连接飞控后按实际在位硬件生成检测项目（当前为占位清单）';
     }
     updateResetBtn();
+    updateDeviceOverview();
   }
 
   ctx.on((type, payload) => {
