@@ -23,8 +23,8 @@ export const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'gps', 'batt
  *   照常生成检测项（由 judgeVecSensor 判「实例不存在」→ FAIL，缺失不得 PASS）；
  *   实际发现、Profile 没有的实例也生成检测项（额外设备记录，不静默忽略）。
  *   实例号一律用真实编号，不压缩重排（#0、#2 不会变成 #0、#1）。
- * - 无 Profile（板型未识别）：退化为按实际发现路数生成（旧行为），
- *   覆盖完整性由 planMeta 标注「未配置」，不当正常也不当故障。
+ * - 默认测试槽位始终继承 master；Profile/实际发现只补充额外实例，不能删除或自动扩张默认项目。
+ * - 无 Profile 时仍标注覆盖完整性未配置，但固定基准槽位照常生成并接受判定。
  */
 function sensorSlots(kind, profile, inventory, topology, t) {
   const entry = inventory.find((e) => e.type === kind) || null;
@@ -96,11 +96,9 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     items: [{ id: 'boot:dmesg', label: '启动日志检查 (dmesg)', default: true, required: true, run: (c) => testDmesg(c) }],
   });
 
-  // 四类矢量/标量传感器组：槽位由 sensorSlots 统一给出（真实编号，不重排）。
-  // 必需性（计划 6.3）：Profile 模式按 Profile 必需性（Profile 外设备为可选）；
-  // 无 Profile 时过渡口径 = 默认勾选即必需（阶段 7 三级检测体系细化）。
-  // Profile 预期槽位默认全测——必需项必须默认执行，否则默认运行永远无法"完整通过"。
-  const pushSensorGroup = (kind, { id, label, accent, makeLabel, makeName, makeRun, defaultRule }) => {
+  // 四类矢量/标量传感器组：基准槽位固定，Profile/实际发现实例只增加可选显示项。
+  // 默认项目/必需性以 master 固定清单为准；Profile 负责身份与覆盖差异，不得改写默认项目。
+  const pushSensorGroup = (kind, { id, label, accent, makeLabel, makeName, makeRun }) => {
     const s = sensorSlots(kind, profile, inventory, topology, t);
     const items = s.slots.map((inst) => {
       const inProfile = s.mode !== 'profile' || (s.entry ? s.entry.slots.includes(inst) : false);
@@ -130,7 +128,6 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     makeLabel: (i, extra) => `IMU #${i + 1}${extra ? '（Profile 外）' : ''}`,
     makeName: (i) => `陀螺仪 IMU#${i + 1}`,
     makeRun: (c, s, i, name) => judgeVecSensor(c, s, name, 'sensor_gyro', 'ω', 'rad/s', 'gyro', i),
-    defaultRule: () => true,
   });
 
   pushSensorGroup('accel', {
@@ -138,7 +135,6 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     makeLabel: (i, extra) => `IMU #${i + 1}${extra ? '（Profile 外）' : ''}`,
     makeName: (i) => `加速度计 IMU#${i + 1}`,
     makeRun: (c, s, i, name) => judgeVecSensor(c, s, name, 'sensor_accel', 'a', 'm/s²', 'accel', i),
-    defaultRule: () => true,
   });
 
   pushSensorGroup('mag', {
@@ -146,7 +142,6 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     makeLabel: (i, extra) => `#${i + 1}${extra ? '（Profile 外）' : ''}`,
     makeName: (i) => `磁力计 #${i + 1}`,
     makeRun: (c, s, i, name) => judgeVecSensor(c, s, name, 'sensor_mag', 'm', 'Ga', 'mag', i),
-    defaultRule: (i) => i === 0,
   });
 
   pushSensorGroup('baro', {
@@ -154,7 +149,6 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     makeLabel: (i, extra) => `气压 #${i + 1}${extra ? '（Profile 外）' : ''}`,
     makeName: (i) => `气压计 #${i + 1}`,
     makeRun: (c, s, i) => testBaro(c, s, i),
-    defaultRule: () => true,
   });
 
   // GPS：可选设备（外接模块）。Profile 模式下预期槽位始终生成检测项；
