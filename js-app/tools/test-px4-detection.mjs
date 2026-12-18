@@ -7,7 +7,7 @@
 
 import { judgeCanDelta, verdictCan, CAN_RESULT_NAME } from '../app/core/can.js';
 import { judgeVecSensor, clearSensorCache, PASS, FAIL, SKIP } from '../app/core/sensors.js';
-import { testIo, testEthernetPhy } from '../app/core/hardware.js';
+import { testIo, testEthernetPhy, testEthernetPing } from '../app/core/hardware.js';
 
 let pass = 0;
 let fail = 0;
@@ -124,6 +124,12 @@ console.log('— 未安装/链路无输出 → SKIP（不判故障） —');
   const phy = await testEthernetPhy(conn);
   eq(phy.status, SKIP, 'ifconfig 无输出（链路异常）→ SKIP 待复测');
   ok(phy.detail.includes('待复测') && phy.detail.includes('不判硬件故障'), '以太网说明带待复测与不判故障');
+
+  const noIp = await testEthernetPing({
+    sendNshCommand: async () => 'eth0 Link encap:Ethernet HWaddr 12:34:56:78:9A:BC\\n',
+  });
+  eq(noIp.status, WARN, 'eth0 无 IP / 未接线 → WARN 待复测，不判 PHY 故障');
+  ok(noIp.detail.includes('不据此判 PHY 硬件故障'), 'ping 前置条件不满足时明确不判硬件故障');
 }
 
 // ============================================================================
