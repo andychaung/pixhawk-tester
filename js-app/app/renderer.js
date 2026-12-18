@@ -55,7 +55,8 @@ function updateHeader() {
     connDot.className = 'conn-dot busy';
     connTitle.textContent = '连接中…';
     connSub.textContent = `${ctx.portLabel} @ ${ctx.baud}`;
-    connBtn.textContent = '取消';
+    connBtn.textContent = '连接中…';
+    connBtn.disabled = true;
     connBtn.className = 'btn btn-connect';
     return;
   }
@@ -65,12 +66,14 @@ function updateHeader() {
     const snap = ctx.snapshot();
     connSub.textContent = `${ctx.portLabel} · ${ctx.baud} · ↑${snap.txBytes} ↓${snap.rxBytes}`;
     connBtn.textContent = '断开';
+    connBtn.disabled = false;
     connBtn.className = 'btn btn-connect';
   } else {
     connDot.className = 'conn-dot';
     connTitle.textContent = '未连接';
     connSub.textContent = ctx.lastError ? `上次失败：${ctx.lastError}` : '选择串口后连接飞控';
     connBtn.textContent = '连接';
+    connBtn.disabled = false;
     connBtn.className = 'btn btn-connect primary';
   }
 }
@@ -111,9 +114,8 @@ async function portRows() {
   const out = [];
   for (const port of ports) {
     const info = port.getInfo?.() || {};
-    const key = `${info.usbVendorId ?? 'x'}:${info.usbProductId ?? 'x'}:${out.length}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (seen.has(port)) continue;
+    seen.add(port);
     out.push(port);
   }
   return out;
@@ -195,13 +197,22 @@ async function openConnectModal() {
 
   refreshBtn.addEventListener('click', async () => {
     refreshBtn.disabled = true;
-    ports = await portRows();
-    if (ports.length && !ports.includes(selected)) selected = ports[0];
-    refreshBtn.disabled = false;
-    render();
+    try {
+      ports = await portRows();
+      if (ports.length && !ports.includes(selected)) selected = ports[0];
+    } catch (err) {
+      toast(`刷新串口列表失败：${err?.message || err}`, 'err');
+    } finally {
+      refreshBtn.disabled = false;
+      render();
+    }
   });
 
   pickBtn.addEventListener('click', async () => {
+    if (!navigator.serial?.requestPort) {
+      toast('当前运行环境不支持 Web Serial，请使用受支持的桌面 Chromium/Electron 环境', 'warn');
+      return;
+    }
     try {
       const port = await navigator.serial.requestPort();
       if (port) {
@@ -231,10 +242,12 @@ async function openConnectModal() {
     }
   });
 
-  ports = await portRows();
-  if (!ports.length) {
-    const px = (await navigator.serial?.getPorts?.() || []);
-    ports = px;
+  try {
+    ports = await portRows();
+    if (!ports.length) ports = await navigator.serial?.getPorts?.() || [];
+  } catch (err) {
+    toast(`读取已授权串口失败：${err?.message || err}`, 'err');
+    ports = [];
   }
   selected = ports[0] || null;
   render();
@@ -316,6 +329,7 @@ async function boot() {
 
   setView('basic');
   updateHeader();
+  statusMeta.textContent = `PX4 ${RULE_STAMP} · AP ${AP_RULE_STAMP}`;
   setStatus('就绪', 'idle');
 
   try {
