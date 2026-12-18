@@ -134,6 +134,25 @@ export function recordSensorIdentity(state, { topic, instance, sample, device, p
       isExternal: previous.isExternal ?? null,
     } : null,
   };
+  if (changed) {
+    state.sensorIdentityEvents ||= [];
+    state.sensorIdentityEvents.push({
+      at: new Date().toISOString(),
+      slotKey,
+      topic,
+      instance,
+      previous: record.previous,
+      current: {
+        deviceId,
+        deviceType: record.deviceType,
+        model: record.model,
+        driver: record.driver,
+        bus: record.bus,
+        isExternal,
+        physicalToken,
+      },
+    });
+  }
   history.set(slotKey, record);
   state.sensorIdentityInventory ||= {};
   state.sensorIdentityInventory[slotKey] = record;
