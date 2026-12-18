@@ -1117,3 +1117,32 @@ html[data-theme="light"] .results-head { background: rgba(247, 250, 253, .9); }
 .report-device-cell small { color: var(--muted); font-size: 9.5px; }
 .report-device-cell b { color: var(--text-2); font-size: 11px; overflow-wrap: anywhere; }
 @media (max-width: 900px) { .report-device-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+
+/* Detection group controls: explicit actions, keyboard operable and compact. */
+.group-head { gap: 6px; }
+.group-head .g-name { flex: 0 0 auto; }
+.group-head .g-hint { flex: 1 1 auto; min-width: 0; }
+.group-head .g-count { flex: 0 0 auto; margin-left: 0; }
+.group-head .group-select-btn,
+.group-head .group-collapse-btn {
+  flex: 0 0 auto;
+  min-height: 24px;
+  padding: 3px 7px;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.group-head .group-collapse-btn { min-width: 42px; }
+.check-row:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.group-head button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+@media (max-width: 520px) {
+  .group-head { flex-wrap: wrap; }
+  .group-head .g-hint { order: 3; flex-basis: 100%; margin-left: 5px; }
+  .group-head .g-count { margin-left: auto; }
+}
