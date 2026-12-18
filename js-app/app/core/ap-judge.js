@@ -584,10 +584,16 @@ function judgeBaroImpl(records, th, src = '') {
  * 温度判定：IMU 温度与气压计温度**分源**判定，不混算中位。
  */
 function judgeTempImpl(records, th) {
-  const imu = stats(records.filter((r) => r?.tempSrc === 'imu').map((r) => r.temp));
-  const baro = stats(records.filter((r) => r?.tempSrc === 'baro').map((r) => r.temp));
+  const imuValues = records.filter((r) => r?.tempSrc === 'imu').map((r) => r.temp);
+  const baroValues = records.filter((r) => r?.tempSrc === 'baro').map((r) => r.temp);
+  const imuInvalid = imuValues.filter((v) => !Number.isFinite(v)).length;
+  const baroInvalid = baroValues.filter((v) => !Number.isFinite(v)).length;
+  const imu = stats(imuValues);
+  const baro = stats(baroValues);
   const parts = [];
   const bad = [];
+  if (imuInvalid) bad.push(`IMU 温度含非有限值 ${imuInvalid}/${imuValues.length} 帧（nan/inf）`);
+  if (baroInvalid) bad.push(`气压计温度含非有限值 ${baroInvalid}/${baroValues.length} 帧（nan/inf）`);
   if (imu.n) {
     parts.push(`IMU 温度 ${imu.mean.toFixed(1)}℃（${imu.min.toFixed(1)}~${imu.max.toFixed(1)}℃，${imu.n} 帧）`);
     if (imu.mean < th.tempMin.value || imu.mean > th.tempMax.value) bad.push(`IMU 温度 ${imu.mean.toFixed(1)}℃ 超出 ${th.tempMin.value}~${th.tempMax.value}℃`);
