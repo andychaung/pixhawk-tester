@@ -336,7 +336,8 @@ html[data-theme="light"] .device-state-pill {
 }
 html[data-theme="light"] .device-state-pill.ready { color: #075985; background: #e8f5fc; border-color: #9bcfe8; }
 html[data-theme="light"] .device-state-pill.busy,
-html[data-theme="light"] .device-state-pill.warn { color: #92400e; background: #fdf4df; border-color: #e8c46a; }
+html[data-theme="light"] .device-state-pill.warn,
+html[data-theme="light"] .device-state-pill.incomplete { color: #92400e; background: #fdf4df; border-color: #e8c46a; }
 html[data-theme="light"] .device-state-pill.pass { color: #166534; background: #e8f7ed; border-color: #a7dcb9; }
 html[data-theme="light"] .device-state-pill.fail { color: #991b1b; background: #fdeaea; border-color: #f0a3a0; }
 html[data-theme="light"] .stat.error { background: #f1ebff; border-color: #c4b5fd; }
