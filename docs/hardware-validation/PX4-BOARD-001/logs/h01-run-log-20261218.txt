@@ -1,0 +1,400 @@
+﻿# H01 正式轮运行日志（从应用「运行日志」界面 UI 树提取）
+# 提取时间: 2026-12-18 11:12 / 应用 pid=37760 / 轮次: 10:53:10-10:53:15（15 项）
+# 说明: 应用本身不落盘日志，本文件为界面日志文本的原样提取，配套 ui-tree-full-*.txt 为完整 UI 树原始档
+
+09:56:12 [INFO] 应用启动：JS 2.0.1 / Electron 45.2.3 / Chromium 156.0.8078.80 
+09:56:42 [INFO] 打开串口 ZP-MH743 @ 57600 
+09:56:43 [OK] 连接成功：SYS 1 / COMP 1 
+09:56:43 [DEBUG] NSH> dmesg 
+09:56:43 [DEBUG] NSH> uorb top -1 
+09:56:44 [DEBUG] NSH< 0 chars 
+09:56:44 [DEBUG] 响应过短，重试 
+09:56:44 [DEBUG] NSH> dmesg 
+09:56:45 [DEBUG] NSH< 0 chars 
+09:56:45 [DEBUG] 响应过短，重试 
+09:56:45 [DEBUG] NSH> dmesg 
+09:56:46 [DEBUG] NSH< 0 chars 
+09:56:46 [DEBUG] uorb top: 0 topics 
+09:56:46 [DEBUG] NSH< 0 chars 
+09:56:54 [INFO] 固件识别：ArduPilot（HEARTBEAT 声明 autopilot=3（ArduPilot）） 
+09:56:54 [INFO] 硬件拓扑：陀螺/加计 1 路，磁 1，气压 1，电池 1（来源：SYS_STATUS 传感器位（MAVLink））；固件自报在位传感器：3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、ANGULAR_RATE_CONTROL、ATTITUDE_STABILIZATION、YAW_POSITION、Z_ALTITUDE_CONTROL、XY_POSITION_CONTROL、MOTOR_OUTPUTS、MAV_SYS_STATUS_GEOFENCE、MAV_SYS_STATUS_AHRS、MAV_SYS_STATUS_TERRAIN、MAV_SYS_STATUS_LOGGING、BATTERY、MAV_SYS_STATUS_PREARM_CHECK、PROPULSION（ArduPilot 不上报传感器实例数，路数按 1 显示） 
+09:56:54 [INFO] 开始测试：16 项 
+09:56:54 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 
+09:56:54 [INFO] 订阅 ArduPilot MAVLink 数据流… 
+09:56:54 [INFO] ArduPilot 遥测：IMU 采样 30 条，已收到 SYS_STATUS 
+09:56:56 [INFO] 板子就绪：SYS_STATUS 已到、IMU 数据流稳定（33.0 Hz） 
+09:56:56 [INFO] 固件与链路 / 开机自检信息：PASS — 未收到固件文本消息（STATUSTEXT）——固件未输出开机自检文本，不影响器件判定 
+09:56:56 [INFO] 固件与链路 / 链路质量与身份：PASS — 链路正常：心跳 19 次/0.72 s 平均间隔（最大 1.00 s），近 5 s 速率 0.2 Hz；sysid 1/compid 1，autopilot=3（ArduPilot），机型 四旋翼，串口 57600 bps 
+09:56:56 [INFO] 固件与链路 / 固件版本与机型：PASS — 飞控版本 4.8.0（dev），板型版本 85393408 
+09:56:56 [INFO] 固件与链路 / 静止置信：PASS — 静止条件满足：采集期间无振动、板子平放且 |a| 在 1 g 附近（67 帧（RAW_IMU），陀螺 X -0.01/σ0.15 dps，Y -0.00/σ0.10 dps，Z 0.01/σ0.03 dps，|a| 中位 9.731 m/s²） 
+09:56:56 [INFO] 陀螺仪 / 陀螺仪（每轴）：PASS — 同板同类 2 路，逐实例判定：实例#1（RAW_IMU）：PASS，零偏 0.0 dps——静止零偏与噪声均在未校准可接受范围内：最大单轴 |均值| 0.0 dps（判坏线 10.0），最大单轴 σ 0.2 dps（67 帧，来源 RAW_IMU；X 均值 -0.0 dps / σ 0.2 dps，Y 均值 -0.0 dps / σ 0.1 dps，Z 均值 0.0 dps / σ 0.0 dps）；同板各实例一致；实例#2（SCALED_IMU2）：PASS，零偏 0.0 dps——静止零偏与噪声均在未校准可接受范围内：最大单轴 |均值| 0.0 dps（判坏线 10.0），最大单轴 σ 0.0 dps（67 帧，来源 SCALED_IMU2；X 均值 0.0 dps / σ 0.0 dps，Y 均值 -0.0 dps / σ 0.0 dps，Z 均值 -0.0 dps / σ 0.0 dps）；同板各实例一致 
+09:56:56 [INFO] 加速度计 / 加速度计（每轴）：PASS — 同板同类 2 路，逐实例判定：实例#1（RAW_IMU）：PASS，|a| 偏离 1 g 0.076 m/s²——静置模长在未校准可接受范围内：|a| 中位 9.731 m/s²（偏离 1 g 0.076 m/s² / 8 mg），最大单轴 σ 0.010 m/s²（67 帧，来源 RAW_IMU；X -0.209 / σ 0.009，Y 0.099 / σ 0.009，Z -9.727 / σ 0.010；|a| 中位 9.731 m/s²）；同板各实例一致；实例#2（SCALED_IMU2）：PASS，|a| 偏离 1 g 0.112 m/s²——静置模长在未校准可接受范围内：|a| 中位 9.919 m/s²（偏离 1 g 0.112 m/s² / 11 mg），最大单轴 σ 0.007 m/s²（67 帧，来源 SCALED_IMU2；X -0.176 / σ 0.007，Y 0.243 / σ 0.007，Z -9.912 / σ 0.007；|a| 中位 9.919 m/s²）；同板各实例一致 
+09:56:56 [ERR] 磁力计 / 磁力计（每轴）：FAIL — 同板同类 2 路，逐实例判定：实例#1（RAW_IMU）：PASS，|m| 0.7078 Ga——模长在未校准宽区间内：|m| 中位 0.7078 Ga（0.1~1.5 Ga），最大单轴 σ 0.0059 Ga（67 帧，来源 RAW_IMU；X 0.2370 / σ 0.0059，Y 0.1834 / σ 0.0052，Z 0.6432 / σ 0.0057；|m| 中位 0.7078 Ga）；#2 异常，本路正常；实例#2（SCALED_IMU2）：FAIL，整路恒定（器件自证）——磁力计三轴在 77 帧里完全恒定（σ=0）——数据未随时间更新，判该路器件/驱动异常（77 帧，来源 SCALED_IMU2；X 0.0000 / σ 0.0000，Y 0.0000 / σ 0.0000，Z 0.0000 / σ 0.0000；|m| 中位 0.0000 Ga）；第二个采集窗口同样异常，已复读确认；差模：同板其它实例 正常，只有本路(#2)离群 → 指向本器件 
+09:56:56 [INFO] 气压与温度 / 气压计：PASS — 同类器件仅 1 路（无同板对照）：实例#1（SCALED_PRESSURE）：PASS，101893.4 Pa——气压在合理区间：77 帧，来源 SCALED_PRESSURE；中位 1018.93 hPa（101893.4 Pa），范围 1018.93~1018.94 hPa，σ 0.22 Pa（判坏区间 30000~120000 Pa） 
+09:56:56 [INFO] 气压与温度 / 温度通道：PASS — 温度通道在器件输出范围内：IMU 温度 34.1℃（31.8~36.5℃，154 帧）；气压计温度 32.1℃（32.1~32.1℃，77 帧）（范围 -40~85℃） 
+09:57:04 [INFO] 参数区 / 参数区完整性 (PARAM_REQUEST_LIST)：PASS — 参数区完整：收到 1254 项，与固件声明的 param_count（1254）一致 
+09:57:04 [ERR] 参数区 / 关键参数核对：FAIL — 关键参数取值非法：INS_GYR_ID=2818578，INS_ACC_ID=2818322——实例索引越界不是正常配置，判参数区异常（已核对 INS_GYR_ID=2818578，INS_ACC_ID=2818322） 
+09:57:04 [WARN] 参数区 / 参数值域：WARN — 参数值极端：7 项超出 ±1e6（如 COMPASS_DEV_ID=1453057、COMPASS_PRIO1_ID=1453057、INS_GYR_ID=2818578、INS_GYR2_ID=3670810、INS_ACC_ID=2818322）——AP 参数表里少见，请人工确认这些项是否为合理配置 
+09:57:04 [WARN] 参数区 / FRAM / EEPROM / SD 读通路：SKIP — ArduPilot 无 NSH shell，mtd/bsondump/df 读通路无法在 MAVLink 下判定（该项仅 PX4 适用） 
+09:57:04 [INFO] 硬件检测 / 传感器位自检 (SYS_STATUS)：PASS — 固件自报在位 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、ANGULAR_RATE_CONTROL、ATTITUDE_STABILIZATION、YAW_POSITION、Z_ALTITUDE_CONTROL、XY_POSITION_CONTROL、MOTOR_OUTPUTS、MAV_SYS_STATUS_GEOFENCE、MAV_SYS_STATUS_AHRS、MAV_SYS_STATUS_TERRAIN、MAV_SYS_STATUS_LOGGING、BATTERY、MAV_SYS_STATUS_PREARM_CHECK、PROPULSION；已启用 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、ANGULAR_RATE_CONTROL、ATTITUDE_STABILIZATION、YAW_POSITION、MOTOR_OUTPUTS、MAV_SYS_STATUS_AHRS、MAV_SYS_STATUS_TERRAIN、BATTERY、MAV_SYS_STATUS_PREARM_CHECK、PROPULSION——健康位全部正常（3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、ANGULAR_RATE_CONTROL、ATTITUDE_STABILIZATION、YAW_POSITION、MOTOR_OUTPUTS、MAV_SYS_STATUS_GEOFENCE、MAV_SYS_STATUS_TERRAIN、MAV_SYS_STATUS_LOGGING、BATTERY、PROXIMITY、PROPULSION） 
+09:57:04 [WARN] 硬件检测 / IMU 数据流：WARN — IMU 数据流掉速（实测 RAW_IMU 13.0 Hz（RAW 13.0 / SCALED 0.0 / HIGHRES 0.0），气压流 13.0 Hz；请求值 RAW_SENSORS 50 Hz）——实测低于请求值的 50%，属链路/固件限流，不是器件判据 
+09:57:04 [WARN] 硬件检测 / IO 协处理器 / 以太网 PHY：SKIP — ArduPilot 无 NSH shell，px4io/ifconfig 无法判定（该项仅 PX4 适用） 
+09:57:59 [INFO] 已断开连接 
+09:58:28 [INFO] 打开串口 ZP-MH743 @ 57600 
+09:58:28 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. 
+09:58:30 [INFO] 打开串口 ZP-MH743 @ 57600 
+09:58:30 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. 
+09:58:31 [INFO] 打开串口 ZP-MH743 @ 57600 
+09:58:31 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. 
+09:58:37 [INFO] 自动连接 USB 3185:0035 
+09:58:37 [INFO] 打开串口 USB 3185:0035 @ 57600 
+09:58:40 [WARN] 串口读取中断: The device has been lost. 
+09:58:40 [WARN] 串口已断开 
+09:58:45 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+09:58:45 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+09:58:50 [INFO] 打开串口 USB 3185:0035 @ 57600 
+09:58:50 [OK] 连接成功：SYS 1 / COMP 1 
+09:58:50 [DEBUG] NSH> dmesg 
+09:58:50 [DEBUG] NSH> uorb top -1 
+09:58:50 [DEBUG] NSH> ver all 
+09:58:50 [DEBUG] NSH< 2914 chars 
+09:58:51 [DEBUG] NSH< 3517 chars 
+09:58:51 [DEBUG] NSH> uorb top -1 
+09:58:54 [DEBUG] NSH< 9046 chars 
+09:58:54 [DEBUG] uorb top: 47 topics 
+09:58:54 [DEBUG] NSH< 9046 chars 
+09:58:54 [DEBUG] uorb top: 47 topics 
+09:58:54 [DEBUG] NSH> ver all 
+09:58:54 [DEBUG] NSH< 517 chars 
+09:58:54 [INFO] 固件识别：PX4（HEARTBEAT 声明 autopilot=12（PX4）；板型标识：architecture） 
+09:58:54 [INFO] 硬件拓扑：陀螺/加计 2 路，气压 1（来源：uorb top（实际发布实例）） 
+09:58:54 [INFO] 开始测试：13 项 
+09:58:54 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 
+09:58:54 [INFO] 采 uorb top 速率表（内核 2s 窗口）… 
+09:58:54 [DEBUG] NSH> uorb top -1 
+09:58:57 [DEBUG] NSH< 4200 chars 
+09:58:57 [DEBUG] uorb top: 44 topics 
+09:58:57 [INFO] 读硬件版本（ver all）… 
+09:58:57 [INFO] 读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）… 
+09:58:57 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+09:58:57 [DEBUG] NSH< 143 chars 
+09:58:57 [INFO] IMU_GYRO_RATEMAX = 400 Hz（下限取标称×0.8） 
+09:58:57 [ERR] 启动日志 / 启动日志检查 (dmesg)：FAIL — 启动日志存在 1 条白名单外报错（逐条列出）：[1] ERROR [SPI_I2C] icm45686: no instance started (no device on bus?)；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value 
+09:58:57 [DEBUG] NSH> listener sensor_gyro 
+09:58:57 [DEBUG] NSH< 692 chars 
+09:58:57 [INFO] 陀螺仪 / IMU #1（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0037 rad/s（0.2 dps），‖ω‖=0.0054（0.3 dps），X=0.0036, Y=0.0015, Z=-0.0037, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+09:58:57 [INFO] 陀螺仪 / IMU #2（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0140 rad/s（0.8 dps），‖ω‖=0.0142（0.8 dps），X=0.0004, Y=0.0023, Z=0.0140, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+09:58:57 [DEBUG] NSH> listener sensor_accel 
+09:58:57 [DEBUG] NSH< 700 chars 
+09:58:57 [INFO] 加速度计 / IMU #1（ICM-45686）：PASS — 刷新率 400 Hz, X=0.119, Y=0.163, Z=-9.497, |a|=9.499, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+09:58:57 [INFO] 加速度计 / IMU #2（ICM-45686）：PASS — 刷新率 400 Hz, X=-0.036, Y=0.242, Z=-9.934, |a|=9.937, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+09:58:57 [DEBUG] NSH> listener sensor_baro 
+09:58:57 [DEBUG] NSH< 566 chars 
+09:58:57 [ERR] 气压计 / 气压 #1：FAIL — 实例 0 不存在（uorb top 仅见实例 1，该路器件未焊或驱动未加载） 
+09:58:57 [DEBUG] NSH> mtd readtest -i 0 
+09:58:57 [DEBUG] NSH< 97 chars 
+09:58:57 [INFO] 存储器 / FRAM (FMU) 读通路：PASS — 逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常（params:32768B）；写通路见「FRAM 写通路自检」项 
+09:58:57 [DEBUG] NSH> bsondump /fs/mtd_params 
+09:58:57 [DEBUG] NSH< 1400 chars 
+09:58:57 [INFO] 存储器 / 参数区可读性 (bsondump)：PASS — FRAM 参数包可完整解析（33 个节点 / 710 字节，与文档头一致）——开机参数由 FRAM 自行加载；启动段已被运行期日志冲掉，本次开机 import 状态未知（以本项现场读回为准） 
+09:58:57 [DEBUG] NSH> mtd readtest -i 1 
+09:58:58 [DEBUG] NSH< 135 chars 
+09:58:58 [INFO] 存储器 / BASE 板 EEPROM：PASS — 器件在总线上应答正常，全分区读取字节数校验通过（mft_ver:7936B, net:256B）；本项只读，未覆盖写通路 
+09:58:58 [DEBUG] NSH> mtd readtest -i 2 
+09:58:58 [DEBUG] NSH< 140 chars 
+09:58:58 [ERR] 存储器 / IMU 板 EEPROM：FAIL — 器件读取失败（EEPROM 未焊接/损坏或 I2C 不通）（readtest 原样输出：[1] mtd readtest -i 2；[2] reading /fs/mtd_caldata expecting 7680 bytes；[3] ��0@�ERROR [mtd] Failed to read partition - got 0/7680 bytes；[4] nsh> �0@�） 
+09:58:58 [DEBUG] NSH> df 
+09:58:58 [DEBUG] NSH< 280 chars 
+09:58:58 [DEBUG] NSH> ls /fs/microsd 
+09:58:58 [DEBUG] NSH< 238 chars 
+09:58:58 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1792836552 
+09:58:58 [DEBUG] NSH< 70 chars 
+09:58:58 [DEBUG] NSH> ls /fs/microsd 
+09:58:58 [DEBUG] NSH< 210 chars 
+09:58:58 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1793088168 
+09:58:58 [DEBUG] NSH< 70 chars 
+09:58:58 [DEBUG] NSH> ls /fs/microsd 
+09:58:58 [DEBUG] NSH< 183 chars 
+09:58:58 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1797559138 
+09:58:58 [DEBUG] NSH< 92 chars 
+09:58:59 [DEBUG] NSH> echo PXT1-1797559138 > /fs/microsd/.hwdiag_1797559138 
+09:58:59 [DEBUG] NSH< 81 chars 
+09:58:59 [DEBUG] NSH> cat /fs/microsd/.hwdiag_1797559138 
+09:58:59 [DEBUG] NSH< 70 chars 
+09:58:59 [DEBUG] NSH> echo PXT2-1797559138 > /fs/microsd/.hwdiag_1797559138 
+09:58:59 [DEBUG] NSH< 97 chars 
+09:58:59 [DEBUG] NSH> cat /fs/microsd/.hwdiag_1797559138 
+09:58:59 [DEBUG] NSH< 70 chars 
+09:58:59 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1797559138 
+09:58:59 [DEBUG] NSH< 70 chars 
+09:58:59 [DEBUG] NSH> ls /fs/microsd 
+09:58:59 [DEBUG] NSH< 195 chars 
+09:58:59 [INFO] 存储器 / SD 卡：PASS — 新建写/覆盖写/读回全通过（容量 28.8 GiB）；另清理历史残留临时文件 2 个 
+09:58:59 [DEBUG] NSH> px4io status 
+09:59:00 [DEBUG] NSH< 2213 chars 
+09:59:00 [INFO] 硬件检测 / IO 协处理器：PASS — IO 固件版本/CRC 读回成功、IO 侧初始化完成、FMU 侧接口建立，FMU<->IO 链路双向通（protocol=5 hardware=2 bootloader=3 IO_FW_CRC=0x6603896e） 
+09:59:00 [DEBUG] NSH> ifconfig eth0 
+09:59:00 [DEBUG] NSH< 167 chars 
+09:59:00 [WARN] 硬件检测 / 以太网 PHY：WARN — 以太网驱动已注册、MAC 有效（b2:b3:1c:92:54:8e），但链路 DOWN（网线未接）；本项只能证明接口已注册，未验证 PHY 物理收发，需连接网线并执行 ping/链路测试后确认 
+10:05:40 [WARN] 操作员取消 FRAM 写通路检测；未执行 param save 
+10:10:43 [INFO] 报告（json）已保存：C:\Users\zry\Documents\PIXhawk_检测报告_20261218_100835.json；会话 befbf446-8002-41fe-8bb7-b1db8d3aafe3 
+10:13:57 [WARN] 操作员取消 FRAM 写通路检测；未执行 param save 
+10:14:43 [INFO] 开始测试：13 项 
+10:14:43 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 
+10:14:43 [INFO] 采 uorb top 速率表（内核 2s 窗口）… 
+10:14:43 [DEBUG] NSH> uorb top -1 
+10:14:46 [DEBUG] NSH< 0 chars 
+10:14:46 [DEBUG] uorb top: 0 topics 
+10:14:47 [DEBUG] NSH> uorb top -1 
+10:14:48 [WARN] 操作员点击停止：当前项完成后结束本轮 
+10:14:50 [DEBUG] NSH< 0 chars 
+10:14:50 [DEBUG] uorb top: 0 topics 
+10:14:50 [WARN] uorb top 表为空，传感器存在性判定会失败；请重试 
+10:14:51 [INFO] 读硬件版本（ver all）… 
+10:14:51 [INFO] 读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）… 
+10:14:51 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:14:52 [DEBUG] NSH< 0 chars 
+10:14:52 [DEBUG] 响应过短，重试 
+10:14:52 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:14:53 [DEBUG] NSH< 0 chars 
+10:14:53 [DEBUG] 响应过短，重试 
+10:14:53 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:14:54 [DEBUG] NSH< 0 chars 
+10:14:55 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:14:56 [DEBUG] NSH< 0 chars 
+10:14:56 [DEBUG] 响应过短，重试 
+10:14:56 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:14:57 [DEBUG] NSH< 0 chars 
+10:14:58 [DEBUG] 响应过短，重试 
+10:14:58 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:14:59 [DEBUG] NSH< 0 chars 
+10:14:59 [WARN] IMU_GYRO_RATEMAX 读取失败：陀螺/加计按固件默认 400 Hz 计算下限，结论只给 WARN 
+10:14:59 [WARN] 已停止：未执行的项目保持未测 
+10:16:47 [INFO] 开始测试：13 项 
+10:16:47 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 
+10:16:47 [INFO] 采 uorb top 速率表（内核 2s 窗口）… 
+10:16:47 [DEBUG] NSH> uorb top -1 
+10:16:50 [DEBUG] NSH< 0 chars 
+10:16:50 [DEBUG] uorb top: 0 topics 
+10:16:51 [DEBUG] NSH> uorb top -1 
+10:16:54 [DEBUG] NSH< 0 chars 
+10:16:54 [DEBUG] uorb top: 0 topics 
+10:16:54 [WARN] uorb top 表为空，传感器存在性判定会失败；请重试 
+10:16:54 [INFO] 读硬件版本（ver all）… 
+10:16:54 [INFO] 读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）… 
+10:16:54 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:16:55 [DEBUG] NSH< 0 chars 
+10:16:56 [DEBUG] 响应过短，重试 
+10:16:56 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:16:57 [DEBUG] NSH< 0 chars 
+10:16:57 [DEBUG] 响应过短，重试 
+10:16:57 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:16:58 [DEBUG] NSH< 0 chars 
+10:16:59 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:17:00 [DEBUG] NSH< 0 chars 
+10:17:00 [DEBUG] 响应过短，重试 
+10:17:00 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:17:01 [DEBUG] NSH< 0 chars 
+10:17:01 [DEBUG] 响应过短，重试 
+10:17:01 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:17:02 [DEBUG] NSH< 0 chars 
+10:17:03 [WARN] IMU_GYRO_RATEMAX 读取失败：陀螺/加计按固件默认 400 Hz 计算下限，结论只给 WARN 
+10:17:03 [ERR] 启动日志 / 启动日志检查 (dmesg)：FAIL — 启动日志存在 1 条白名单外报错（逐条列出）：[1] ERROR [SPI_I2C] icm45686: no instance started (no device on bus?)；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value 
+10:17:03 [DEBUG] NSH> listener sensor_gyro 
+10:17:04 [DEBUG] NSH< 0 chars 
+10:17:04 [DEBUG] 响应过短，重试 
+10:17:04 [DEBUG] NSH> listener sensor_gyro 
+10:17:05 [DEBUG] NSH< 0 chars 
+10:17:05 [DEBUG] 响应过短，重试 
+10:17:05 [DEBUG] NSH> listener sensor_gyro 
+10:17:06 [DEBUG] NSH< 0 chars 
+10:17:06 [WARN] 陀螺仪 / IMU #1：SKIP — uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件（数据源不可用 ≠ 该路异常），待复测 
+10:17:06 [WARN] 陀螺仪 / IMU #2：SKIP — uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件（数据源不可用 ≠ 该路异常），待复测 
+10:17:06 [DEBUG] NSH> listener sensor_accel 
+10:17:08 [DEBUG] NSH< 0 chars 
+10:17:08 [DEBUG] 响应过短，重试 
+10:17:08 [DEBUG] NSH> listener sensor_accel 
+10:17:09 [DEBUG] NSH< 0 chars 
+10:17:09 [DEBUG] 响应过短，重试 
+10:17:09 [DEBUG] NSH> listener sensor_accel 
+10:17:10 [DEBUG] NSH< 0 chars 
+10:17:10 [WARN] 加速度计 / IMU #1：SKIP — uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件（数据源不可用 ≠ 该路异常），待复测 
+10:17:10 [WARN] 加速度计 / IMU #2：SKIP — uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件（数据源不可用 ≠ 该路异常），待复测 
+10:17:10 [DEBUG] NSH> listener sensor_baro 
+10:17:11 [DEBUG] NSH< 0 chars 
+10:17:12 [DEBUG] 响应过短，重试 
+10:17:12 [DEBUG] NSH> listener sensor_baro 
+10:17:13 [DEBUG] NSH< 0 chars 
+10:17:13 [DEBUG] 响应过短，重试 
+10:17:13 [DEBUG] NSH> listener sensor_baro 
+10:17:14 [DEBUG] NSH< 0 chars 
+10:17:14 [ERR] 气压计 / 气压 #1（BMP388）：FAIL — 实例 0 不存在（uorb top 仅见实例 无，该路器件未焊或驱动未加载）；按本板配置该路应为 BMP388 
+10:17:14 [INFO] 存储器 / FRAM (FMU) 读通路：PASS — 逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常（params:32768B）；写通路见「FRAM 写通路自检」项 
+10:17:14 [DEBUG] NSH> bsondump /fs/mtd_params 
+10:17:17 [DEBUG] NSH< 0 chars 
+10:17:18 [DEBUG] 响应过短，重试 
+10:17:18 [DEBUG] NSH> bsondump /fs/mtd_params 
+10:17:21 [DEBUG] NSH< 0 chars 
+10:17:21 [WARN] 存储器 / 参数区可读性 (bsondump)：SKIP — bsondump 无输出（链路或 shell 异常）——无法判定参数包，待复测（不判硬件故障） 
+10:17:21 [INFO] 存储器 / BASE 板 EEPROM：PASS — 器件在总线上应答正常，全分区读取字节数校验通过（mft_ver:7936B, net:256B）；本项只读，未覆盖写通路 
+10:17:21 [ERR] 存储器 / IMU 板 EEPROM：FAIL — 器件读取失败（EEPROM 未焊接/损坏或 I2C 不通）（readtest 原样输出：[1] mtd readtest -i 2；[2] reading /fs/mtd_caldata expecting 7680 bytes；[3] ��0@�ERROR [mtd] Failed to read partition - got 0/7680 bytes；[4] nsh> �0@�） 
+10:17:21 [DEBUG] NSH> df 
+10:17:22 [DEBUG] NSH< 0 chars 
+10:17:22 [DEBUG] 响应过短，重试 
+10:17:22 [DEBUG] NSH> df 
+10:17:23 [DEBUG] NSH< 0 chars 
+10:17:23 [WARN] 存储器 / SD 卡：SKIP — df 无 /fs/microsd——本板未插 SD 卡或没有卡座，无可测的 SD 卡（不是卡故障） 
+10:17:23 [DEBUG] NSH> px4io status 
+10:17:24 [DEBUG] NSH< 0 chars 
+10:17:24 [DEBUG] 响应过短，重试 
+10:17:24 [DEBUG] NSH> px4io status 
+10:17:26 [DEBUG] NSH< 0 chars 
+10:17:26 [WARN] 硬件检测 / IO 协处理器：SKIP — px4io status 无输出（链路或 shell 异常）——无法判定 IO，待复测（不判硬件故障） 
+10:17:26 [DEBUG] NSH> ifconfig eth0 
+10:17:27 [DEBUG] NSH< 0 chars 
+10:17:27 [DEBUG] 响应过短，重试 
+10:17:27 [DEBUG] NSH> ifconfig eth0 
+10:17:28 [DEBUG] NSH< 0 chars 
+10:17:28 [WARN] 硬件检测 / 以太网 PHY：SKIP — ifconfig eth0 无输出（链路或 shell 异常）——无法判定以太网，待复测（不判硬件故障） 
+10:29:08 [INFO] 单项复测：boot:dmesg（初次结果保留，不覆盖） 
+10:29:08 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 
+10:29:08 [ERR] 复测 启动日志检查 (dmesg)：FAIL — 启动日志存在 1 条白名单外报错（逐条列出）：[1] ERROR [SPI_I2C] icm45686: no instance started (no device on bus?)；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value 
+10:34:56 [WARN] 串口读取中断: The device has been lost. 
+10:34:56 [WARN] 串口已断开 
+10:34:56 [WARN] 串口断开（disconnect） 
+10:40:54 [INFO] 打开串口 ZP-MH743 @ 57600 
+10:40:54 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': The port is already open. 
+10:41:40 [INFO] 打开串口 ZP-MH743 @ 57600 
+10:41:40 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. 
+10:41:45 [INFO] 打开串口 ZP-MH743 @ 57600 
+10:41:45 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. 
+10:42:36 [INFO] 自动连接 USB 1A86:7523 
+10:42:36 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:42:45 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:42:45 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:43:06 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:43:14 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:43:15 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:43:15 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:43:23 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:43:32 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:43:40 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:43:40 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:43:49 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:43:49 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:49:02 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:49:10 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:49:10 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:49:10 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:49:18 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:49:27 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:49:35 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:49:35 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:49:44 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:50:00 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:50:08 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:50:08 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:50:16 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:50:32 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:50:40 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:50:40 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:50:49 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:51:05 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:51:13 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:51:13 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:51:21 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:51:37 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:51:45 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:51:45 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:51:54 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:52:10 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:52:18 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:52:18 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:52:26 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:52:42 [INFO] 打开串口 USB 1A86:7523 @ 57600 
+10:52:50 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:52:50 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:52:50 [INFO] 自动连接 USB 3185:0035 
+10:52:50 [INFO] 打开串口 USB 3185:0035 @ 57600 
+10:52:51 [WARN] 串口读取中断: The device has been lost. 
+10:52:51 [WARN] 串口已断开 
+10:52:59 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:52:59 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） 
+10:53:05 [INFO] 打开串口 USB 3185:0035 @ 57600 
+10:53:05 [OK] 连接成功：SYS 1 / COMP 1 
+10:53:05 [DEBUG] NSH> dmesg 
+10:53:05 [DEBUG] NSH> uorb top -1 
+10:53:05 [DEBUG] NSH> ver all 
+10:53:05 [DEBUG] NSH< 1960 chars 
+10:53:06 [DEBUG] NSH< 4173 chars 
+10:53:06 [DEBUG] NSH> uorb top -1 
+10:53:09 [DEBUG] NSH< 10877 chars 
+10:53:09 [DEBUG] uorb top: 43 topics 
+10:53:09 [DEBUG] NSH> ver all 
+10:53:10 [DEBUG] NSH< 517 chars 
+10:53:10 [INFO] 固件识别：PX4（HEARTBEAT 声明 autopilot=12（PX4）；板型标识：architecture） 
+10:53:10 [INFO] 硬件拓扑：陀螺/加计 3 路，气压 1（来源：uorb top（实际发布实例）） 
+10:53:10 [INFO] 开始测试：15 项 
+10:53:10 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 
+10:53:10 [INFO] 采 uorb top 速率表（内核 2s 窗口）… 
+10:53:10 [DEBUG] NSH> uorb top -1 
+10:53:12 [DEBUG] NSH< 5347 chars 
+10:53:12 [DEBUG] uorb top: 45 topics 
+10:53:12 [INFO] 读硬件版本（ver all）… 
+10:53:12 [INFO] 读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）… 
+10:53:12 [DEBUG] NSH> param show IMU_GYRO_RATEMAX 
+10:53:12 [DEBUG] NSH< 143 chars 
+10:53:12 [INFO] IMU_GYRO_RATEMAX = 400 Hz（下限取标称×0.8） 
+10:53:12 [INFO] 启动日志 / 启动日志检查 (dmesg)：PASS — 启动日志无硬件报错（39 行，11 条警告不判错）；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value 
+10:53:12 [DEBUG] NSH> listener sensor_gyro 
+10:53:12 [DEBUG] NSH< 1009 chars 
+10:53:12 [INFO] 陀螺仪 / IMU #1（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0031 rad/s（0.2 dps），‖ω‖=0.0048（0.3 dps），X=0.0031, Y=0.0020, Z=-0.0031, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+10:53:12 [INFO] 陀螺仪 / IMU #2（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0041 rad/s（0.2 dps），‖ω‖=0.0054（0.3 dps），X=-0.0023, Y=0.0027, Z=-0.0041, 器件 3407890（Type 0x34@SPI:2）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+10:53:12 [INFO] 陀螺仪 / IMU #3（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0137 rad/s（0.8 dps），‖ω‖=0.0141（0.8 dps），X=0.0024, Y=0.0023, Z=0.0137, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+10:53:12 [DEBUG] NSH> listener sensor_accel 
+10:53:12 [DEBUG] NSH< 1023 chars 
+10:53:12 [INFO] 加速度计 / IMU #1（ICM-45686）：PASS — 刷新率 400 Hz, X=-0.123, Y=0.016, Z=-9.676, |a|=9.677, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+10:53:12 [INFO] 加速度计 / IMU #2（ICM-45686）：PASS — 刷新率 400 Hz, X=-0.171, Y=0.099, Z=-9.786, |a|=9.788, 器件 3407890（Type 0x34@SPI:2）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+10:53:12 [INFO] 加速度计 / IMU #3（ICM-45686）：PASS — 刷新率 400 Hz, X=-0.280, Y=0.041, Z=-9.945, |a|=9.949, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） 
+10:53:12 [DEBUG] NSH> listener sensor_baro 
+10:53:12 [DEBUG] NSH< 307 chars 
+10:53:12 [INFO] 气压计 / 气压 #1（BMP388）：PASS — 刷新率 23 Hz, 1020.24 hPa, Temp: 32.50 C 
+10:53:12 [DEBUG] NSH> mtd readtest -i 0 
+10:53:13 [DEBUG] NSH< 97 chars 
+10:53:13 [INFO] 存储器 / FRAM (FMU) 读通路：PASS — 逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常（params:32768B）；写通路见「FRAM 写通路自检」项 
+10:53:13 [DEBUG] NSH> bsondump /fs/mtd_params 
+10:53:13 [DEBUG] NSH< 1400 chars 
+10:53:13 [INFO] 存储器 / 参数区可读性 (bsondump)：PASS — FRAM 参数包可完整解析（33 个节点 / 710 字节，与文档头一致）——开机参数由 FRAM 自行加载；启动段已被运行期日志冲掉，本次开机 import 状态未知（以本项现场读回为准） 
+10:53:13 [DEBUG] NSH> mtd readtest -i 1 
+10:53:13 [DEBUG] NSH< 140 chars 
+10:53:13 [INFO] 存储器 / BASE 板 EEPROM：PASS — 器件在总线上应答正常，全分区读取字节数校验通过（mft_ver:7936B, net:256B）；本项只读，未覆盖写通路 
+10:53:13 [DEBUG] NSH> mtd readtest -i 2 
+10:53:13 [DEBUG] NSH< 43 chars 
+10:53:13 [ERR] 存储器 / IMU 板 EEPROM：FAIL — 分区不完整（读到 无，缺少 caldata,mft_rev,id，器件应答但驱动初始化不完整）（readtest 原样输出：[1] mtd readtest -i 2；[2] readtest OK；[3] nsh> 0� 0） 
+10:53:13 [DEBUG] NSH> df 
+10:53:13 [DEBUG] NSH< 280 chars 
+10:53:13 [DEBUG] NSH> ls /fs/microsd 
+10:53:13 [DEBUG] NSH< 183 chars 
+10:53:13 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1797562393 
+10:53:13 [DEBUG] NSH< 113 chars 
+10:53:14 [DEBUG] NSH> echo PXT1-1797562393 > /fs/microsd/.hwdiag_1797562393 
+10:53:14 [DEBUG] NSH< 97 chars 
+10:53:14 [DEBUG] NSH> cat /fs/microsd/.hwdiag_1797562393 
+10:53:14 [DEBUG] NSH< 70 chars 
+10:53:14 [DEBUG] NSH> echo PXT2-1797562393 > /fs/microsd/.hwdiag_1797562393 
+10:53:14 [DEBUG] NSH< 97 chars 
+10:53:14 [DEBUG] NSH> cat /fs/microsd/.hwdiag_1797562393 
+10:53:14 [DEBUG] NSH< 70 chars 
+10:53:14 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1797562393 
+10:53:14 [DEBUG] NSH< 70 chars 
+10:53:14 [DEBUG] NSH> ls /fs/microsd 
+10:53:14 [DEBUG] NSH< 183 chars 
+10:53:14 [INFO] 存储器 / SD 卡：PASS — 新建写/覆盖写/读回全通过（容量 28.8 GiB） 
+10:53:14 [DEBUG] NSH> px4io status 
+10:53:15 [DEBUG] NSH< 2213 chars 
+10:53:15 [INFO] 硬件检测 / IO 协处理器：PASS — IO 固件版本/CRC 读回成功、IO 侧初始化完成、FMU 侧接口建立，FMU<->IO 链路双向通（protocol=5 hardware=2 bootloader=3 IO_FW_CRC=0x6603896e） 
+10:53:15 [DEBUG] NSH> ifconfig eth0 
+10:53:15 [DEBUG] NSH< 167 chars 
+10:53:15 [WARN] 硬件检测 / 以太网 PHY：WARN — 以太网驱动已注册、MAC 有效（b2:b3:1c:92:54:8e），但链路 DOWN（网线未接）；本项只能证明接口已注册，未验证 PHY 物理收发，需连接网线并执行 ping/链路测试后确认 
+10:53:18 [DEBUG] NSH< 167 chars 
+10:53:18 [DEBUG] uorb top: 0 topics 

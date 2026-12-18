@@ -1,0 +1,657 @@
+<ui_tree mode="full">
+Focused: button "运行日志" id=9563
+application "electron.exe" pid=37760
+  window "ZettaTree PIXhawk 6X 产线检测工具 · 2.0.1" — (current - screenshot target) windowId=790890 id=9309
+    window "ZettaTree PIXhawk 6X 产线检测工具 · 2.0.1" (focused=false, input_target=false) windowId=790890 id=9310
+      pane "ZettaTree PIXhawk 6X 产线检测工具 · 2.0.1" (focused=false, input_target=false) id=9311
+        document "ZettaTree PIXhawk 6X 产线检测工具 · 2.0.1" (focused=false) [set_value,text,scroll] val="http://127.0.0.1:47931/index.html" id=9312
+          image "ZettaTree" (focused=false, input_target=false) id=9313
+          text "ZETTATREE PIXHAWK 6X 产线检测" (focused=false, input_target=false) id=9314
+          text "基础功能测试 · 高级动态测试 · 固件烧录" (focused=false) [text] id=9315
+          group "功能切换" (focused=false) id=9316
+            button "▤ 基础测试" (focused=false) id=9317
+            button "◈ 高级测试" (focused=false) id=9318
+            button "☰ 检测报告" (focused=false) id=9319
+            button "⇩ 固件烧录" (focused=false) id=9320
+          text "已连接" (focused=false) [text] id=10019
+          text "USB 3185:0035 · 57600 · ↑2572 ↓11595778" (focused=false) [text] id=10020
+          button "断开" (focused=false) id=9323
+          button "切换到夜间模式" (focused=false) id=9324
+          text "设备连接" (focused=false, input_target=false) id=9325
+          text "已连接" (focused=false) [text] id=9326
+          text "串口设备（Web Serial）" (focused=false) [text] id=9327
+          combo-box "USB 3185:0035 · 飞控" (disabled, focused=false, input_target=false, expand_collapse_state=collapsed) val="USB 3185:0035 · 飞控" id=9328
+          button "刷新" (focused=false) id=9329
+          button "选择端口…" (disabled, focused=false, input_target=false) id=9330
+          text "波特率" (focused=false) [text] id=9331
+          combo-box "57600" (disabled, focused=false, input_target=false, expand_collapse_state=collapsed) val="57600" id=9332
+          button "断开连接" (focused=false) id=9333
+          button "恢复默认配置" — 把全部参数置为固件默认值并重启飞控（不可撤销） (focused=false) id=9334
+          check-box "端口监控" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9335
+          text "|" (focused=false) [text] id=9336
+          text "SYS 1 / COMP 1 · 心跳正常" (focused=false) [text] id=10021
+          text "↑2572 ↓11594403" (focused=false) [text] id=10022
+          text "固件：PX4 · architecture · 陀螺/加计 3 路，气压 1（来源：uorb top（实际发布实例））" (focused=false) [text] id=9339
+          text "检测项目" (focused=false, input_target=false) id=9340
+          text "已选 15/18" (focused=false) [text] id=9341
+          button "全选" (focused=false) id=9342
+          button "清空" (focused=false) id=9343
+          button "默认" (focused=false) id=9344
+          group (focused=false) id=9345
+            text "启动日志" (focused=false) [text] id=9346
+            text "必须整轮最先跑" (focused=false) [text] id=9347
+            text "1/1" (focused=false) [text] id=9348
+          check-box "启动日志检查 (dmesg) 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9349
+          text "启动日志检查 (dmesg)" (focused=false) [text] id=9350
+          text "通过" (focused=false) [text] id=9351
+          group (focused=false) id=9352
+            text "陀螺仪" (focused=false) [text] id=9353
+            text "3 路 IMU" (focused=false) [text] id=9354
+            text "3/3" (focused=false) [text] id=9355
+          check-box "IMU #1 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9356
+          text "IMU #1" (focused=false) [text] id=9357
+          text "通过" (focused=false) [text] id=9358
+          check-box "IMU #2 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9359
+          text "IMU #2" (focused=false) [text] id=9360
+          text "通过" (focused=false) [text] id=9361
+          check-box "IMU #3 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9362
+          text "IMU #3" (focused=false) [text] id=9363
+          text "通过" (focused=false) [text] id=9364
+          group (focused=false) id=9365
+            text "加速度计" (focused=false) [text] id=9366
+            text "3 路 IMU" (focused=false) [text] id=9367
+            text "3/3" (focused=false) [text] id=9368
+          check-box "IMU #1 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9369
+          text "IMU #1" (focused=false) [text] id=9370
+          text "通过" (focused=false) [text] id=9371
+          check-box "IMU #2 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9372
+          text "IMU #2" (focused=false) [text] id=9373
+          text "通过" (focused=false) [text] id=9374
+          check-box "IMU #3 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9375
+          text "IMU #3" (focused=false) [text] id=9376
+          text "通过" (focused=false) [text] id=9377
+          group (focused=false) id=9378
+            text "磁力计" (focused=false) [text] id=9379
+            text "本板未识别到磁力计" (focused=false) [text] id=9380
+            text "0/0" (focused=false) [text] id=9381
+          group (focused=false) id=9382
+            text "气压计" (focused=false) [text] id=9383
+            text "1 路" (focused=false) [text] id=9384
+            text "1/1" (focused=false) [text] id=9385
+          check-box "气压 #1 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9386
+          text "气压 #1" (focused=false) [text] id=9387
+          text "通过" (focused=false) [text] id=9388
+          group (focused=false) id=9389
+            text "存储器" (focused=false) [text] id=9390
+            text "FRAM / EEPROM / SD" (focused=false) [text] id=9391
+            text "5/6" (focused=false) [text] id=9392
+          check-box "FRAM (FMU) 读通路 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9393
+          text "FRAM (FMU) 读通路" (focused=false) [text] id=9394
+          text "通过" (focused=false) [text] id=9395
+          check-box "参数区可读性 (bsondump) 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9396
+          text "参数区可读性 (bsondump)" (focused=false) [text] id=9397
+          text "通过" (focused=false) [text] id=9398
+          check-box "FRAM 写通路自检 (param save→复读；需确认写入)" (focused=false, selected=false, toggle_state=off) [toggle,set_value] val="" id=9399
+          text "FRAM 写通路自检 (param save→复读；需确认写入)" (focused=false) [text] id=9400
+          check-box "BASE 板 EEPROM 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9401
+          text "BASE 板 EEPROM" (focused=false) [text] id=9402
+          text "通过" (focused=false) [text] id=9403
+          check-box "IMU 板 EEPROM 失败" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9404
+          text "IMU 板 EEPROM" (focused=false) [text] id=9405
+          text "失败" (focused=false) [text] id=9406
+          check-box "SD 卡 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9407
+          text "SD 卡" (focused=false) [text] id=9408
+          text "通过" (focused=false) [text] id=9409
+          group (focused=false) id=9410
+            text "硬件检测" (focused=false) [text] id=9411
+            text "IO / 以太网" (focused=false) [text] id=9412
+            text "2/3" (focused=false) [text] id=9413
+          check-box "IO 协处理器 通过" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9414
+          text "IO 协处理器" (focused=false) [text] id=9415
+          text "通过" (focused=false) [text] id=9416
+          check-box "以太网 PHY 警告" (focused=false, selected, toggle_state=on) [toggle,set_value] val="" id=9417
+          text "以太网 PHY" (focused=false) [text] id=9418
+          text "警告" (focused=false) [text] id=9419
+          check-box "以太网 ping (需网线)" (focused=false, selected=false, toggle_state=off) [toggle,set_value] val="" id=9420
+          text "以太网 ping (需网线)" (focused=false) [text] id=9421
+          group (focused=false) id=9422
+            text "CAN 总线" (focused=false) [text] id=9423
+            text "需 CAN1↔CAN2 跳线" (focused=false) [text] id=9424
+            text "0/1" (focused=false) [text] id=9425
+          check-box "CAN 环回收发 (CAN1<->CAN2)" (focused=false, selected=false, toggle_state=off) [toggle,set_value] val="" id=9426
+          text "CAN 环回收发 (CAN1<->CAN2)" (focused=false) [text] id=9427
+          text "FAIL" (focused=false) [text] id=9428
+          text "13" (focused=false) [text] id=9429
+          text "通过" (focused=false) [text] id=9430
+          text "1" (focused=false) [text] id=9431
+          text "失败" (focused=false) [text] id=9432
+          text "1" (focused=false) [text] id=9433
+          text "警告" (focused=false) [text] id=9434
+          text "0" (focused=false) [text] id=9435
+          text "跳过" (focused=false) [text] id=9436
+          button "清空结果" (focused=false) id=9437
+          button "保存报告" (focused=false) id=9438
+          button "证据 JSON" (focused=false) id=9439
+          button "■ 停止" (disabled, focused=false, input_target=false) id=9440
+          button "▶ 运行选中" (focused=false) id=9441
+          text "15 / 15" (focused=false) [text] id=9442
+          text "检测结果" (focused=false, input_target=false) id=9443
+          text "15 项" (focused=false) [text] id=9444
+          button "全部" (focused=false) id=9445
+          button "失败" (focused=false) id=9446
+          button "警告" (focused=false) id=9447
+          data-item "状态" (focused=false, input_target=false) id=9448
+          data-item "分组" (focused=false, input_target=false) id=9449
+          data-item "测试项目" (focused=false, input_target=false) id=9450
+          data-item "耗时" (focused=false, input_target=false) id=9451
+          data-item "详细信息" (focused=false, input_target=false) id=9452
+          data-item (focused=false) id=9453
+            data-item "通过" (focused=false, input_target=false) id=9454
+            data-item "启动日志" (focused=false, input_target=false) id=9455
+            data-item "启动日志检查 (dmesg)" (focused=false, input_target=false) id=9456
+            data-item "0.0s" (focused=false, input_target=false) id=9457
+            data-item "启动日志无硬件报错（39 行，11 条警告不判错）；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value" (focused=false) [scroll] id=9458
+          data-item (focused=false) id=9459
+            data-item "通过" (focused=false, input_target=false) id=9460
+            data-item "陀螺仪" (focused=false, input_target=false) id=9461
+            data-item "IMU #1（ICM-45686）" (focused=false, input_target=false) id=9462
+            data-item "0.1s" (focused=false, input_target=false) id=9463
+            data-item "刷新率 400 Hz, max|ω|=0.0031 rad/s（0.2 dps），‖ω‖=0.0048（0.3 dps），X=0.0031, Y=0.0020, Z=-0.0031, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）" (focused=false) [scroll] id=9464
+          data-item (focused=false) id=9465
+            data-item "通过" (focused=false, input_target=false) id=9466
+            data-item "陀螺仪" (focused=false, input_target=false) id=9467
+            data-item "IMU #2（ICM-45686）" (focused=false, input_target=false) id=9468
+            data-item "0.0s" (focused=false, input_target=false) id=9469
+            data-item "刷新率 400 Hz, max|ω|=0.0041 rad/s（0.2 dps），‖ω‖=0.0054（0.3 dps），X=-0.0023, Y=0.0027, Z=-0.0041, 器件 3407890（Type 0x34@SPI:2）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）" (focused=false) [scroll] id=9470
+          data-item (focused=false) id=9471
+            data-item "通过" (focused=false, input_target=false) id=9472
+            data-item "陀螺仪" (focused=false, input_target=false) id=9473
+            data-item "IMU #3（ICM-45686）" (focused=false, input_target=false) id=9474
+            data-item "0.0s" (focused=false, input_target=false) id=9475
+            data-item "刷新率 400 Hz, max|ω|=0.0137 rad/s（0.8 dps），‖ω‖=0.0141（0.8 dps），X=0.0024, Y=0.0023, Z=0.0137, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）" (focused=false) [scroll] id=9476
+          data-item (focused=false) id=9477
+            data-item "通过" (focused=false, input_target=false) id=9478
+            data-item "加速度计" (focused=false, input_target=false) id=9479
+            data-item "IMU #1（ICM-45686）" (focused=false, input_target=false) id=9480
+            data-item "0.1s" (focused=false, input_target=false) id=9481
+            data-item "刷新率 400 Hz, X=-0.123, Y=0.016, Z=-9.676, |a|=9.677, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）" (focused=false) [scroll] id=9482
+          data-item (focused=false) id=9483
+            data-item "通过" (focused=false, input_target=false) id=9484
+            data-item "加速度计" (focused=false, input_target=false) id=9485
+            data-item "IMU #2（ICM-45686）" (focused=false, input_target=false) id=9486
+            data-item "0.0s" (focused=false, input_target=false) id=9487
+            data-item "刷新率 400 Hz, X=-0.171, Y=0.099, Z=-9.786, |a|=9.788, 器件 3407890（Type 0x34@SPI:2）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）" (focused=false) [scroll] id=9488
+          data-item (focused=false) id=9489
+            data-item "通过" (focused=false, input_target=false) id=9490
+            data-item "加速度计" (focused=false, input_target=false) id=9491
+            data-item "IMU #3（ICM-45686）" (focused=false, input_target=false) id=9492
+            data-item "0.0s" (focused=false, input_target=false) id=9493
+            data-item "刷新率 400 Hz, X=-0.280, Y=0.041, Z=-9.945, |a|=9.949, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）" (focused=false) [scroll] id=9494
+          data-item (focused=false) id=9495
+            data-item "通过" (focused=false, input_target=false) id=9496
+            data-item "气压计" (focused=false, input_target=false) id=9497
+            data-item "气压 #1（BMP388）" (focused=false, input_target=false) id=9498
+            data-item "0.1s" (focused=false, input_target=false) id=9499
+            data-item "刷新率 23 Hz, 1020.24 hPa, Temp: 32.50 C" (focused=false) [scroll] id=9500
+          data-item (focused=false) id=9501
+            data-item "通过" (focused=false, input_target=false) id=9502
+            data-item "存储器" (focused=false, input_target=false) id=9503
+            data-item "FRAM (FMU) 读通路" (focused=false, input_target=false) id=9504
+            data-item "0.2s" (focused=false, input_target=false) id=9505
+            data-item "逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常（params:32768B）；写通路见「FRAM 写通路自检」项" (focused=false) [scroll] id=9506
+          data-item (focused=false) id=9507
+            data-item "通过" (focused=false, input_target=false) id=9508
+            data-item "存储器" (focused=false, input_target=false) id=9509
+            data-item "参数区可读性 (bsondump)" (focused=false, input_target=false) id=9510
+            data-item "0.2s" (focused=false, input_target=false) id=9511
+            data-item "FRAM 参数包可完整解析（33 个节点 / 710 字节，与文档头一致）——开机参数由 FRAM 自行加载；启动段已被运行期日志冲掉，本次开机 import 状态未知（以本项现场读回为准）" (focused=false) [scroll] id=9512
+          data-item (focused=false) id=9513
+            data-item "通过" (focused=false, input_target=false) id=9514
+            data-item "存储器" (focused=false, input_target=false) id=9515
+            data-item "BASE 板 EEPROM" (focused=false, input_target=false) id=9516
+            data-item "0.3s" (focused=false, input_target=false) id=9517
+            data-item "器件在总线上应答正常，全分区读取字节数校验通过（mft_ver:7936B, net:256B）；本项只读，未覆盖写通路" (focused=false) [scroll] id=9518
+          data-item (focused=false) id=9519
+            data-item "失败" (focused=false, input_target=false) id=9520
+            data-item "存储器" (focused=false, input_target=false) id=9521
+            data-item "IMU 板 EEPROM" (focused=false, input_target=false) id=9522
+            data-item "0.1s" (focused=false, input_target=false) id=9523
+            data-item "分区不完整（读到 无，缺少 caldata,mft_rev,id，器件应答但驱动初始化不完整）（readtest 原样输出：[1] mtd readtest -i 2；[2] readtest OK；[3] nsh> 0� 0）" (focused=false) [scroll] id=9524
+          data-item (focused=false) id=9525
+            data-item "通过" (focused=false, input_target=false) id=9526
+            data-item "存储器" (focused=false, input_target=false) id=9527
+            data-item "SD 卡" (focused=false, input_target=false) id=9528
+            data-item "1.2s" (focused=false, input_target=false) id=9529
+            data-item "新建写/覆盖写/读回全通过（容量 28.8 GiB）" (focused=false) [scroll] id=9530
+          data-item (focused=false) id=9531
+            data-item "通过" (focused=false, input_target=false) id=9532
+            data-item "硬件检测" (focused=false, input_target=false) id=9533
+            data-item "IO 协处理器" (focused=false, input_target=false) id=9534
+            data-item "0.2s" (focused=false, input_target=false) id=9535
+            data-item "IO 固件版本/CRC 读回成功、IO 侧初始化完成、FMU 侧接口建立，FMU<->IO 链路双向通（protocol=5 hardware=2 bootloader=3 IO_FW_CRC=0x6603896e）" (focused=false) [scroll] id=9536
+          data-item (focused=false) id=9537
+            data-item "警告" (focused=false, input_target=false) id=9538
+            data-item "硬件检测" (focused=false, input_target=false) id=9539
+            data-item "以太网 PHY" (focused=false, input_target=false) id=9540
+            data-item "0.1s" (focused=false, input_target=false) id=9541
+            data-item "以太网驱动已注册、MAC 有效（b2:b3:1c:92:54:8e），但链路 DOWN（网线未接）；本项只能证明接口已注册，未验证 PHY 物理收发，需连接网线并执行 ping/链路测试后确认" (focused=false) [scroll] id=9542
+          data-item (focused=false) id=9543
+            data-item "未执行" (focused=false, input_target=false) id=9544
+            data-item "存储器" (focused=false, input_target=false) id=9545
+            data-item "FRAM 写通路自检 (param save→复读；需确认写入)可选" — FRAM 写通路自检 (param save→复读；需确认写入) (focused=false) [scroll] id=9546
+            data-item "—" (focused=false, input_target=false) id=9547
+            data-item "本轮未勾选（可选项——如实展示，不阻断通过）" (focused=false) [scroll] id=9548
+          data-item (focused=false) id=9549
+            data-item "未执行" (focused=false, input_target=false) id=9550
+            data-item "硬件检测" (focused=false, input_target=false) id=9551
+            data-item "以太网 ping (需网线)可选" — 以太网 ping (需网线) (focused=false, input_target=false) id=9552
+            data-item "—" (focused=false, input_target=false) id=9553
+            data-item "本轮未勾选（可选项——如实展示，不阻断通过）" (focused=false) [scroll] id=9554
+          data-item (focused=false) id=9555
+            data-item "未执行" (focused=false, input_target=false) id=9556
+            data-item "CAN 总线" (focused=false, input_target=false) id=9557
+            data-item "CAN 环回收发 (CAN1<->CAN2)可选" — CAN 环回收发 (CAN1<->CAN2) (focused=false) [scroll] id=9558
+            data-item "—" (focused=false, input_target=false) id=9559
+            data-item "本轮未勾选（可选项——如实展示，不阻断通过）" (focused=false) [scroll] id=9560
+          button "问题明细 2" (focused=false) id=9561
+          button "当前项" (focused=false) id=9562
+          button "运行日志" (focused) id=9563
+          text "09:56:12 [INFO] 应用启动：JS 2.0.1 / Electron 45.2.3 / Chromium 156.0.8078.80 " (focused=false) [text] id=9623
+          text "09:56:42 [INFO] 打开串口 ZP-MH743 @ 57600 " (focused=false) [text] id=9624
+          text "09:56:43 [OK] 连接成功：SYS 1 / COMP 1 " (focused=false) [text] id=9625
+          text "09:56:43 [DEBUG] NSH> dmesg " (focused=false) [text] id=9626
+          text "09:56:43 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9627
+          text "09:56:44 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9628
+          text "09:56:44 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9629
+          text "09:56:44 [DEBUG] NSH> dmesg " (focused=false) [text] id=9630
+          text "09:56:45 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9631
+          text "09:56:45 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9632
+          text "09:56:45 [DEBUG] NSH> dmesg " (focused=false) [text] id=9633
+          text "09:56:46 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9634
+          text "09:56:46 [DEBUG] uorb top: 0 topics " (focused=false) [text] id=9635
+          text "09:56:46 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9636
+          text "09:56:54 [INFO] 固件识别：ArduPilot（HEARTBEAT 声明 autopilot=3（ArduPilot）） " (focused=false) [text] id=9637
+          text "09:56:54 [INFO] 硬件拓扑：陀螺/加计 1 路，磁 1，气压 1，电池 1（来源：SYS_STATUS 传感器位（MAVLink））；固件自报在位传感器：3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、ANGULAR_RATE_CONTROL、ATTITUDE_STABILIZATION、YAW_POSITION、Z_ALTITUDE_CONTROL、XY_POSITION_CONTROL、MOTOR_OUTPUTS、MAV_SYS_STATUS_GEOFENCE、MAV_SYS_STATUS_AHRS、MAV_SYS_STATUS_TERRAIN、MAV_SYS_STATUS_LOGGING、BATTERY、MAV_SYS_STATUS_PREARM_CHECK、PROPULSION（ArduPilot 不上报传感器实例数，路数按 1 显示） " (focused=false) [text] id=9638
+          text "09:56:54 [INFO] 开始测试：16 项 " (focused=false) [text] id=9639
+          text "09:56:54 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 " (focused=false) [text] id=9640
+          text "09:56:54 [INFO] 订阅 ArduPilot MAVLink 数据流… " (focused=false) [text] id=9641
+          text "09:56:54 [INFO] ArduPilot 遥测：IMU 采样 30 条，已收到 SYS_STATUS " (focused=false) [text] id=9642
+          text "09:56:56 [INFO] 板子就绪：SYS_STATUS 已到、IMU 数据流稳定（33.0 Hz） " (focused=false) [text] id=9643
+          text "09:56:56 [INFO] 固件与链路 / 开机自检信息：PASS — 未收到固件文本消息（STATUSTEXT）——固件未输出开机自检文本，不影响器件判定 " (focused=false) [text] id=9644
+          text "09:56:56 [INFO] 固件与链路 / 链路质量与身份：PASS — 链路正常：心跳 19 次/0.72 s 平均间隔（最大 1.00 s），近 5 s 速率 0.2 Hz；sysid 1/compid 1，autopilot=3（ArduPilot），机型 四旋翼，串口 57600 bps " (focused=false) [text] id=9645
+          text "09:56:56 [INFO] 固件与链路 / 固件版本与机型：PASS — 飞控版本 4.8.0（dev），板型版本 85393408 " (focused=false) [text] id=9646
+          text "09:56:56 [INFO] 固件与链路 / 静止置信：PASS — 静止条件满足：采集期间无振动、板子平放且 |a| 在 1 g 附近（67 帧（RAW_IMU），陀螺 X -0.01/σ0.15 dps，Y -0.00/σ0.10 dps，Z 0.01/σ0.03 dps，|a| 中位 9.731 m/s²） " (focused=false) [text] id=9647
+          text "09:56:56 [INFO] 陀螺仪 / 陀螺仪（每轴）：PASS — 同板同类 2 路，逐实例判定：实例#1（RAW_IMU）：PASS，零偏 0.0 dps——静止零偏与噪声均在未校准可接受范围内：最大单轴 |均值| 0.0 dps（判坏线 10.0），最大单轴 σ 0.2 dps（67 帧，来源 RAW_IMU；X 均值 -0.0 dps / σ 0.2 dps，Y 均值 -0.0 dps / σ 0.1 dps，Z 均值 0.0 dps / σ 0.0 dps）；同板各实例一致；实例#2（SCALED_IMU2）：PASS，零偏 0.0 dps——静止零偏与噪声均在未校准可接受范围内：最大单轴 |均值| 0.0 dps（判坏线 10.0），最大单轴 σ 0.0 dps（67 帧，来源 SCALED_IMU2；X 均值 0.0 dps / σ 0.0 dps，Y 均值 -0.0 dps / σ 0.0 dps，Z 均值 -0.0 dps / σ 0.0 dps）；同板各实例一致 " (focused=false) [text] id=9648
+          text "09:56:56 [INFO] 加速度计 / 加速度计（每轴）：PASS — 同板同类 2 路，逐实例判定：实例#1（RAW_IMU）：PASS，|a| 偏离 1 g 0.076 m/s²——静置模长在未校准可接受范围内：|a| 中位 9.731 m/s²（偏离 1 g 0.076 m/s² / 8 mg），最大单轴 σ 0.010 m/s²（67 帧，来源 RAW_IMU；X -0.209 / σ 0.009，Y 0.099 / σ 0.009，Z -9.727 / σ 0.010；|a| 中位 9.731 m/s²）；同板各实例一致；实例#2（SCALED_IMU2）：PASS，|a| 偏离 1 g 0.112 m/s²——静置模长在未校准可接受范围内：|a| 中位 9.919 m/s²（偏离 1 g 0.112 m/s² / 11 mg），最大单轴 σ 0.007 m/s²（67 帧，来源 SCALED_IMU2；X -0.176 / σ 0.007，Y 0.243 / σ 0.007，Z -9.912 / σ 0.007；|a| 中位 9.919 m/s²）；同板各实例一致 " (focused=false) [text] id=9649
+          text "09:56:56 [ERR] 磁力计 / 磁力计（每轴）：FAIL — 同板同类 2 路，逐实例判定：实例#1（RAW_IMU）：PASS，|m| 0.7078 Ga——模长在未校准宽区间内：|m| 中位 0.7078 Ga（0.1~1.5 Ga），最大单轴 σ 0.0059 Ga（67 帧，来源 RAW_IMU；X 0.2370 / σ 0.0059，Y 0.1834 / σ 0.0052，Z 0.6432 / σ 0.0057；|m| 中位 0.7078 Ga）；#2 异常，本路正常；实例#2（SCALED_IMU2）：FAIL，整路恒定（器件自证）——磁力计三轴在 77 帧里完全恒定（σ=0）——数据未随时间更新，判该路器件/驱动异常（77 帧，来源 SCALED_IMU2；X 0.0000 / σ 0.0000，Y 0.0000 / σ 0.0000，Z 0.0000 / σ 0.0000；|m| 中位 0.0000 Ga）；第二个采集窗口同样异常，已复读确认；差模：同板其它实例 正常，只有本路(#2)离群 → 指向本器件 " (focused=false) [text] id=9650
+          text "09:56:56 [INFO] 气压与温度 / 气压计：PASS — 同类器件仅 1 路（无同板对照）：实例#1（SCALED_PRESSURE）：PASS，101893.4 Pa——气压在合理区间：77 帧，来源 SCALED_PRESSURE；中位 1018.93 hPa（101893.4 Pa），范围 1018.93~1018.94 hPa，σ 0.22 Pa（判坏区间 30000~120000 Pa） " (focused=false) [text] id=9651
+          text "09:56:56 [INFO] 气压与温度 / 温度通道：PASS — 温度通道在器件输出范围内：IMU 温度 34.1℃（31.8~36.5℃，154 帧）；气压计温度 32.1℃（32.1~32.1℃，77 帧）（范围 -40~85℃） " (focused=false) [text] id=9652
+          text "09:57:04 [INFO] 参数区 / 参数区完整性 (PARAM_REQUEST_LIST)：PASS — 参数区完整：收到 1254 项，与固件声明的 param_count（1254）一致 " (focused=false) [text] id=9653
+          text "09:57:04 [ERR] 参数区 / 关键参数核对：FAIL — 关键参数取值非法：INS_GYR_ID=2818578，INS_ACC_ID=2818322——实例索引越界不是正常配置，判参数区异常（已核对 INS_GYR_ID=2818578，INS_ACC_ID=2818322） " (focused=false) [text] id=9654
+          text "09:57:04 [WARN] 参数区 / 参数值域：WARN — 参数值极端：7 项超出 ±1e6（如 COMPASS_DEV_ID=1453057、COMPASS_PRIO1_ID=1453057、INS_GYR_ID=2818578、INS_GYR2_ID=3670810、INS_ACC_ID=2818322）——AP 参数表里少见，请人工确认这些项是否为合理配置 " (focused=false) [text] id=9655
+          text "09:57:04 [WARN] 参数区 / FRAM / EEPROM / SD 读通路：SKIP — ArduPilot 无 NSH shell，mtd/bsondump/df 读通路无法在 MAVLink 下判定（该项仅 PX4 适用） " (focused=false) [text] id=9656
+          text "09:57:04 [INFO] 硬件检测 / 传感器位自检 (SYS_STATUS)：PASS — 固件自报在位 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、ANGULAR_RATE_CONTROL、ATTITUDE_STABILIZATION、YAW_POSITION、Z_ALTITUDE_CONTROL、XY_POSITION_CONTROL、MOTOR_OUTPUTS、MAV_SYS_STATUS_GEOFENCE、MAV_SYS_STATUS_AHRS、MAV_SYS_STATUS_TERRAIN、MAV_SYS_STATUS_LOGGING、BATTERY、MAV_SYS_STATUS_PREARM_CHECK、PROPULSION；已启用 3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、ANGULAR_RATE_CONTROL、ATTITUDE_STABILIZATION、YAW_POSITION、MOTOR_OUTPUTS、MAV_SYS_STATUS_AHRS、MAV_SYS_STATUS_TERRAIN、BATTERY、MAV_SYS_STATUS_PREARM_CHECK、PROPULSION——健康位全部正常（3D_GYRO、3D_ACCEL、3D_MAG、ABSOLUTE_PRESSURE、ANGULAR_RATE_CONTROL、ATTITUDE_STABILIZATION、YAW_POSITION、MOTOR_OUTPUTS、MAV_SYS_STATUS_GEOFENCE、MAV_SYS_STATUS_TERRAIN、MAV_SYS_STATUS_LOGGING、BATTERY、PROXIMITY、PROPULSION） " (focused=false) [text] id=9657
+          text "09:57:04 [WARN] 硬件检测 / IMU 数据流：WARN — IMU 数据流掉速（实测 RAW_IMU 13.0 Hz（RAW 13.0 / SCALED 0.0 / HIGHRES 0.0），气压流 13.0 Hz；请求值 RAW_SENSORS 50 Hz）——实测低于请求值的 50%，属链路/固件限流，不是器件判据 " (focused=false) [text] id=9658
+          text "09:57:04 [WARN] 硬件检测 / IO 协处理器 / 以太网 PHY：SKIP — ArduPilot 无 NSH shell，px4io/ifconfig 无法判定（该项仅 PX4 适用） " (focused=false) [text] id=9659
+          text "09:57:59 [INFO] 已断开连接 " (focused=false) [text] id=9660
+          text "09:58:28 [INFO] 打开串口 ZP-MH743 @ 57600 " (focused=false) [text] id=9661
+          text "09:58:28 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. " (focused=false) [text] id=9662
+          text "09:58:30 [INFO] 打开串口 ZP-MH743 @ 57600 " (focused=false) [text] id=9663
+          text "09:58:30 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. " (focused=false) [text] id=9664
+          text "09:58:31 [INFO] 打开串口 ZP-MH743 @ 57600 " (focused=false) [text] id=9665
+          text "09:58:31 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. " (focused=false) [text] id=9666
+          text "09:58:37 [INFO] 自动连接 USB 3185:0035 " (focused=false) [text] id=9667
+          text "09:58:37 [INFO] 打开串口 USB 3185:0035 @ 57600 " (focused=false) [text] id=9668
+          text "09:58:40 [WARN] 串口读取中断: The device has been lost. " (focused=false) [text] id=9669
+          text "09:58:40 [WARN] 串口已断开 " (focused=false) [text] id=9670
+          text "09:58:45 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9671
+          text "09:58:45 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9672
+          text "09:58:50 [INFO] 打开串口 USB 3185:0035 @ 57600 " (focused=false) [text] id=9673
+          text "09:58:50 [OK] 连接成功：SYS 1 / COMP 1 " (focused=false) [text] id=9674
+          text "09:58:50 [DEBUG] NSH> dmesg " (focused=false) [text] id=9675
+          text "09:58:50 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9676
+          text "09:58:50 [DEBUG] NSH> ver all " (focused=false) [text] id=9677
+          text "09:58:50 [DEBUG] NSH< 2914 chars " (focused=false) [text] id=9678
+          text "09:58:51 [DEBUG] NSH< 3517 chars " (focused=false) [text] id=9679
+          text "09:58:51 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9680
+          text "09:58:54 [DEBUG] NSH< 9046 chars " (focused=false) [text] id=9681
+          text "09:58:54 [DEBUG] uorb top: 47 topics " (focused=false) [text] id=9682
+          text "09:58:54 [DEBUG] NSH< 9046 chars " (focused=false) [text] id=9683
+          text "09:58:54 [DEBUG] uorb top: 47 topics " (focused=false) [text] id=9684
+          text "09:58:54 [DEBUG] NSH> ver all " (focused=false) [text] id=9685
+          text "09:58:54 [DEBUG] NSH< 517 chars " (focused=false) [text] id=9686
+          text "09:58:54 [INFO] 固件识别：PX4（HEARTBEAT 声明 autopilot=12（PX4）；板型标识：architecture） " (focused=false) [text] id=9687
+          text "09:58:54 [INFO] 硬件拓扑：陀螺/加计 2 路，气压 1（来源：uorb top（实际发布实例）） " (focused=false) [text] id=9688
+          text "09:58:54 [INFO] 开始测试：13 项 " (focused=false) [text] id=9689
+          text "09:58:54 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 " (focused=false) [text] id=9690
+          text "09:58:54 [INFO] 采 uorb top 速率表（内核 2s 窗口）… " (focused=false) [text] id=9691
+          text "09:58:54 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9692
+          text "09:58:57 [DEBUG] NSH< 4200 chars " (focused=false) [text] id=9693
+          text "09:58:57 [DEBUG] uorb top: 44 topics " (focused=false) [text] id=9694
+          text "09:58:57 [INFO] 读硬件版本（ver all）… " (focused=false) [text] id=9695
+          text "09:58:57 [INFO] 读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）… " (focused=false) [text] id=9696
+          text "09:58:57 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9697
+          text "09:58:57 [DEBUG] NSH< 143 chars " (focused=false) [text] id=9698
+          text "09:58:57 [INFO] IMU_GYRO_RATEMAX = 400 Hz（下限取标称×0.8） " (focused=false) [text] id=9699
+          text "09:58:57 [ERR] 启动日志 / 启动日志检查 (dmesg)：FAIL — 启动日志存在 1 条白名单外报错（逐条列出）：[1] ERROR [SPI_I2C] icm45686: no instance started (no device on bus?)；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value " (focused=false) [text] id=9700
+          text "09:58:57 [DEBUG] NSH> listener sensor_gyro " (focused=false) [text] id=9701
+          text "09:58:57 [DEBUG] NSH< 692 chars " (focused=false) [text] id=9702
+          text "09:58:57 [INFO] 陀螺仪 / IMU #1（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0037 rad/s（0.2 dps），‖ω‖=0.0054（0.3 dps），X=0.0036, Y=0.0015, Z=-0.0037, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9703
+          text "09:58:57 [INFO] 陀螺仪 / IMU #2（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0140 rad/s（0.8 dps），‖ω‖=0.0142（0.8 dps），X=0.0004, Y=0.0023, Z=0.0140, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9704
+          text "09:58:57 [DEBUG] NSH> listener sensor_accel " (focused=false) [text] id=9705
+          text "09:58:57 [DEBUG] NSH< 700 chars " (focused=false) [text] id=9706
+          text "09:58:57 [INFO] 加速度计 / IMU #1（ICM-45686）：PASS — 刷新率 400 Hz, X=0.119, Y=0.163, Z=-9.497, |a|=9.499, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9707
+          text "09:58:57 [INFO] 加速度计 / IMU #2（ICM-45686）：PASS — 刷新率 400 Hz, X=-0.036, Y=0.242, Z=-9.934, |a|=9.937, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9708
+          text "09:58:57 [DEBUG] NSH> listener sensor_baro " (focused=false) [text] id=9709
+          text "09:58:57 [DEBUG] NSH< 566 chars " (focused=false) [text] id=9710
+          text "09:58:57 [ERR] 气压计 / 气压 #1：FAIL — 实例 0 不存在（uorb top 仅见实例 1，该路器件未焊或驱动未加载） " (focused=false) [text] id=9711
+          text "09:58:57 [DEBUG] NSH> mtd readtest -i 0 " (focused=false) [text] id=9712
+          text "09:58:57 [DEBUG] NSH< 97 chars " (focused=false) [text] id=9713
+          text "09:58:57 [INFO] 存储器 / FRAM (FMU) 读通路：PASS — 逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常（params:32768B）；写通路见「FRAM 写通路自检」项 " (focused=false) [text] id=9714
+          text "09:58:57 [DEBUG] NSH> bsondump /fs/mtd_params " (focused=false) [text] id=9715
+          text "09:58:57 [DEBUG] NSH< 1400 chars " (focused=false) [text] id=9716
+          text "09:58:57 [INFO] 存储器 / 参数区可读性 (bsondump)：PASS — FRAM 参数包可完整解析（33 个节点 / 710 字节，与文档头一致）——开机参数由 FRAM 自行加载；启动段已被运行期日志冲掉，本次开机 import 状态未知（以本项现场读回为准） " (focused=false) [text] id=9717
+          text "09:58:57 [DEBUG] NSH> mtd readtest -i 1 " (focused=false) [text] id=9718
+          text "09:58:58 [DEBUG] NSH< 135 chars " (focused=false) [text] id=9719
+          text "09:58:58 [INFO] 存储器 / BASE 板 EEPROM：PASS — 器件在总线上应答正常，全分区读取字节数校验通过（mft_ver:7936B, net:256B）；本项只读，未覆盖写通路 " (focused=false) [text] id=9720
+          text "09:58:58 [DEBUG] NSH> mtd readtest -i 2 " (focused=false) [text] id=9721
+          text "09:58:58 [DEBUG] NSH< 140 chars " (focused=false) [text] id=9722
+          text "09:58:58 [ERR] 存储器 / IMU 板 EEPROM：FAIL — 器件读取失败（EEPROM 未焊接/损坏或 I2C 不通）（readtest 原样输出：[1] mtd readtest -i 2；[2] reading /fs/mtd_caldata expecting 7680 bytes；[3] ��0@�ERROR [mtd] Failed to read partition - got 0/7680 bytes；[4] nsh> �0@�） " (focused=false) [text] id=9723
+          text "09:58:58 [DEBUG] NSH> df " (focused=false) [text] id=9724
+          text "09:58:58 [DEBUG] NSH< 280 chars " (focused=false) [text] id=9725
+          text "09:58:58 [DEBUG] NSH> ls /fs/microsd " (focused=false) [text] id=9726
+          text "09:58:58 [DEBUG] NSH< 238 chars " (focused=false) [text] id=9727
+          text "09:58:58 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1792836552 " (focused=false) [text] id=9728
+          text "09:58:58 [DEBUG] NSH< 70 chars " (focused=false) [text] id=9729
+          text "09:58:58 [DEBUG] NSH> ls /fs/microsd " (focused=false) [text] id=9730
+          text "09:58:58 [DEBUG] NSH< 210 chars " (focused=false) [text] id=9731
+          text "09:58:58 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1793088168 " (focused=false) [text] id=9732
+          text "09:58:58 [DEBUG] NSH< 70 chars " (focused=false) [text] id=9733
+          text "09:58:58 [DEBUG] NSH> ls /fs/microsd " (focused=false) [text] id=9734
+          text "09:58:58 [DEBUG] NSH< 183 chars " (focused=false) [text] id=9735
+          text "09:58:58 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1797559138 " (focused=false) [text] id=9736
+          text "09:58:58 [DEBUG] NSH< 92 chars " (focused=false) [text] id=9737
+          text "09:58:59 [DEBUG] NSH> echo PXT1-1797559138 > /fs/microsd/.hwdiag_1797559138 " (focused=false) [text] id=9738
+          text "09:58:59 [DEBUG] NSH< 81 chars " (focused=false) [text] id=9739
+          text "09:58:59 [DEBUG] NSH> cat /fs/microsd/.hwdiag_1797559138 " (focused=false) [text] id=9740
+          text "09:58:59 [DEBUG] NSH< 70 chars " (focused=false) [text] id=9741
+          text "09:58:59 [DEBUG] NSH> echo PXT2-1797559138 > /fs/microsd/.hwdiag_1797559138 " (focused=false) [text] id=9742
+          text "09:58:59 [DEBUG] NSH< 97 chars " (focused=false) [text] id=9743
+          text "09:58:59 [DEBUG] NSH> cat /fs/microsd/.hwdiag_1797559138 " (focused=false) [text] id=9744
+          text "09:58:59 [DEBUG] NSH< 70 chars " (focused=false) [text] id=9745
+          text "09:58:59 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1797559138 " (focused=false) [text] id=9746
+          text "09:58:59 [DEBUG] NSH< 70 chars " (focused=false) [text] id=9747
+          text "09:58:59 [DEBUG] NSH> ls /fs/microsd " (focused=false) [text] id=9748
+          text "09:58:59 [DEBUG] NSH< 195 chars " (focused=false) [text] id=9749
+          text "09:58:59 [INFO] 存储器 / SD 卡：PASS — 新建写/覆盖写/读回全通过（容量 28.8 GiB）；另清理历史残留临时文件 2 个 " (focused=false) [text] id=9750
+          text "09:58:59 [DEBUG] NSH> px4io status " (focused=false) [text] id=9751
+          text "09:59:00 [DEBUG] NSH< 2213 chars " (focused=false) [text] id=9752
+          text "09:59:00 [INFO] 硬件检测 / IO 协处理器：PASS — IO 固件版本/CRC 读回成功、IO 侧初始化完成、FMU 侧接口建立，FMU<->IO 链路双向通（protocol=5 hardware=2 bootloader=3 IO_FW_CRC=0x6603896e） " (focused=false) [text] id=9753
+          text "09:59:00 [DEBUG] NSH> ifconfig eth0 " (focused=false) [text] id=9754
+          text "09:59:00 [DEBUG] NSH< 167 chars " (focused=false) [text] id=9755
+          text "09:59:00 [WARN] 硬件检测 / 以太网 PHY：WARN — 以太网驱动已注册、MAC 有效（b2:b3:1c:92:54:8e），但链路 DOWN（网线未接）；本项只能证明接口已注册，未验证 PHY 物理收发，需连接网线并执行 ping/链路测试后确认 " (focused=false) [text] id=9756
+          text "10:05:40 [WARN] 操作员取消 FRAM 写通路检测；未执行 param save " (focused=false) [text] id=9757
+          text "10:10:43 [INFO] 报告（json）已保存：C:\Users\zry\Documents\PIXhawk_检测报告_20261218_100835.json；会话 befbf446-8002-41fe-8bb7-b1db8d3aafe3 " (focused=false) [text] id=9758
+          text "10:13:57 [WARN] 操作员取消 FRAM 写通路检测；未执行 param save " (focused=false) [text] id=9759
+          text "10:14:43 [INFO] 开始测试：13 项 " (focused=false) [text] id=9760
+          text "10:14:43 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 " (focused=false) [text] id=9761
+          text "10:14:43 [INFO] 采 uorb top 速率表（内核 2s 窗口）… " (focused=false) [text] id=9762
+          text "10:14:43 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9763
+          text "10:14:46 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9764
+          text "10:14:46 [DEBUG] uorb top: 0 topics " (focused=false) [text] id=9765
+          text "10:14:47 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9766
+          text "10:14:48 [WARN] 操作员点击停止：当前项完成后结束本轮 " (focused=false) [text] id=9767
+          text "10:14:50 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9768
+          text "10:14:50 [DEBUG] uorb top: 0 topics " (focused=false) [text] id=9769
+          text "10:14:50 [WARN] uorb top 表为空，传感器存在性判定会失败；请重试 " (focused=false) [text] id=9770
+          text "10:14:51 [INFO] 读硬件版本（ver all）… " (focused=false) [text] id=9771
+          text "10:14:51 [INFO] 读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）… " (focused=false) [text] id=9772
+          text "10:14:51 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9773
+          text "10:14:52 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9774
+          text "10:14:52 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9775
+          text "10:14:52 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9776
+          text "10:14:53 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9777
+          text "10:14:53 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9778
+          text "10:14:53 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9779
+          text "10:14:54 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9780
+          text "10:14:55 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9781
+          text "10:14:56 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9782
+          text "10:14:56 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9783
+          text "10:14:56 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9784
+          text "10:14:57 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9785
+          text "10:14:58 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9786
+          text "10:14:58 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9787
+          text "10:14:59 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9788
+          text "10:14:59 [WARN] IMU_GYRO_RATEMAX 读取失败：陀螺/加计按固件默认 400 Hz 计算下限，结论只给 WARN " (focused=false) [text] id=9789
+          text "10:14:59 [WARN] 已停止：未执行的项目保持未测 " (focused=false) [text] id=9790
+          text "10:16:47 [INFO] 开始测试：13 项 " (focused=false) [text] id=9791
+          text "10:16:47 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 " (focused=false) [text] id=9792
+          text "10:16:47 [INFO] 采 uorb top 速率表（内核 2s 窗口）… " (focused=false) [text] id=9793
+          text "10:16:47 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9794
+          text "10:16:50 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9795
+          text "10:16:50 [DEBUG] uorb top: 0 topics " (focused=false) [text] id=9796
+          text "10:16:51 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9797
+          text "10:16:54 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9798
+          text "10:16:54 [DEBUG] uorb top: 0 topics " (focused=false) [text] id=9799
+          text "10:16:54 [WARN] uorb top 表为空，传感器存在性判定会失败；请重试 " (focused=false) [text] id=9800
+          text "10:16:54 [INFO] 读硬件版本（ver all）… " (focused=false) [text] id=9801
+          text "10:16:54 [INFO] 读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）… " (focused=false) [text] id=9802
+          text "10:16:54 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9803
+          text "10:16:55 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9804
+          text "10:16:56 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9805
+          text "10:16:56 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9806
+          text "10:16:57 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9807
+          text "10:16:57 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9808
+          text "10:16:57 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9809
+          text "10:16:58 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9810
+          text "10:16:59 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9811
+          text "10:17:00 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9812
+          text "10:17:00 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9813
+          text "10:17:00 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9814
+          text "10:17:01 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9815
+          text "10:17:01 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9816
+          text "10:17:01 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9817
+          text "10:17:02 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9818
+          text "10:17:03 [WARN] IMU_GYRO_RATEMAX 读取失败：陀螺/加计按固件默认 400 Hz 计算下限，结论只给 WARN " (focused=false) [text] id=9819
+          text "10:17:03 [ERR] 启动日志 / 启动日志检查 (dmesg)：FAIL — 启动日志存在 1 条白名单外报错（逐条列出）：[1] ERROR [SPI_I2C] icm45686: no instance started (no device on bus?)；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value " (focused=false) [text] id=9820
+          text "10:17:03 [DEBUG] NSH> listener sensor_gyro " (focused=false) [text] id=9821
+          text "10:17:04 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9822
+          text "10:17:04 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9823
+          text "10:17:04 [DEBUG] NSH> listener sensor_gyro " (focused=false) [text] id=9824
+          text "10:17:05 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9825
+          text "10:17:05 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9826
+          text "10:17:05 [DEBUG] NSH> listener sensor_gyro " (focused=false) [text] id=9827
+          text "10:17:06 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9828
+          text "10:17:06 [WARN] 陀螺仪 / IMU #1：SKIP — uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件（数据源不可用 ≠ 该路异常），待复测 " (focused=false) [text] id=9829
+          text "10:17:06 [WARN] 陀螺仪 / IMU #2：SKIP — uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件（数据源不可用 ≠ 该路异常），待复测 " (focused=false) [text] id=9830
+          text "10:17:06 [DEBUG] NSH> listener sensor_accel " (focused=false) [text] id=9831
+          text "10:17:08 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9832
+          text "10:17:08 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9833
+          text "10:17:08 [DEBUG] NSH> listener sensor_accel " (focused=false) [text] id=9834
+          text "10:17:09 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9835
+          text "10:17:09 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9836
+          text "10:17:09 [DEBUG] NSH> listener sensor_accel " (focused=false) [text] id=9837
+          text "10:17:10 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9838
+          text "10:17:10 [WARN] 加速度计 / IMU #1：SKIP — uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件（数据源不可用 ≠ 该路异常），待复测 " (focused=false) [text] id=9839
+          text "10:17:10 [WARN] 加速度计 / IMU #2：SKIP — uorb top 表为空（链路忙或 shell 未就绪）——数据源不可用，无法判定该路器件（数据源不可用 ≠ 该路异常），待复测 " (focused=false) [text] id=9840
+          text "10:17:10 [DEBUG] NSH> listener sensor_baro " (focused=false) [text] id=9841
+          text "10:17:11 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9842
+          text "10:17:12 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9843
+          text "10:17:12 [DEBUG] NSH> listener sensor_baro " (focused=false) [text] id=9844
+          text "10:17:13 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9845
+          text "10:17:13 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9846
+          text "10:17:13 [DEBUG] NSH> listener sensor_baro " (focused=false) [text] id=9847
+          text "10:17:14 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9848
+          text "10:17:14 [ERR] 气压计 / 气压 #1（BMP388）：FAIL — 实例 0 不存在（uorb top 仅见实例 无，该路器件未焊或驱动未加载）；按本板配置该路应为 BMP388 " (focused=false) [text] id=9849
+          text "10:17:14 [INFO] 存储器 / FRAM (FMU) 读通路：PASS — 逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常（params:32768B）；写通路见「FRAM 写通路自检」项 " (focused=false) [text] id=9850
+          text "10:17:14 [DEBUG] NSH> bsondump /fs/mtd_params " (focused=false) [text] id=9851
+          text "10:17:17 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9852
+          text "10:17:18 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9853
+          text "10:17:18 [DEBUG] NSH> bsondump /fs/mtd_params " (focused=false) [text] id=9854
+          text "10:17:21 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9855
+          text "10:17:21 [WARN] 存储器 / 参数区可读性 (bsondump)：SKIP — bsondump 无输出（链路或 shell 异常）——无法判定参数包，待复测（不判硬件故障） " (focused=false) [text] id=9856
+          text "10:17:21 [INFO] 存储器 / BASE 板 EEPROM：PASS — 器件在总线上应答正常，全分区读取字节数校验通过（mft_ver:7936B, net:256B）；本项只读，未覆盖写通路 " (focused=false) [text] id=9857
+          text "10:17:21 [ERR] 存储器 / IMU 板 EEPROM：FAIL — 器件读取失败（EEPROM 未焊接/损坏或 I2C 不通）（readtest 原样输出：[1] mtd readtest -i 2；[2] reading /fs/mtd_caldata expecting 7680 bytes；[3] ��0@�ERROR [mtd] Failed to read partition - got 0/7680 bytes；[4] nsh> �0@�） " (focused=false) [text] id=9858
+          text "10:17:21 [DEBUG] NSH> df " (focused=false) [text] id=9859
+          text "10:17:22 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9860
+          text "10:17:22 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9861
+          text "10:17:22 [DEBUG] NSH> df " (focused=false) [text] id=9862
+          text "10:17:23 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9863
+          text "10:17:23 [WARN] 存储器 / SD 卡：SKIP — df 无 /fs/microsd——本板未插 SD 卡或没有卡座，无可测的 SD 卡（不是卡故障） " (focused=false) [text] id=9864
+          text "10:17:23 [DEBUG] NSH> px4io status " (focused=false) [text] id=9865
+          text "10:17:24 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9866
+          text "10:17:24 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9867
+          text "10:17:24 [DEBUG] NSH> px4io status " (focused=false) [text] id=9868
+          text "10:17:26 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9869
+          text "10:17:26 [WARN] 硬件检测 / IO 协处理器：SKIP — px4io status 无输出（链路或 shell 异常）——无法判定 IO，待复测（不判硬件故障） " (focused=false) [text] id=9870
+          text "10:17:26 [DEBUG] NSH> ifconfig eth0 " (focused=false) [text] id=9871
+          text "10:17:27 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9872
+          text "10:17:27 [DEBUG] 响应过短，重试 " (focused=false) [text] id=9873
+          text "10:17:27 [DEBUG] NSH> ifconfig eth0 " (focused=false) [text] id=9874
+          text "10:17:28 [DEBUG] NSH< 0 chars " (focused=false) [text] id=9875
+          text "10:17:28 [WARN] 硬件检测 / 以太网 PHY：SKIP — ifconfig eth0 无输出（链路或 shell 异常）——无法判定以太网，待复测（不判硬件故障） " (focused=false) [text] id=9876
+          text "10:29:08 [INFO] 单项复测：boot:dmesg（初次结果保留，不覆盖） " (focused=false) [text] id=9877
+          text "10:29:08 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 " (focused=false) [text] id=9878
+          text "10:29:08 [ERR] 复测 启动日志检查 (dmesg)：FAIL — 启动日志存在 1 条白名单外报错（逐条列出）：[1] ERROR [SPI_I2C] icm45686: no instance started (no device on bus?)；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value " (focused=false) [text] id=9879
+          text "10:34:56 [WARN] 串口读取中断: The device has been lost. " (focused=false) [text] id=9880
+          text "10:34:56 [WARN] 串口已断开 " (focused=false) [text] id=9881
+          text "10:34:56 [WARN] 串口断开（disconnect） " (focused=false) [text] id=9882
+          text "10:40:54 [INFO] 打开串口 ZP-MH743 @ 57600 " (focused=false) [text] id=9883
+          text "10:40:54 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': The port is already open. " (focused=false) [text] id=9884
+          text "10:41:40 [INFO] 打开串口 ZP-MH743 @ 57600 " (focused=false) [text] id=9885
+          text "10:41:40 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. " (focused=false) [text] id=9886
+          text "10:41:45 [INFO] 打开串口 ZP-MH743 @ 57600 " (focused=false) [text] id=9887
+          text "10:41:45 [ERR] 连接失败：Failed to execute 'open' on 'SerialPort': Failed to open serial port. " (focused=false) [text] id=9888
+          text "10:42:36 [INFO] 自动连接 USB 1A86:7523 " (focused=false) [text] id=9889
+          text "10:42:36 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9890
+          text "10:42:45 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9891
+          text "10:42:45 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9892
+          text "10:43:06 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9893
+          text "10:43:14 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9894
+          text "10:43:15 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9895
+          text "10:43:15 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9896
+          text "10:43:23 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9897
+          text "10:43:32 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9898
+          text "10:43:40 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9899
+          text "10:43:40 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9900
+          text "10:43:49 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9901
+          text "10:43:49 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9902
+          text "10:49:02 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9903
+          text "10:49:10 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9904
+          text "10:49:10 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9905
+          text "10:49:10 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9906
+          text "10:49:18 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9907
+          text "10:49:27 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9908
+          text "10:49:35 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9909
+          text "10:49:35 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9910
+          text "10:49:44 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9911
+          text "10:50:00 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9912
+          text "10:50:08 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9913
+          text "10:50:08 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9914
+          text "10:50:16 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9915
+          text "10:50:32 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9916
+          text "10:50:40 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9917
+          text "10:50:40 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9918
+          text "10:50:49 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9919
+          text "10:51:05 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9920
+          text "10:51:13 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9921
+          text "10:51:13 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9922
+          text "10:51:21 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9923
+          text "10:51:37 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9924
+          text "10:51:45 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9925
+          text "10:51:45 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9926
+          text "10:51:54 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9927
+          text "10:52:10 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9928
+          text "10:52:18 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9929
+          text "10:52:18 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9930
+          text "10:52:26 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9931
+          text "10:52:42 [INFO] 打开串口 USB 1A86:7523 @ 57600 " (focused=false) [text] id=9932
+          text "10:52:50 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9933
+          text "10:52:50 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9934
+          text "10:52:50 [INFO] 自动连接 USB 3185:0035 " (focused=false) [text] id=9935
+          text "10:52:50 [INFO] 打开串口 USB 3185:0035 @ 57600 " (focused=false) [text] id=9936
+          text "10:52:51 [WARN] 串口读取中断: The device has been lost. " (focused=false) [text] id=9937
+          text "10:52:51 [WARN] 串口已断开 " (focused=false) [text] id=9938
+          text "10:52:59 [ERR] 连接失败：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9939
+          text "10:52:59 [WARN] 自动连接未成功：未收到飞控心跳（检查端口/波特率/飞控是否上电） " (focused=false) [text] id=9940
+          text "10:53:05 [INFO] 打开串口 USB 3185:0035 @ 57600 " (focused=false) [text] id=9941
+          text "10:53:05 [OK] 连接成功：SYS 1 / COMP 1 " (focused=false) [text] id=9942
+          text "10:53:05 [DEBUG] NSH> dmesg " (focused=false) [text] id=9943
+          text "10:53:05 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9944
+          text "10:53:05 [DEBUG] NSH> ver all " (focused=false) [text] id=9945
+          text "10:53:05 [DEBUG] NSH< 1960 chars " (focused=false) [text] id=9946
+          text "10:53:06 [DEBUG] NSH< 4173 chars " (focused=false) [text] id=9947
+          text "10:53:06 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9948
+          text "10:53:09 [DEBUG] NSH< 10877 chars " (focused=false) [text] id=9949
+          text "10:53:09 [DEBUG] uorb top: 43 topics " (focused=false) [text] id=9950
+          text "10:53:09 [DEBUG] NSH> ver all " (focused=false) [text] id=9951
+          text "10:53:10 [DEBUG] NSH< 517 chars " (focused=false) [text] id=9952
+          text "10:53:10 [INFO] 固件识别：PX4（HEARTBEAT 声明 autopilot=12（PX4）；板型标识：architecture） " (focused=false) [text] id=9953
+          text "10:53:10 [INFO] 硬件拓扑：陀螺/加计 3 路，气压 1（来源：uorb top（实际发布实例）） " (focused=false) [text] id=9954
+          text "10:53:10 [INFO] 开始测试：15 项 " (focused=false) [text] id=9955
+          text "10:53:10 [WARN] 板型未配置 Profile：检测项按实际发现生成，覆盖完整性未验证 " (focused=false) [text] id=9956
+          text "10:53:10 [INFO] 采 uorb top 速率表（内核 2s 窗口）… " (focused=false) [text] id=9957
+          text "10:53:10 [DEBUG] NSH> uorb top -1 " (focused=false) [text] id=9958
+          text "10:53:12 [DEBUG] NSH< 5347 chars " (focused=false) [text] id=9959
+          text "10:53:12 [DEBUG] uorb top: 45 topics " (focused=false) [text] id=9960
+          text "10:53:12 [INFO] 读硬件版本（ver all）… " (focused=false) [text] id=9961
+          text "10:53:12 [INFO] 读 IMU_GYRO_RATEMAX（陀螺/加计发布率下限依据）… " (focused=false) [text] id=9962
+          text "10:53:12 [DEBUG] NSH> param show IMU_GYRO_RATEMAX " (focused=false) [text] id=9963
+          text "10:53:12 [DEBUG] NSH< 143 chars " (focused=false) [text] id=9964
+          text "10:53:12 [INFO] IMU_GYRO_RATEMAX = 400 Hz（下限取标称×0.8） " (focused=false) [text] id=9965
+          text "10:53:12 [INFO] 启动日志 / 启动日志检查 (dmesg)：PASS — 启动日志无硬件报错（39 行，11 条警告不判错）；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value " (focused=false) [text] id=9966
+          text "10:53:12 [DEBUG] NSH> listener sensor_gyro " (focused=false) [text] id=9967
+          text "10:53:12 [DEBUG] NSH< 1009 chars " (focused=false) [text] id=9968
+          text "10:53:12 [INFO] 陀螺仪 / IMU #1（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0031 rad/s（0.2 dps），‖ω‖=0.0048（0.3 dps），X=0.0031, Y=0.0020, Z=-0.0031, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9969
+          text "10:53:12 [INFO] 陀螺仪 / IMU #2（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0041 rad/s（0.2 dps），‖ω‖=0.0054（0.3 dps），X=-0.0023, Y=0.0027, Z=-0.0041, 器件 3407890（Type 0x34@SPI:2）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9970
+          text "10:53:12 [INFO] 陀螺仪 / IMU #3（ICM-45686）：PASS — 刷新率 400 Hz, max|ω|=0.0137 rad/s（0.8 dps），‖ω‖=0.0141（0.8 dps），X=0.0024, Y=0.0023, Z=0.0137, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9971
+          text "10:53:12 [DEBUG] NSH> listener sensor_accel " (focused=false) [text] id=9972
+          text "10:53:12 [DEBUG] NSH< 1023 chars " (focused=false) [text] id=9973
+          text "10:53:12 [INFO] 加速度计 / IMU #1（ICM-45686）：PASS — 刷新率 400 Hz, X=-0.123, Y=0.016, Z=-9.676, |a|=9.677, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9974
+          text "10:53:12 [INFO] 加速度计 / IMU #2（ICM-45686）：PASS — 刷新率 400 Hz, X=-0.171, Y=0.099, Z=-9.786, |a|=9.788, 器件 3407890（Type 0x34@SPI:2）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9975
+          text "10:53:12 [INFO] 加速度计 / IMU #3（ICM-45686）：PASS — 刷新率 400 Hz, X=-0.280, Y=0.041, Z=-9.945, |a|=9.949, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对） " (focused=false) [text] id=9976
+          text "10:53:12 [DEBUG] NSH> listener sensor_baro " (focused=false) [text] id=9977
+          text "10:53:12 [DEBUG] NSH< 307 chars " (focused=false) [text] id=9978
+          text "10:53:12 [INFO] 气压计 / 气压 #1（BMP388）：PASS — 刷新率 23 Hz, 1020.24 hPa, Temp: 32.50 C " (focused=false) [text] id=9979
+          text "10:53:12 [DEBUG] NSH> mtd readtest -i 0 " (focused=false) [text] id=9980
+          text "10:53:13 [DEBUG] NSH< 97 chars " (focused=false) [text] id=9981
+          text "10:53:13 [INFO] 存储器 / FRAM (FMU) 读通路：PASS — 逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常（params:32768B）；写通路见「FRAM 写通路自检」项 " (focused=false) [text] id=9982
+          text "10:53:13 [DEBUG] NSH> bsondump /fs/mtd_params " (focused=false) [text] id=9983
+          text "10:53:13 [DEBUG] NSH< 1400 chars " (focused=false) [text] id=9984
+          text "10:53:13 [INFO] 存储器 / 参数区可读性 (bsondump)：PASS — FRAM 参数包可完整解析（33 个节点 / 710 字节，与文档头一致）——开机参数由 FRAM 自行加载；启动段已被运行期日志冲掉，本次开机 import 状态未知（以本项现场读回为准） " (focused=false) [text] id=9985
+          text "10:53:13 [DEBUG] NSH> mtd readtest -i 1 " (focused=false) [text] id=9986
+          text "10:53:13 [DEBUG] NSH< 140 chars " (focused=false) [text] id=9987
+          text "10:53:13 [INFO] 存储器 / BASE 板 EEPROM：PASS — 器件在总线上应答正常，全分区读取字节数校验通过（mft_ver:7936B, net:256B）；本项只读，未覆盖写通路 " (focused=false) [text] id=9988
+          text "10:53:13 [DEBUG] NSH> mtd readtest -i 2 " (focused=false) [text] id=9989
+          text "10:53:13 [DEBUG] NSH< 43 chars " (focused=false) [text] id=9990
+          text "10:53:13 [ERR] 存储器 / IMU 板 EEPROM：FAIL — 分区不完整（读到 无，缺少 caldata,mft_rev,id，器件应答但驱动初始化不完整）（readtest 原样输出：[1] mtd readtest -i 2；[2] readtest OK；[3] nsh> 0� 0） " (focused=false) [text] id=9991
+          text "10:53:13 [DEBUG] NSH> df " (focused=false) [text] id=9992
+          text "10:53:13 [DEBUG] NSH< 280 chars " (focused=false) [text] id=9993
+          text "10:53:13 [DEBUG] NSH> ls /fs/microsd " (focused=false) [text] id=9994
+          text "10:53:13 [DEBUG] NSH< 183 chars " (focused=false) [text] id=9995
+          text "10:53:13 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1797562393 " (focused=false) [text] id=9996
+          text "10:53:13 [DEBUG] NSH< 113 chars " (focused=false) [text] id=9997
+          text "10:53:14 [DEBUG] NSH> echo PXT1-1797562393 > /fs/microsd/.hwdiag_1797562393 " (focused=false) [text] id=9998
+          text "10:53:14 [DEBUG] NSH< 97 chars " (focused=false) [text] id=9999
+          text "10:53:14 [DEBUG] NSH> cat /fs/microsd/.hwdiag_1797562393 " (focused=false) [text] id=10000
+          text "10:53:14 [DEBUG] NSH< 70 chars " (focused=false) [text] id=10001
+          text "10:53:14 [DEBUG] NSH> echo PXT2-1797562393 > /fs/microsd/.hwdiag_1797562393 " (focused=false) [text] id=10002
+          text "10:53:14 [DEBUG] NSH< 97 chars " (focused=false) [text] id=10003
+          text "10:53:14 [DEBUG] NSH> cat /fs/microsd/.hwdiag_1797562393 " (focused=false) [text] id=10004
+          text "10:53:14 [DEBUG] NSH< 70 chars " (focused=false) [text] id=10005
+          text "10:53:14 [DEBUG] NSH> rm /fs/microsd/.hwdiag_1797562393 " (focused=false) [text] id=10006
+          text "10:53:14 [DEBUG] NSH< 70 chars " (focused=false) [text] id=10007
+          text "10:53:14 [DEBUG] NSH> ls /fs/microsd " (focused=false) [text] id=10008
+          text "10:53:14 [DEBUG] NSH< 183 chars " (focused=false) [text] id=10009
+          text "10:53:14 [INFO] 存储器 / SD 卡：PASS — 新建写/覆盖写/读回全通过（容量 28.8 GiB） " (focused=false) [text] id=10010
+          text "10:53:14 [DEBUG] NSH> px4io status " (focused=false) [text] id=10011
+          text "10:53:15 [DEBUG] NSH< 2213 chars " (focused=false) [text] id=10012
+          text "10:53:15 [INFO] 硬件检测 / IO 协处理器：PASS — IO 固件版本/CRC 读回成功、IO 侧初始化完成、FMU 侧接口建立，FMU<->IO 链路双向通（protocol=5 hardware=2 bootloader=3 IO_FW_CRC=0x6603896e） " (focused=false) [text] id=10013
+          text "10:53:15 [DEBUG] NSH> ifconfig eth0 " (focused=false) [text] id=10014
+          text "10:53:15 [DEBUG] NSH< 167 chars " (focused=false) [text] id=10015
+          text "10:53:15 [WARN] 硬件检测 / 以太网 PHY：WARN — 以太网驱动已注册、MAC 有效（b2:b3:1c:92:54:8e），但链路 DOWN（网线未接）；本项只能证明接口已注册，未验证 PHY 物理收发，需连接网线并执行 ping/链路测试后确认 " (focused=false) [text] id=10016
+          text "10:53:18 [DEBUG] NSH< 167 chars " (focused=false) [text] id=10017
+          text "10:53:18 [DEBUG] uorb top: 0 topics " (focused=false) [text] id=10018
+          text "完成 15/15 项 · 失败 1 · 警告 1" (focused=false) [text] id=9573
+          text "判据 R14 · JS 2.0.1 · Electron 45.2.3" (focused=false) [text] id=9574
+</ui_tree>

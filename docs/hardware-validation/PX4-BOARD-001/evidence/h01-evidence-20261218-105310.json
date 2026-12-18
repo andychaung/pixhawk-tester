@@ -1,0 +1,1002 @@
+{
+  "schema": "pixhawk-tester/evidence@1",
+  "judge": "R16-2026.11.21",
+  "judgeSummary": "",
+  "generatedAt": "2026-12-18T03:09:22.801Z",
+  "port": {
+    "label": "USB 3185:0035",
+    "baud": 57600
+  },
+  "firmware": {
+    "label": "PX4",
+    "board": "architecture",
+    "evidence": [
+      "HEARTBEAT 声明 autopilot=12（PX4）",
+      "板型标识：architecture"
+    ]
+  },
+  "topology": {
+    "confirmed": true,
+    "source": "uorb top（实际发布实例）",
+    "gyro": 3,
+    "accel": 3,
+    "mag": 0,
+    "baro": 1,
+    "gps": 0,
+    "battery": 0,
+    "profileId": null,
+    "instances": {
+      "gyro": [
+        0,
+        1,
+        2
+      ],
+      "accel": [
+        0,
+        1,
+        2
+      ],
+      "mag": [],
+      "baro": [
+        0
+      ],
+      "gps": [],
+      "battery": []
+    },
+    "note": ""
+  },
+  "thresholds": null,
+  "summary": {
+    "total": 15,
+    "pass": 13,
+    "fail": 1,
+    "warn": 1,
+    "skip": 0
+  },
+  "sensorMatrix": [
+    {
+      "kind": "陀螺仪",
+      "rows": [
+        {
+          "instance": "#1",
+          "status": "PASS",
+          "metric": "max|ω|=0.0031 rad/s（0.2 dps）",
+          "note": "同板各实例一致"
+        },
+        {
+          "instance": "#2",
+          "status": "PASS",
+          "metric": "max|ω|=0.0041 rad/s（0.2 dps）",
+          "note": "同板各实例一致"
+        },
+        {
+          "instance": "#3",
+          "status": "PASS",
+          "metric": "max|ω|=0.0137 rad/s（0.8 dps）",
+          "note": "同板各实例一致"
+        }
+      ]
+    },
+    {
+      "kind": "加速度计",
+      "rows": [
+        {
+          "instance": "#1",
+          "status": "PASS",
+          "metric": "|a|=9.677 m/s²（偏离 1 g 0.133 m/s²）",
+          "note": "同板各实例一致"
+        },
+        {
+          "instance": "#2",
+          "status": "PASS",
+          "metric": "|a|=9.788 m/s²（偏离 1 g 0.022 m/s²）",
+          "note": "同板各实例一致"
+        },
+        {
+          "instance": "#3",
+          "status": "PASS",
+          "metric": "|a|=9.949 m/s²（偏离 1 g 0.139 m/s²）",
+          "note": "同板各实例一致"
+        }
+      ]
+    },
+    {
+      "kind": "气压计",
+      "rows": [
+        {
+          "instance": "#1",
+          "status": "PASS",
+          "metric": "102023.9 Pa",
+          "note": "气压计仅一路，无同板对照"
+        }
+      ]
+    }
+  ],
+  "bootNoise": null,
+  "ready": null,
+  "items": [
+    {
+      "id": "boot:dmesg",
+      "group": "启动日志",
+      "name": "启动日志检查 (dmesg)",
+      "status": "PASS",
+      "duration": 0.00030000001192092895,
+      "detail": "启动日志无硬件报错（39 行，11 条警告不判错）；1 条 SYS_AUTOSTART 未设机型(配置差异，非硬件): [1] ERROR [init] No airframe file found for SYS_AUTOSTART value",
+      "evidence": {}
+    },
+    {
+      "id": "gyro:0",
+      "group": "陀螺仪",
+      "name": "IMU #1（ICM-45686）",
+      "status": "PASS",
+      "duration": 0.10210000002384186,
+      "detail": "刷新率 400 Hz, max|ω|=0.0031 rad/s（0.2 dps），‖ω‖=0.0048（0.3 dps），X=0.0031, Y=0.0020, Z=-0.0031, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）",
+      "evidence": {
+        "kind": "gyro",
+        "instance": 0,
+        "topic": "sensor_gyro",
+        "metric": "max|ω|=0.0031 rad/s（0.2 dps）",
+        "peerMode": "consistent",
+        "peerNote": "同板各实例一致",
+        "peerCount": 2,
+        "peers": [
+          {
+            "instance": 2,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          },
+          {
+            "instance": 3,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          }
+        ],
+        "measurement": {
+          "measurementId": "meas-mxse8iz5-5-9f2nl6",
+          "testSessionId": null,
+          "metric": "gyro_sample",
+          "unit": "rad/s",
+          "source": "PX4_LISTENER",
+          "topic": "sensor_gyro",
+          "instance": 0,
+          "deviceKey": "sensor_gyro#0",
+          "deviceId": 3407898,
+          "samples": [
+            0.00308,
+            0.00203,
+            -0.00314,
+            32.49547
+          ],
+          "sampleCount": 16,
+          "invalidSamples": 0,
+          "droppedSamples": null,
+          "firstTimestamp": null,
+          "lastTimestamp": null,
+          "durationMs": null,
+          "sampleRateHz": 400,
+          "ageSec": 0.002829,
+          "fetchedAtMs": 1797562392592,
+          "capturedAtMs": 1797562392593,
+          "continuity": null,
+          "policy": {
+            "maxAgeSec": 2,
+            "minSamples": 8,
+            "minDurationMs": null,
+            "minRateHz": null,
+            "requiredValues": 3,
+            "source": "EMPIRICAL",
+            "validationStatus": "UNVERIFIED"
+          },
+          "quality": {
+            "fresh": true,
+            "complete": true,
+            "identityVerified": null,
+            "sufficient": true
+          },
+          "qualityStatus": "VALID",
+          "qualityChecks": [
+            {
+              "id": "freshness",
+              "ok": true,
+              "detail": "数据年龄 0.00s ≤ 上限 2s"
+            },
+            {
+              "id": "completeness",
+              "ok": true,
+              "detail": "有效值 4 ≥ 需求 3"
+            },
+            {
+              "id": "validity",
+              "ok": true,
+              "detail": "无非法样本"
+            },
+            {
+              "id": "identity",
+              "ok": null,
+              "detail": "未提供预期身份或样本无 device_id，身份未验证（不裁决）"
+            },
+            {
+              "id": "continuity",
+              "ok": null,
+              "detail": "无时间序列（单快照或平台未提供），不裁决"
+            },
+            {
+              "id": "sufficiency",
+              "ok": true,
+              "detail": "样本数 16 ≥ 下限 8"
+            },
+            {
+              "id": "rate",
+              "ok": null,
+              "detail": "采样率 400.0 Hz（源 PX4_LISTENER），无下限不裁决"
+            },
+            {
+              "id": "anomalyStats",
+              "ok": true,
+              "detail": "无效样本 0、丢弃 未提供、断流 未提供"
+            }
+          ],
+          "qualityReasons": []
+        }
+      }
+    },
+    {
+      "id": "gyro:1",
+      "group": "陀螺仪",
+      "name": "IMU #2（ICM-45686）",
+      "status": "PASS",
+      "duration": 0.00040000000596046445,
+      "detail": "刷新率 400 Hz, max|ω|=0.0041 rad/s（0.2 dps），‖ω‖=0.0054（0.3 dps），X=-0.0023, Y=0.0027, Z=-0.0041, 器件 3407890（Type 0x34@SPI:2）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）",
+      "evidence": {
+        "kind": "gyro",
+        "instance": 1,
+        "topic": "sensor_gyro",
+        "metric": "max|ω|=0.0041 rad/s（0.2 dps）",
+        "peerMode": "consistent",
+        "peerNote": "同板各实例一致",
+        "peerCount": 2,
+        "peers": [
+          {
+            "instance": 1,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          },
+          {
+            "instance": 3,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          }
+        ],
+        "measurement": {
+          "measurementId": "meas-mxse8izc-6-a5qlxc",
+          "testSessionId": null,
+          "metric": "gyro_sample",
+          "unit": "rad/s",
+          "source": "PX4_LISTENER",
+          "topic": "sensor_gyro",
+          "instance": 1,
+          "deviceKey": "sensor_gyro#1",
+          "deviceId": 3407890,
+          "samples": [
+            -0.00228,
+            0.00272,
+            -0.00407,
+            33.96739
+          ],
+          "sampleCount": 16,
+          "invalidSamples": 0,
+          "droppedSamples": null,
+          "firstTimestamp": null,
+          "lastTimestamp": null,
+          "durationMs": null,
+          "sampleRateHz": 400,
+          "ageSec": 0.008698000000000001,
+          "fetchedAtMs": 1797562392592,
+          "capturedAtMs": 1797562392600,
+          "continuity": null,
+          "policy": {
+            "maxAgeSec": 2,
+            "minSamples": 8,
+            "minDurationMs": null,
+            "minRateHz": null,
+            "requiredValues": 3,
+            "source": "EMPIRICAL",
+            "validationStatus": "UNVERIFIED"
+          },
+          "quality": {
+            "fresh": true,
+            "complete": true,
+            "identityVerified": null,
+            "sufficient": true
+          },
+          "qualityStatus": "VALID",
+          "qualityChecks": [
+            {
+              "id": "freshness",
+              "ok": true,
+              "detail": "数据年龄 0.01s ≤ 上限 2s"
+            },
+            {
+              "id": "completeness",
+              "ok": true,
+              "detail": "有效值 4 ≥ 需求 3"
+            },
+            {
+              "id": "validity",
+              "ok": true,
+              "detail": "无非法样本"
+            },
+            {
+              "id": "identity",
+              "ok": null,
+              "detail": "未提供预期身份或样本无 device_id，身份未验证（不裁决）"
+            },
+            {
+              "id": "continuity",
+              "ok": null,
+              "detail": "无时间序列（单快照或平台未提供），不裁决"
+            },
+            {
+              "id": "sufficiency",
+              "ok": true,
+              "detail": "样本数 16 ≥ 下限 8"
+            },
+            {
+              "id": "rate",
+              "ok": null,
+              "detail": "采样率 400.0 Hz（源 PX4_LISTENER），无下限不裁决"
+            },
+            {
+              "id": "anomalyStats",
+              "ok": true,
+              "detail": "无效样本 0、丢弃 未提供、断流 未提供"
+            }
+          ],
+          "qualityReasons": []
+        }
+      }
+    },
+    {
+      "id": "gyro:2",
+      "group": "陀螺仪",
+      "name": "IMU #3（ICM-45686）",
+      "status": "PASS",
+      "duration": 0.00020000001788139342,
+      "detail": "刷新率 400 Hz, max|ω|=0.0137 rad/s（0.8 dps），‖ω‖=0.0141（0.8 dps），X=0.0024, Y=0.0023, Z=0.0137, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）",
+      "evidence": {
+        "kind": "gyro",
+        "instance": 2,
+        "topic": "sensor_gyro",
+        "metric": "max|ω|=0.0137 rad/s（0.8 dps）",
+        "peerMode": "consistent",
+        "peerNote": "同板各实例一致",
+        "peerCount": 2,
+        "peers": [
+          {
+            "instance": 1,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          },
+          {
+            "instance": 2,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          }
+        ],
+        "measurement": {
+          "measurementId": "meas-mxse8izi-7-t2eam9",
+          "testSessionId": null,
+          "metric": "gyro_sample",
+          "unit": "rad/s",
+          "source": "PX4_LISTENER",
+          "topic": "sensor_gyro",
+          "instance": 2,
+          "deviceKey": "sensor_gyro#2",
+          "deviceId": 3407882,
+          "samples": [
+            0.00238,
+            0.00231,
+            0.01371,
+            31.88028
+          ],
+          "sampleCount": 16,
+          "invalidSamples": 0,
+          "droppedSamples": null,
+          "firstTimestamp": null,
+          "lastTimestamp": null,
+          "durationMs": null,
+          "sampleRateHz": 400,
+          "ageSec": 0.017315,
+          "fetchedAtMs": 1797562392592,
+          "capturedAtMs": 1797562392606,
+          "continuity": null,
+          "policy": {
+            "maxAgeSec": 2,
+            "minSamples": 8,
+            "minDurationMs": null,
+            "minRateHz": null,
+            "requiredValues": 3,
+            "source": "EMPIRICAL",
+            "validationStatus": "UNVERIFIED"
+          },
+          "quality": {
+            "fresh": true,
+            "complete": true,
+            "identityVerified": null,
+            "sufficient": true
+          },
+          "qualityStatus": "VALID",
+          "qualityChecks": [
+            {
+              "id": "freshness",
+              "ok": true,
+              "detail": "数据年龄 0.02s ≤ 上限 2s"
+            },
+            {
+              "id": "completeness",
+              "ok": true,
+              "detail": "有效值 4 ≥ 需求 3"
+            },
+            {
+              "id": "validity",
+              "ok": true,
+              "detail": "无非法样本"
+            },
+            {
+              "id": "identity",
+              "ok": null,
+              "detail": "未提供预期身份或样本无 device_id，身份未验证（不裁决）"
+            },
+            {
+              "id": "continuity",
+              "ok": null,
+              "detail": "无时间序列（单快照或平台未提供），不裁决"
+            },
+            {
+              "id": "sufficiency",
+              "ok": true,
+              "detail": "样本数 16 ≥ 下限 8"
+            },
+            {
+              "id": "rate",
+              "ok": null,
+              "detail": "采样率 400.0 Hz（源 PX4_LISTENER），无下限不裁决"
+            },
+            {
+              "id": "anomalyStats",
+              "ok": true,
+              "detail": "无效样本 0、丢弃 未提供、断流 未提供"
+            }
+          ],
+          "qualityReasons": []
+        }
+      }
+    },
+    {
+      "id": "accel:0",
+      "group": "加速度计",
+      "name": "IMU #1（ICM-45686）",
+      "status": "PASS",
+      "duration": 0.13230000001192094,
+      "detail": "刷新率 400 Hz, X=-0.123, Y=0.016, Z=-9.676, |a|=9.677, 器件 3407898（Type 0x34@SPI:3）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）",
+      "evidence": {
+        "kind": "accel",
+        "instance": 0,
+        "topic": "sensor_accel",
+        "metric": "|a|=9.677 m/s²（偏离 1 g 0.133 m/s²）",
+        "peerMode": "consistent",
+        "peerNote": "同板各实例一致",
+        "peerCount": 2,
+        "peers": [
+          {
+            "instance": 2,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          },
+          {
+            "instance": 3,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          }
+        ],
+        "measurement": {
+          "measurementId": "meas-mxse8j3e-8-2za92h",
+          "testSessionId": null,
+          "metric": "accel_sample",
+          "unit": "m/s²",
+          "source": "PX4_LISTENER",
+          "topic": "sensor_accel",
+          "instance": 0,
+          "deviceKey": "sensor_accel#0",
+          "deviceId": 3407898,
+          "samples": [
+            -0.12307,
+            0.01601,
+            -9.67609,
+            32.5936
+          ],
+          "sampleCount": 16,
+          "invalidSamples": 0,
+          "droppedSamples": null,
+          "firstTimestamp": null,
+          "lastTimestamp": null,
+          "durationMs": null,
+          "sampleRateHz": 400,
+          "ageSec": 0.004821000000000001,
+          "fetchedAtMs": 1797562392745,
+          "capturedAtMs": 1797562392746,
+          "continuity": null,
+          "policy": {
+            "maxAgeSec": 2,
+            "minSamples": 8,
+            "minDurationMs": null,
+            "minRateHz": null,
+            "requiredValues": 3,
+            "source": "EMPIRICAL",
+            "validationStatus": "UNVERIFIED"
+          },
+          "quality": {
+            "fresh": true,
+            "complete": true,
+            "identityVerified": null,
+            "sufficient": true
+          },
+          "qualityStatus": "VALID",
+          "qualityChecks": [
+            {
+              "id": "freshness",
+              "ok": true,
+              "detail": "数据年龄 0.00s ≤ 上限 2s"
+            },
+            {
+              "id": "completeness",
+              "ok": true,
+              "detail": "有效值 4 ≥ 需求 3"
+            },
+            {
+              "id": "validity",
+              "ok": true,
+              "detail": "无非法样本"
+            },
+            {
+              "id": "identity",
+              "ok": null,
+              "detail": "未提供预期身份或样本无 device_id，身份未验证（不裁决）"
+            },
+            {
+              "id": "continuity",
+              "ok": null,
+              "detail": "无时间序列（单快照或平台未提供），不裁决"
+            },
+            {
+              "id": "sufficiency",
+              "ok": true,
+              "detail": "样本数 16 ≥ 下限 8"
+            },
+            {
+              "id": "rate",
+              "ok": null,
+              "detail": "采样率 400.0 Hz（源 PX4_LISTENER），无下限不裁决"
+            },
+            {
+              "id": "anomalyStats",
+              "ok": true,
+              "detail": "无效样本 0、丢弃 未提供、断流 未提供"
+            }
+          ],
+          "qualityReasons": []
+        }
+      }
+    },
+    {
+      "id": "accel:1",
+      "group": "加速度计",
+      "name": "IMU #2（ICM-45686）",
+      "status": "PASS",
+      "duration": 0.00019999998807907106,
+      "detail": "刷新率 400 Hz, X=-0.171, Y=0.099, Z=-9.786, |a|=9.788, 器件 3407890（Type 0x34@SPI:2）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）",
+      "evidence": {
+        "kind": "accel",
+        "instance": 1,
+        "topic": "sensor_accel",
+        "metric": "|a|=9.788 m/s²（偏离 1 g 0.022 m/s²）",
+        "peerMode": "consistent",
+        "peerNote": "同板各实例一致",
+        "peerCount": 2,
+        "peers": [
+          {
+            "instance": 1,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          },
+          {
+            "instance": 3,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          }
+        ],
+        "measurement": {
+          "measurementId": "meas-mxse8j3i-9-vkc53v",
+          "testSessionId": null,
+          "metric": "accel_sample",
+          "unit": "m/s²",
+          "source": "PX4_LISTENER",
+          "topic": "sensor_accel",
+          "instance": 1,
+          "deviceKey": "sensor_accel#1",
+          "deviceId": 3407890,
+          "samples": [
+            -0.17114,
+            0.09898,
+            -9.78634,
+            33.99759
+          ],
+          "sampleCount": 16,
+          "invalidSamples": 0,
+          "droppedSamples": null,
+          "firstTimestamp": null,
+          "lastTimestamp": null,
+          "durationMs": null,
+          "sampleRateHz": 400,
+          "ageSec": 0.005117,
+          "fetchedAtMs": 1797562392745,
+          "capturedAtMs": 1797562392750,
+          "continuity": null,
+          "policy": {
+            "maxAgeSec": 2,
+            "minSamples": 8,
+            "minDurationMs": null,
+            "minRateHz": null,
+            "requiredValues": 3,
+            "source": "EMPIRICAL",
+            "validationStatus": "UNVERIFIED"
+          },
+          "quality": {
+            "fresh": true,
+            "complete": true,
+            "identityVerified": null,
+            "sufficient": true
+          },
+          "qualityStatus": "VALID",
+          "qualityChecks": [
+            {
+              "id": "freshness",
+              "ok": true,
+              "detail": "数据年龄 0.01s ≤ 上限 2s"
+            },
+            {
+              "id": "completeness",
+              "ok": true,
+              "detail": "有效值 4 ≥ 需求 3"
+            },
+            {
+              "id": "validity",
+              "ok": true,
+              "detail": "无非法样本"
+            },
+            {
+              "id": "identity",
+              "ok": null,
+              "detail": "未提供预期身份或样本无 device_id，身份未验证（不裁决）"
+            },
+            {
+              "id": "continuity",
+              "ok": null,
+              "detail": "无时间序列（单快照或平台未提供），不裁决"
+            },
+            {
+              "id": "sufficiency",
+              "ok": true,
+              "detail": "样本数 16 ≥ 下限 8"
+            },
+            {
+              "id": "rate",
+              "ok": null,
+              "detail": "采样率 400.0 Hz（源 PX4_LISTENER），无下限不裁决"
+            },
+            {
+              "id": "anomalyStats",
+              "ok": true,
+              "detail": "无效样本 0、丢弃 未提供、断流 未提供"
+            }
+          ],
+          "qualityReasons": []
+        }
+      }
+    },
+    {
+      "id": "accel:2",
+      "group": "加速度计",
+      "name": "IMU #3（ICM-45686）",
+      "status": "PASS",
+      "duration": 0.00009999999403953553,
+      "detail": "刷新率 400 Hz, X=-0.280, Y=0.041, Z=-9.945, |a|=9.949, 器件 3407882（Type 0x34@SPI:1）, error_count=0, clip=[0,0,0]/16；器件 ICM-45686 的发布调度未收录，按保守下限 160 Hz 判定（只抓严重掉速，未与标称率比对）",
+      "evidence": {
+        "kind": "accel",
+        "instance": 2,
+        "topic": "sensor_accel",
+        "metric": "|a|=9.949 m/s²（偏离 1 g 0.139 m/s²）",
+        "peerMode": "consistent",
+        "peerNote": "同板各实例一致",
+        "peerCount": 2,
+        "peers": [
+          {
+            "instance": 1,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          },
+          {
+            "instance": 2,
+            "ok": true,
+            "selfEvidence": false,
+            "text": ""
+          }
+        ],
+        "measurement": {
+          "measurementId": "meas-mxse8j3n-a-1s47ll",
+          "testSessionId": null,
+          "metric": "accel_sample",
+          "unit": "m/s²",
+          "source": "PX4_LISTENER",
+          "topic": "sensor_accel",
+          "instance": 2,
+          "deviceKey": "sensor_accel#2",
+          "deviceId": 3407882,
+          "samples": [
+            -0.28038,
+            0.04103,
+            -9.94506,
+            31.99351
+          ],
+          "sampleCount": 16,
+          "invalidSamples": 0,
+          "droppedSamples": null,
+          "firstTimestamp": null,
+          "lastTimestamp": null,
+          "durationMs": null,
+          "sampleRateHz": 400,
+          "ageSec": 0.011402,
+          "fetchedAtMs": 1797562392745,
+          "capturedAtMs": 1797562392755,
+          "continuity": null,
+          "policy": {
+            "maxAgeSec": 2,
+            "minSamples": 8,
+            "minDurationMs": null,
+            "minRateHz": null,
+            "requiredValues": 3,
+            "source": "EMPIRICAL",
+            "validationStatus": "UNVERIFIED"
+          },
+          "quality": {
+            "fresh": true,
+            "complete": true,
+            "identityVerified": null,
+            "sufficient": true
+          },
+          "qualityStatus": "VALID",
+          "qualityChecks": [
+            {
+              "id": "freshness",
+              "ok": true,
+              "detail": "数据年龄 0.01s ≤ 上限 2s"
+            },
+            {
+              "id": "completeness",
+              "ok": true,
+              "detail": "有效值 4 ≥ 需求 3"
+            },
+            {
+              "id": "validity",
+              "ok": true,
+              "detail": "无非法样本"
+            },
+            {
+              "id": "identity",
+              "ok": null,
+              "detail": "未提供预期身份或样本无 device_id，身份未验证（不裁决）"
+            },
+            {
+              "id": "continuity",
+              "ok": null,
+              "detail": "无时间序列（单快照或平台未提供），不裁决"
+            },
+            {
+              "id": "sufficiency",
+              "ok": true,
+              "detail": "样本数 16 ≥ 下限 8"
+            },
+            {
+              "id": "rate",
+              "ok": null,
+              "detail": "采样率 400.0 Hz（源 PX4_LISTENER），无下限不裁决"
+            },
+            {
+              "id": "anomalyStats",
+              "ok": true,
+              "detail": "无效样本 0、丢弃 未提供、断流 未提供"
+            }
+          ],
+          "qualityReasons": []
+        }
+      }
+    },
+    {
+      "id": "baro:0",
+      "group": "气压计",
+      "name": "气压 #1（BMP388）",
+      "status": "PASS",
+      "duration": 0.0937000000178814,
+      "detail": "刷新率 23 Hz, 1020.24 hPa, Temp: 32.50 C",
+      "evidence": {
+        "kind": "baro",
+        "instance": 0,
+        "topic": "sensor_baro",
+        "metric": "102023.9 Pa",
+        "peerMode": "single",
+        "peerNote": "气压计仅一路，无同板对照",
+        "peerCount": 0,
+        "peers": [],
+        "measurement": {
+          "measurementId": "meas-mxse8j6d-b-4ljfmv",
+          "testSessionId": null,
+          "metric": "pressure",
+          "unit": "Pa",
+          "source": "PX4_LISTENER",
+          "topic": "sensor_baro",
+          "instance": 0,
+          "deviceKey": "sensor_baro#0",
+          "deviceId": 6780433,
+          "samples": [
+            102023.85156,
+            32.5
+          ],
+          "sampleCount": null,
+          "invalidSamples": 0,
+          "droppedSamples": null,
+          "firstTimestamp": null,
+          "lastTimestamp": null,
+          "durationMs": null,
+          "sampleRateHz": 23,
+          "ageSec": 0.023049,
+          "fetchedAtMs": 1797562392852,
+          "capturedAtMs": 1797562392853,
+          "continuity": null,
+          "policy": {
+            "maxAgeSec": 0.2,
+            "minSamples": null,
+            "minDurationMs": null,
+            "minRateHz": null,
+            "requiredValues": 1,
+            "source": "EMPIRICAL",
+            "validationStatus": "UNVERIFIED"
+          },
+          "quality": {
+            "fresh": true,
+            "complete": true,
+            "identityVerified": null,
+            "sufficient": null
+          },
+          "qualityStatus": "VALID",
+          "qualityChecks": [
+            {
+              "id": "freshness",
+              "ok": true,
+              "detail": "数据年龄 0.02s ≤ 上限 0.2s"
+            },
+            {
+              "id": "completeness",
+              "ok": true,
+              "detail": "有效值 2 ≥ 需求 1"
+            },
+            {
+              "id": "validity",
+              "ok": true,
+              "detail": "无非法样本"
+            },
+            {
+              "id": "identity",
+              "ok": null,
+              "detail": "未提供预期身份或样本无 device_id，身份未验证（不裁决）"
+            },
+            {
+              "id": "continuity",
+              "ok": null,
+              "detail": "无时间序列（单快照或平台未提供），不裁决"
+            },
+            {
+              "id": "sufficiency",
+              "ok": null,
+              "detail": "平台未提供样本数/时长，充足性不裁决"
+            },
+            {
+              "id": "rate",
+              "ok": null,
+              "detail": "采样率 23.0 Hz（源 PX4_LISTENER），无下限不裁决"
+            },
+            {
+              "id": "anomalyStats",
+              "ok": true,
+              "detail": "无效样本 0、丢弃 未提供、断流 未提供"
+            }
+          ],
+          "qualityReasons": []
+        }
+      }
+    },
+    {
+      "id": "storage:fram",
+      "group": "存储器",
+      "name": "FRAM (FMU) 读通路",
+      "status": "PASS",
+      "duration": 0.1872999999821186,
+      "detail": "逐 128 字节块读满全部分区、字节数与几何一致，FRAM 读通路正常（params:32768B）；写通路见「FRAM 写通路自检」项",
+      "evidence": {}
+    },
+    {
+      "id": "storage:param",
+      "group": "存储器",
+      "name": "参数区可读性 (bsondump)",
+      "status": "PASS",
+      "duration": 0.17319999998807908,
+      "detail": "FRAM 参数包可完整解析（33 个节点 / 710 字节，与文档头一致）——开机参数由 FRAM 自行加载；启动段已被运行期日志冲掉，本次开机 import 状态未知（以本项现场读回为准）",
+      "evidence": {}
+    },
+    {
+      "id": "storage:base",
+      "group": "存储器",
+      "name": "BASE 板 EEPROM",
+      "status": "PASS",
+      "duration": 0.3249000000059605,
+      "detail": "器件在总线上应答正常，全分区读取字节数校验通过（mft_ver:7936B, net:256B）；本项只读，未覆盖写通路",
+      "evidence": {}
+    },
+    {
+      "id": "storage:imu",
+      "group": "存储器",
+      "name": "IMU 板 EEPROM",
+      "status": "FAIL",
+      "duration": 0.09569999998807907,
+      "detail": "分区不完整（读到 无，缺少 caldata,mft_rev,id，器件应答但驱动初始化不完整）（readtest 原样输出：[1] mtd readtest -i 2；[2] readtest OK；[3] nsh> 0� \u00020）",
+      "evidence": {}
+    },
+    {
+      "id": "storage:sd",
+      "group": "存储器",
+      "name": "SD 卡",
+      "status": "PASS",
+      "duration": 1.231,
+      "detail": "新建写/覆盖写/读回全通过（容量 28.8 GiB）",
+      "evidence": {}
+    },
+    {
+      "id": "hardware:io",
+      "group": "硬件检测",
+      "name": "IO 协处理器",
+      "status": "PASS",
+      "duration": 0.1867999999821186,
+      "detail": "IO 固件版本/CRC 读回成功、IO 侧初始化完成、FMU 侧接口建立，FMU<->IO 链路双向通（protocol=5 hardware=2 bootloader=3 IO_FW_CRC=0x6603896e）",
+      "evidence": {}
+    },
+    {
+      "id": "hardware:phy",
+      "group": "硬件检测",
+      "name": "以太网 PHY",
+      "status": "WARN",
+      "duration": 0.09880000001192094,
+      "detail": "以太网驱动已注册、MAC 有效（b2:b3:1c:92:54:8e），但链路 DOWN（网线未接）；本项只能证明接口已注册，未验证 PHY 物理收发，需连接网线并执行 ping/链路测试后确认",
+      "evidence": {}
+    }
+  ]
+}
