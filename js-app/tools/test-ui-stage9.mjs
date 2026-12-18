@@ -59,6 +59,8 @@ has(flash, 'createFlashView', '固件烧录页实现仍可访问');
 has(flash, 'dfuLaneCard', 'DFU 烧录通道仍挂载');
 has(flash, 'serialLaneCard', '串口烧录通道仍挂载');
 has(flash, 'stlinkLaneCard', 'ST-LINK 烧录通道仍挂载');
+has(flash, 'stlinkProbeStarted', 'ST-LINK 探测采用延迟初始化');
+has(flash, 'if (!stlinkProbeStarted)', '仅进入固件页时启动只读探测');
 has(lightCss, 'html[data-theme="light"]', '浅色主题覆盖仍保留');
 has(css, '@media', '响应式布局断点仍保留');
 
