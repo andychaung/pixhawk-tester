@@ -249,3 +249,18 @@ FRAM 写入路径未在本机执行（仅测取消与离线回归）。
 - JSON 证据 summary 新增计划总数、已选择数、ERROR、未知状态及总体 verdict，继续保留 NOT_RUN 与 NOT_SELECTED 的独立语义。
 - 本项只修正报告表达与证据汇总，不删除检测项、不调整默认勾选、不改变执行逻辑。SD 卡与 FRAM 读取默认勾选，FRAM 写入仍默认关闭。
 - 本轮仅进行静态源码维护与远端复读，未运行测试、构建、Electron、CI、硬件检测或故障注入。正式产线状态仍为 **NOT RELEASED**。
+
+## 二十一、检测证据不足与环境依赖判定边界整改（2026-12-18）
+
+本阶段按“证据不足不得伪装为硬件通过，也不得无依据判硬件故障”的原则，复核 PX4/ArduPilot 检测路径并完成以下静态修正：
+
+- **启动日志 / IO / Ethernet：** dmesg 为空或过短改为 WARN；IO 版本/CRC 无法解析、初始化字段缺失或值未知改为 WARN；只有明确的初始化失败、FMU↔IO 接口失败或 PWM 告警仍判 FAIL。Ethernet 输出缺少 MAC 字段改为 WARN，明确非法 MAC 仍判 FAIL。
+- **GPS / 气压计 / 电池：** uORB 已发布但 listener 快照未取得时按 SKIP/待复测；GPS 低发布率或数据过期、电池电压字段缺失/数据过期/低电压改为 WARN，不把链路、采样、外部供电条件不明直接归为器件损坏。明确 NaN/Inf 等无效读数仍按原异常判据处理。
+- **多电池逐实例：** registry 将 battery 实例号传入检测函数，检测函数按该实例读取，不再让多个电池检测项重复返回首个有效实例的结果。
+- **存储：** FRAM/EEPROM readtest 命令不支持或输出不可识别改为 WARN；FRAM 写前快照不可用时禁止盲写并标记未执行写入；param save 无输出表示写入结果未确认而非直接判 FRAM 故障。SD 检测发生未分类异常时改为 WARN，仍进入临时文件清理流程。
+- **CAN / ArduPilot：** CAN 未使能、参数/状态不可读、模块未运行、计数缺失或无收发活动改为 WARN；单接口不满足双接口环回条件为 SKIP；已观测到部分方向收发但方向矩阵不完整仍为 FAIL。ArduPilot 未收到 STATUSTEXT 时改为 WARN，不再将缺少开机文本证据报告为 PASS。
+- 未删除检测项目，未改变默认勾选。SD 卡与 FRAM 读取默认勾选；FRAM 持久化写入默认关闭且原授权/确认/审计保护不变。GPS、电池、Ethernet、CAN、动态姿态及治具相关项目继续保留，环境依赖项目不默认执行。
+
+**本阶段静态复核边界：** 已复核 `hardware.js`、`sensors.js`、`memory.js`、`registry.js`、`can.js`、`ap-tests.js`、`test-runner.js`、`data-quality.js` 与报告状态汇总路径，并远端复读本阶段修改文件。没有运行测试、构建、Electron、CI、硬件检测或故障注入；这不是运行验收或正式放行。用户后续统一打包验证后，仍需完成对应自动化回归与实机环境验证。
+
+**放行决定不变：NOT RELEASED FOR PRODUCTION。** 本阶段未新增固件烧录、升级或刷机能力；未开展密钥、签名或验签工作。
