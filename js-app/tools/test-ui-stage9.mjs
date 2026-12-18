@@ -55,6 +55,8 @@ has(report, 'levelCard(report.levels.levels.basic', '基础级独立呈现');
 has(report, 'levelCard(report.levels.levels.deep', '深度级独立呈现');
 has(report, 'levelCard(report.levels.levels.dynamic', '高级级独立呈现');
 has(report, '摘要', '失败/警告/未完成摘要（13.5-3）');
+has(report, 'report-device-grid', '报告首屏展示设备/固件/Profile/判据摘要');
+has(report, 'SKIP', '报告摘要区分跳过与通过');
 ok(report.includes("h('details'") || report.includes('<details'), '单项证据可展开（13.5-4）');
 has(report, '未采集', '缺失字段 UI 标记未采集');
 ok(/导出 JSON/.test(report) && /导出 HTML/.test(report), '双格式导出按钮');
@@ -125,6 +127,7 @@ has(css, '.report-item', '报告单项展开样式');
 has(css, '.device-overview', '设备总览卡片样式');
 has(css, '.stat.error', 'ERROR 计数样式');
 has(css, '.manual-review-form', '人工复核表单样式');
+has(css, '.report-device-grid', '报告设备元数据网格样式');
 
 console.log(`\nui-stage9: 通过 ${pass} / 失败 ${fail}`);
 process.exit(fail ? 1 : 0);
