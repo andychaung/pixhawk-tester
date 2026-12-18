@@ -899,8 +899,6 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       errorCountReset = true;
       warns.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量不可判定`);
     }
-  } else if (!state?.apTelemetry && errorCountBaseline !== null && errorCountBaseline !== undefined) {
-    // Counter not echoed in the second sample: record as unevaluated, not as a failure.
   }
 
   const evidence = {
@@ -944,7 +942,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (qGate) {
     const content = [...fails, ...warns, ...notes];
     return {
-      name, status: qGate.status, device: devModel, evidence,
+      name, status: warns.length && qGate.status === PASS ? WARN : qGate.status, device: devModel, evidence,
       detail: `${devLead}${qGate.detail}${content.length ? `；内容判据：${content.join('；')}` : ''}`,
     };
   }
