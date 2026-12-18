@@ -226,10 +226,10 @@ console.log('— 报告封印（12.4-3 哈希识别修改） —');
   await sealReport(r);
   ok(/^[0-99a-f]{64}$|^[0-9a-f]{64}$/.test(r.hashes.reportSha256), '报告 SHA-256 存在');
   eq((await verifySealedReport(r)).status, 'VERIFIED', '封印后报告摘要可验证');
-  const sealedAt = r.hashes.sealedAt;
+  const originalDigest = r.hashes.reportSha256;
   await sealReport(r);
   eq((await verifySealedReport(r)).status, 'VERIFIED', '重复封印保持幂等且可验证');
-  eq(r.hashes.sealedAt !== sealedAt, true, '重复封印更新时间戳但不改变摘要范围');
+  eq(r.hashes.reportSha256, originalDigest, '重复封印不把旧摘要纳入新摘要');
   const again = await sealReport(buildReport(session, fullResults, fullState, fullOpts));
   eq(again.hashes.reportSha256, r.hashes.reportSha256, '同内容同哈希（可复算）');
   const tampered = buildReport(session, fullResults, fullState, fullOpts);
@@ -240,6 +240,8 @@ console.log('— 报告封印（12.4-3 哈希识别修改） —');
   eq((await verifySealedReport(changedAfterSeal)).status, 'INTEGRITY_MISMATCH', '封印后修改内容会被验证器检出');
   eq((await verifySealedReport({ ...r, hashes: { algorithm: 'SHA-1', reportSha256: 'abc' } })).status,
     'INVALID_INTEGRITY_METADATA', '不支持的摘要算法或格式明确拒绝');
+  eq((await verifySealedReport({ ...r, hashes: { ...r.hashes, scope: 'untrusted-scope' } })).status,
+    'INVALID_INTEGRITY_METADATA', '未知摘要范围明确拒绝');
   eq((await verifySealedReport({})).status, 'UNSEALED', '未封印报告不伪装成已验证');
 }
 
