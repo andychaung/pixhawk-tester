@@ -28,7 +28,7 @@ ok(report.includes('snapshot?.planItems ?? sourceState.lastPlan?.items ?? null')
   '报告聚合使用同一轮检测计划');
 ok(basic.includes('ctx.lastReportSnapshot = {'),
   '检测结束时保存独立报告快照');
-ok((basic.match(/persistReportSnapshot\\(\\);/g) || []).length >= 2,
+ok((basic.match(/persistReportSnapshot\(\);/g) || []).length >= 2,
   '整轮检测结束与单项复测后都刷新报告快照');
 ok(session.includes('lastReportSnapshot: null'),
   '共享会话容器持有跨连接报告快照');
