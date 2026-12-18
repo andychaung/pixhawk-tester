@@ -80,6 +80,17 @@ export async function verifyEvidenceJson(source) {
   if (typeof payload.generatedAt !== 'string' || !payload.generatedAt) structuralErrors.push('generatedAt 缺失');
   if (!Array.isArray(payload.items)) structuralErrors.push('items 必须为数组');
   if (!payload.summary || typeof payload.summary !== 'object' || Array.isArray(payload.summary)) structuralErrors.push('summary 必须为对象');
+  if (Array.isArray(payload.items)) {
+    payload.items.forEach((item, index) => {
+      if (!item || typeof item !== 'object' || typeof item.id !== 'string' || typeof item.status !== 'string') {
+        structuralErrors.push(`items[${index}] 缺少有效 id/status`);
+      }
+    });
+  }
+  if (payload.summary && Number.isInteger(payload.summary.total)
+    && Array.isArray(payload.items) && payload.summary.total !== payload.items.length) {
+    structuralErrors.push('summary.total 与 items 数量不一致');
+  }
   if (structuralErrors.length) {
     return { status: 'INVALID_STRUCTURE', verified: false, message: structuralErrors.join('；'), structuralErrors };
   }
