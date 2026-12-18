@@ -79,12 +79,23 @@ async function waitCdp(timeoutMs = 20000) {
 }
 
 /** 等页面加载完成：导航期间 evaluate 会被丢弃，必须等 document.readyState=complete */
-async function waitPageReady(ws, attempts = 25) {
+async function waitPageReady(ws, attempts = 60) {
   for (let i = 0; i < attempts; i++) {
     try {
-      const r = await cdpEvaluate(ws, 'document.readyState', 2500);
-      if (r?.value === 'complete' || r?.value === 'interactive') return r.value;
-    } catch (_) { /* 导航中重试 */ }
+      const r = await cdpEvaluate(ws, `({
+        readyState: document.readyState,
+        appReady: Boolean(
+          document.querySelector('#view-basic .device-overview')
+          && document.querySelector('#view-advanced .adv-card')
+          && document.querySelector('#view-flash .flash-view')
+          && [...document.querySelectorAll('#view-report button')].some((node) => node.textContent.includes('导出 JSON'))
+        )
+      })`, 2500);
+      if (r?.value?.appReady
+        && (r.value.readyState === 'complete' || r.value.readyState === 'interactive')) {
+        return r.value.readyState;
+      }
+    } catch (_) { /* 导航中或视图模块仍在挂载时重试 */ }
     await sleep(400);
   }
   return null;
