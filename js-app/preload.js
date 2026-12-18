@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('native', {
   pickFile: (options) => ipcRenderer.invoke('file:pick', options),
   readFile: (filePath) => ipcRenderer.invoke('file:read', filePath),
   saveReport: (payload) => ipcRenderer.invoke('report:save', payload),
+  evidenceSigningStatus: () => ipcRenderer.invoke('evidence:signing-status'),
   ping: (host) => ipcRenderer.invoke('net:ping', host),
   appInfo: () => ipcRenderer.invoke('app:info'),
   openDevTools: () => ipcRenderer.invoke('app:open-devtools'),
