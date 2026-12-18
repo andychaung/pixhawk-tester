@@ -8,7 +8,7 @@
 import { createSession, endSession, isOpen } from '../app/core/test-session.js';
 import { createEvidenceStore, canonicalJson, sha256Hex } from '../app/core/evidence-store.js';
 import { REPORT_SCHEMA, REPORT_REQUIRED_FIELDS, validateReport, ITEM_STATUSES } from '../app/core/report-schema.js';
-import { buildReport, sealReport, buildReportHtml } from '../app/core/report-builder.js';
+import { buildReport, sealReport, verifySealedReport, buildReportHtml } from '../app/core/report-builder.js';
 import { createHistory, recordAttempt } from '../app/core/recheck-policy.js';
 import { sealEvidencePayload, verifyEvidenceJson } from '../app/core/evidence-integrity.js';
 
@@ -211,6 +211,7 @@ console.log('— 缺失数据明确标记（12.4-5） —');
   ok(minimal.missingFields.includes('fixtures'), 'fixtures 缺失被标记');
   ok(minimal.missingFields.includes('profileThreshold.thresholdVersion'), '阈值版本缺失被标记');
   eq(minimal.board.model, null, '缺失字段值为 null（不虚构）');
+  ok(minimal.missingFields.includes('executionPlan'), '缺少执行计划时明确标记不可区分未选择/未执行');
   const issues = validateReport(minimal);
   eq(issues, [], '缺失版报告结构仍合格');
 }
@@ -224,12 +225,22 @@ console.log('— 报告封印（12.4-3 哈希识别修改） —');
   const r = buildReport(session, fullResults, fullState, fullOpts);
   await sealReport(r);
   ok(/^[0-99a-f]{64}$|^[0-9a-f]{64}$/.test(r.hashes.reportSha256), '报告 SHA-256 存在');
+  eq((await verifySealedReport(r)).status, 'VERIFIED', '封印后报告摘要可验证');
+  const sealedAt = r.hashes.sealedAt;
+  await sealReport(r);
+  eq((await verifySealedReport(r)).status, 'VERIFIED', '重复封印保持幂等且可验证');
+  eq(r.hashes.sealedAt !== sealedAt, true, '重复封印更新时间戳但不改变摘要范围');
   const again = await sealReport(buildReport(session, fullResults, fullState, fullOpts));
   eq(again.hashes.reportSha256, r.hashes.reportSha256, '同内容同哈希（可复算）');
   const tampered = buildReport(session, fullResults, fullState, fullOpts);
   tampered.items[0].status = 'FAIL';
   await sealReport(tampered);
   ok(tampered.hashes.reportSha256 !== r.hashes.reportSha256, '篡改后哈希变化（可识别）');
+  const changedAfterSeal = { ...r, items: r.items.map((it, i) => i ? it : { ...it, status: 'FAIL' }) };
+  eq((await verifySealedReport(changedAfterSeal)).status, 'INTEGRITY_MISMATCH', '封印后修改内容会被验证器检出');
+  eq((await verifySealedReport({ ...r, hashes: { algorithm: 'SHA-1', reportSha256: 'abc' } })).status,
+    'INVALID_INTEGRITY_METADATA', '不支持的摘要算法或格式明确拒绝');
+  eq((await verifySealedReport({})).status, 'UNSEALED', '未封印报告不伪装成已验证');
 }
 
 console.log('— HTML 报告（12.3 用户可读、与 JSON 同源） —');
