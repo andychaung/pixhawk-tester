@@ -800,7 +800,9 @@ export async function testApKeyParams(conn, state) {
     name,
     status: PASS,
     detail: `关键参数齐全且取值合法：${known}`
-      + (optionalMissing.length ? `（版本可选参数缺 ${optionalMissing.join('、')}，不影响）` : ''),
+      + (optionalMissing.length ? `（版本可选参数缺 ${optionalMissing.join('、')}，不影响）` : '')
+      + '；INS_*_ID 为固件侧器件身份线索（驱动注册 dev id，计划 5.1 辅助核对换件/错装），'
+      + '参数在册≠物理在位证明——物理确认需板端脚本或外部治具',
     evidence: { known, optionalMissing },
   };
 }
@@ -950,7 +952,11 @@ export async function testApSensorBits(conn, state) {
   const presentList = sensorBits(present);
   const enabledList = sensorBits(enabled);
   const cls = classifySensorBits({ present, enabled, health });
-  const head = `固件自报在位 ${presentList.join('、') || '无'}；已启用 ${enabledList.join('、') || '无'}`;
+  // REM-05（计划 5.1-4/5）：软件报告与物理证据分层——SYS_STATUS 位是固件自报的
+  // 软件状态，不是物理器件身份；协议不提供实例数，物理在位需板端脚本或外部治具。
+  const head = `固件自报在位 ${presentList.join('、') || '无'}；已启用 ${enabledList.join('、') || '无'}`
+    + '（证据分层：以上为固件自报的软件报告状态，非物理器件身份；ArduPilot 协议不提供实例数，'
+    + '物理在位需板端脚本或外部治具确认）';
 
   if (!presentList.length) {
     return {
@@ -1307,7 +1313,8 @@ export async function testApCan(conn, state) {
   return {
     name,
     status: WARN,
-    detail: `CAN 有帧在收：${t.can.length} 帧（总线 ${buses.join('/') || '?'}）——只证明 MAVLink 转发通道有数据；未验证控制器收发、物理总线或双向环回，不能判 CAN 硬件通过`,
+    detail: `CAN 有帧在收：${t.can.length} 帧（总线 ${buses.join('/') || '?'}）——只证明 MAVLink 转发通道有数据；未验证控制器收发、物理总线或双向环回，不能判 CAN 硬件通过`
+      + '（证据分层 L1=仅 MAVLink 消息观察；L2 控制器/驱动状态、L3 收发器与物理总线均未验证，需 AP 侧诊断或外部治具）',
     evidence: { frames: t.can.length, buses },
   };
 }

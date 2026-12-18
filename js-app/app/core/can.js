@@ -106,7 +106,8 @@ function verdict(v, note = '') {
   if (v.fullyOk) {
     const hint = v.totalErr > 0 ? `；存在错误计数 ${v.totalErr}（冗余发送相位重叠，不作判据）` : '';
     return { name: CAN_RESULT_NAME, status: PASS,
-      detail: `双向环回正常：每个端口都有发送且收到对端帧（方向矩阵全覆盖）${hint} (${v.detail})${note}` };
+      detail: `双向环回正常：每个端口都有发送且收到对端帧（方向矩阵全覆盖）${hint} (${v.detail})${note}`
+        + '；证据分层：L2 控制器收发与跳线段通路已证，L3 总线电平/终端电阻/长线质量需外部治具（示波器等）确认' };
   }
   if (v.totalRx > 0) {
     // P0-06：单向/部分方向环通必须判失败并给出方向矩阵，不得用单向回环判通过（计划 7）
