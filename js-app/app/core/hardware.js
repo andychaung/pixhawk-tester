@@ -76,7 +76,7 @@ export async function testIo(conn) {
 }
 
 export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
-  const name = '以太网 PHY';
+  const name = '以太网接口';
   const out = await conn.sendNshCommand('ifconfig eth0', { timeout: 4.0, maxRetries: 1 });
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
