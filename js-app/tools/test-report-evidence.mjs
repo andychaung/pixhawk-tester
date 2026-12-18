@@ -275,6 +275,19 @@ console.log('— evidence@1 兼容性与完整性（版本/结构/篡改） —'
   eq(legacyResult.status, 'LEGACY_UNVERIFIED', '旧版无摘要报告仍可读取但明确未验证');
   eq(legacyResult.readable, true, '旧版报告可读取');
 
+  const oldScopeBody = { ...base };
+  const oldScopeDigest = await sha256Hex(JSON.stringify(oldScopeBody));
+  const oldScopeText = JSON.stringify({
+    ...oldScopeBody,
+    integrity: {
+      algorithm: 'SHA-256',
+      scope: 'JSON.stringify(payload_without_integrity)',
+      digest: oldScopeDigest,
+    },
+  });
+  eq((await verifyEvidenceJson(oldScopeText)).status, 'VERIFIED',
+    '旧版 insertion-order 摘要格式继续兼容读取');
+
   const unknown = { ...base, schemaExtensions: [...base.schemaExtensions, 'future-extension@9'] };
   const unknownResult = await verifyEvidenceJson(await sealEvidencePayload(unknown));
   eq(unknownResult.status, 'VERIFIED_WITH_UNKNOWN_EXTENSIONS', '未知扩展不阻断摘要验证');
