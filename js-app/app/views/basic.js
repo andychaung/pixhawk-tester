@@ -911,6 +911,8 @@ export function createBasicView(root) {
     } finally {
       currentId = null;
       endSession(ctx.state.reportSession);
+      // Freeze the exact operator selection and terminal states for downstream JSON/HTML reports.
+      ctx.state.lastExecutionPlan = executionPlanSnapshot();
       setRunningUI(false);
       progressBar.style.width = `${Math.round((done / Math.max(ids.length, 1)) * 100)}%`;
       progressText.textContent = `${done} / ${ids.length}`;
