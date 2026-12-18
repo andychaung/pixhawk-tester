@@ -78,11 +78,11 @@ console.log('— 盲写保护：写前快照不健康 → 绝不执行 param sav
   eq(r.evidence.phase, 'snapshot', '阶段标记停在 snapshot');
 }
 
-console.log('— 快照缺失：bsondump 无输出/不可用 → 不写 —');
+console.log('— 快照缺失：bsondump 无输出 FAIL；命令不可用 WARN；均不写 —');
 {
   const c1 = mockConn({ bson: '' });
   const r1 = await testFramWriteRoundtrip(c1);
-  eq(r1.status, WARN, '无输出 → WARN（写前证据缺失，不判 FRAM 故障且不盲写）');
+  eq(r1.status, FAIL, '无输出 → FAIL（master 默认必测项无有效快照）');
   eq(c1.calls.save, 0, '无输出不盲写');
   const c2 = mockConn({ bson: 'bsondump: command not found' });
   const r2 = await testFramWriteRoundtrip(c2);
@@ -116,7 +116,7 @@ console.log('— param save 报错 → FAIL 且失败行入档 —');
   ok(Array.isArray(r.evidence.saveFailedLines) && r.evidence.saveFailedLines.length === 1, '失败行入档');
 }
 
-console.log('— 静态：默认关闭 + 二次确认 + 授权日志 + 执行顺序（计划①~⑧）—');
+console.log('— 静态：master 默认选择 + 独立二次确认 + 授权日志 + 执行顺序（计划①~⑧）—');
 {
   const here = dirname(fileURLToPath(import.meta.url));
   const regSrc = readFileSync(join(here, '..', 'app', 'core', 'registry.js'), 'utf8');
