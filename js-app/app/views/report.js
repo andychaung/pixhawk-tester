@@ -206,6 +206,18 @@ export function createReportView(root) {
       levelCard(report.levels.levels.basic),
       levelCard(report.levels.levels.deep),
       levelCard(report.levels.levels.dynamic)));
+    body.append(h('div', { class: 'report-device-grid' },
+      ...[
+        ['固件', report.firmwareEnv?.firmwareVersion || report.platform || '未采集'],
+        ['板型', report.board?.model || '未采集'],
+        ['硬件版本', report.board?.hwVersion ? JSON.stringify(report.board.hwVersion) : '未采集'],
+        ['Profile', report.profileThreshold?.profileId || '未匹配/未确认'],
+        ['Profile 版本', report.profileThreshold?.profileVersion || '未采集'],
+        ['判据版本', report.profileThreshold?.judgeStamp || report.judgement?.ruleStamp || '未采集'],
+        ['设备身份实例', String(report.sensorIdentity?.total ?? 0)],
+        ['执行计划项', String(report.executionPlan?.length ?? 0)],
+      ].map(([label, value]) => h('div', { class: 'report-device-cell' },
+        h('small', { text: label }), h('b', { text: value })))));
     if (report.levels.fullCompletion === false) {
       body.append(h('div', { class: 'inv-banner',
         text: `不能宣称全项目完成：${report.levels.fullCompletionReason}` }));
@@ -222,6 +234,7 @@ export function createReportView(root) {
       fails.length ? `失败 ${fails.length} 项：${fails.map((i) => i.name).join('、')}` : '',
       errs.length ? `检测错误 ${errs.length} 项：${errs.map((i) => i.name).join('、')}（程序状态，非硬件故障）` : '',
       warns.length ? `警告 ${warns.length} 项：${warns.map((i) => i.name).join('、')}` : '',
+      (report.statistics?.byStatus?.SKIP || 0) ? `跳过 ${report.statistics.byStatus.SKIP} 项（不适用/未满足条件，非通过）` : '',
       unrun.length ? `未完成（必需项未执行）：${unrun.join('、')}` : '',
     ].filter(Boolean);
     body.append(h('div', { class: 'summary-box' },
