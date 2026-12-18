@@ -716,18 +716,38 @@ async function fetchParams(t, conn, timeoutMs) {
     return { error: err?.message || String(err), received: [], declared: t.paramCount ?? null, requestAt };
   }
   await t.waitFor((x) => x.paramCount && x.params.size >= x.paramCount, timeoutMs);
-  const received = [...t.params.entries()]
+  const declared = t.paramCount;
+  const collect = () => [...t.params.entries()]
     .filter(([, p]) => (p.lastAt || 0) >= requestAt)
     .map(([id, p]) => ({ id, ...p }));
-  const declared = t.paramCount;
-  const indexes = new Set(received.map((p) => p.index).filter(Number.isInteger)
-    .filter((i) => i >= 0 && Number.isInteger(declared) && i < declared));
-  const indexedCount = received.filter((p) => Number.isInteger(p.index)).length;
-  const indexMetadataComplete = indexedCount === received.length && received.length > 0;
-  const missingIndexes = Number.isInteger(declared) && declared > 0 && indexedCount > 0
-    ? Array.from({ length: declared }, (_, i) => i).filter((i) => !indexes.has(i))
-    : null;
-  return { received, declared, requestAt, indexes: [...indexes].sort((a, b) => a - b), missingIndexes, indexMetadataComplete };
+  const summarize = (received) => {
+    const indexes = new Set(received.map((p) => p.index).filter(Number.isInteger)
+      .filter((i) => i >= 0 && Number.isInteger(declared) && i < declared));
+    const indexedCount = received.filter((p) => Number.isInteger(p.index)).length;
+    const indexMetadataComplete = indexedCount === received.length && received.length > 0;
+    const missingIndexes = Number.isInteger(declared) && declared > 0 && indexedCount > 0
+      ? Array.from({ length: declared }, (_, i) => i).filter((i) => !indexes.has(i))
+      : null;
+    return { received, indexes: [...indexes].sort((a, b) => a - b), missingIndexes, indexMetadataComplete };
+  };
+  let summary = summarize(collect());
+  const repairLimit = 16;
+  const repairIndexes = (summary.missingIndexes || []).slice(0, repairLimit);
+  const repaired = [];
+  if (typeof conn.readParamIndex === 'function') {
+    for (const index of repairIndexes) {
+      try {
+        const msg = await conn.readParamIndex(index, 700);
+        if (msg && Number(msg.fields?.param_index) === index) repaired.push(index);
+      } catch (_) { /* 单槽位请求失败保留缺项，不归因硬件故障 */ }
+    }
+    summary = summarize(collect());
+  }
+  return {
+    ...summary, declared, requestAt, repairedIndexes: repaired,
+    repairAttempted: typeof conn.readParamIndex === 'function' ? repairIndexes.length : 0,
+    repairLimit,
+  };
 }
 
 export async function testApParams(conn, state) {
@@ -761,8 +781,9 @@ export async function testApParams(conn, state) {
       status: WARN,
       detail: `参数区尚未证明完整：收到 ${got} 项，固件声明 ${declared} 项`
         + (missing ? `；按 param_index 发现缺失索引 ${missing.length} 项（前 20 项：${missing.slice(0, 20).join(', ')}）` : (!r.indexMetadataComplete ? '；本轮部分 PARAM_VALUE 未提供有效 param_index，无法证明索引覆盖完整' : ''))
-        + '；当前仅完成缺项定位，未自动补读（连接层尚无已确认的 PARAM_REQUEST_READ API）；可能是链路丢包/等待不足，不直接判存储器硬件故障',
-      evidence: { received: got, declared, indexedCount: r.indexes?.length || 0, indexMetadataComplete: r.indexMetadataComplete, missingIndexes: missing, completenessVerified: false },
+        + (r.repairAttempted ? `；已按索引尝试补读 ${r.repairAttempted} 项，成功补回 ${r.repairedIndexes.length} 项` : '；当前连接层未提供按索引补读能力')
+        + '；剩余缺项可能来自链路丢包/响应超时，不直接判存储器硬件故障',
+      evidence: { received: got, declared, indexedCount: r.indexes?.length || 0, indexMetadataComplete: r.indexMetadataComplete, missingIndexes: missing, repairedIndexes: r.repairedIndexes || [], repairAttempted: r.repairAttempted || 0, completenessVerified: false },
     };
   }
   if (declared && got > declared) {
