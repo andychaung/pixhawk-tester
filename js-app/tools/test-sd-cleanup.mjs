@@ -6,7 +6,7 @@
 // 判据不放宽：FAIL 语义与原实现一致；本套件只验证清理生命周期与不崩溃。
 
 import { testSdCard } from '../app/core/memory.js';
-import { PASS, WARN, FAIL, SKIP } from '../app/core/sensors.js';
+import { PASS, FAIL, SKIP } from '../app/core/sensors.js';
 
 let pass = 0;
 let fail = 0;
@@ -116,12 +116,13 @@ console.log('— 场景 4：校验失败（覆盖写后读回旧内容）→ FAI
   eq(hwdiag(c.files), [], '临时文件已删除');
 }
 
-console.log('— 场景 5：清理失败 → 明确 WARN，记录残留文件 —');
+console.log('— 场景 5：已确认清理失败 → FAIL，记录残留文件 —');
 {
   const c = makeConn({ rmBroken: true });
   const r = await testSdCard(c);
-  eqStatus(r, WARN, '读写正常但清理失败 → WARN（不伪装清理成功）');
-  ok(r.detail.includes('清理未确认'), '结论含清理未确认');
+  eqStatus(r, FAIL, '读写正常但已确认临时文件残留 → FAIL');
+  eq(r.cleanupStatus, 'FAIL', '清理子项明确 FAIL');
+  ok(r.detail.includes('清理失败'), '结论含清理失败');
   ok(r.detail.includes('.hwdiag_'), '记录了残留文件名');
   ok(hwdiag(c.files).length === 1, '残留文件被如实记录（未谎报删除）');
 }
