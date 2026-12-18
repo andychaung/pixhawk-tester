@@ -214,3 +214,16 @@
 - JSON 证据 summary 增加 planTotal、selected、error、unknown 和 verdict；未选择/未执行仍分别保留，不与通过项合并。
 - 该修复不改变任何检测项目、判据、默认勾选或执行流程；未勾选项目仍是未选择，不是失败。
 - 验证状态：静态源码复读；未运行测试、构建、Electron、CI 或硬件检测。正式产线状态仍为 **NOT RELEASED**。
+
+### SRC-P1-21：检测证据不足与环境前置条件的状态边界
+
+- 文件：`js-app/app/core/hardware.js`、`js-app/app/core/sensors.js`、`js-app/app/core/memory.js`、`js-app/app/core/registry.js`、`js-app/app/core/can.js`、`js-app/app/core/ap-tests.js`
+- 启动日志为空/过短、IO 状态响应缺字段或字段值不可识别、Ethernet 响应缺 MAC 字段时，不再仅因证据缺失判硬件 FAIL；明确报告初始化失败、接口未建立、PWM 告警或非法 MAC 等可识别故障仍保留 FAIL。
+- IO 状态字段缺失/未知时明确返回 WARN，不能因未发现显式 false 就落入 PASS。
+- GPS、气压计、电池在 uORB 已发布但 listener 快照未取到时按 SKIP/待复测处理；GPS 低发布率/过期数据、电池缺失电压字段/过期数据/低于有效电压下限按 WARN，不把链路、采样或外部供电条件不明直接归为模块损坏。明确 NaN/Inf 仍保留异常判定。
+- PX4 多电池项目将计划实例编号传入检测函数，逐项只检查对应 battery_status 实例，避免多个项目重复返回同一实例结果。
+- FRAM/EEPROM readtest 命令不支持或输出无法识别时改为 WARN；FRAM 写通路无法取得写前快照时不执行盲写并返回 WARN，param save 无输出时标记写入结果未确认；SD 检测抛出未分类异常时标记 WARN，仍执行清理流程。
+- CAN 环回的参数不可读、CAN 未使能、uavcan 状态不可读/未运行、计数缺失或无活动时改为 WARN；单接口不满足 CAN1↔CAN2 环回前置条件时 SKIP。已观测到部分方向收发但方向矩阵不完整仍 FAIL，完整双向矩阵仍 PASS。
+- ArduPilot 未收到 STATUSTEXT 时由 PASS 改为 WARN，避免把缺少开机自检文本证据表达为已验证。
+- 不删除任何检测项目，不改默认选择；SD 卡与 FRAM 读取保持默认勾选，FRAM 持久化写入保持默认关闭。外设/网络/CAN 依赖项仍由操作员在环境具备时手动选择。
+- 验证状态：仅源码静态审查、GitHub 远端复读与差异核对；未运行测试、构建、Electron、CI、硬件检测或故障注入。上述变更须由用户后续统一打包验证，正式产线状态仍为 **NOT RELEASED**。
