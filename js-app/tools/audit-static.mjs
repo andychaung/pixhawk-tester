@@ -142,7 +142,7 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
   ok(mem.includes("sendNshCommand('param save'"), 'FRAM 写通路的持久化命令被明确识别');
   ok(view.includes('async function confirmPersistentWrite(ids)')
     && /confirmPersistentWrite\(ids\)/.test(view)
-    && /confirmPersistentWrite\(ids\)/.test(view)
+    && /confirmPersistentWrite\(\[id\]\)/.test(view),
   '批量检测与单项复测均有操作员二次确认');
   ok(view.includes('未执行 param save'), '取消确认时记录未执行持久化写入');
 }
