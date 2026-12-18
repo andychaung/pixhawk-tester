@@ -176,7 +176,7 @@ console.log('— registry 必需性与 Profile 模式默认（6.3 前置口径�
   const lMag1 = legacy.items.find((i) => i.id === 'mag:1');
   eq(lMag1, undefined, '无 Profile：1 路磁只有 mag:0（旧行为）');
 
-  // Profile 模式：预期槽位默认全测且必需（必需项必须默认执行）
+  // Profile 模式：默认项目仍严格服从 master 固定清单
   const topo = {
     profileId: 'zettatree-v6x',
     gyro: 3, accel: 3, mag: 3, baro: 2, gps: 1, battery: 0,
@@ -184,8 +184,8 @@ console.log('— registry 必需性与 Profile 模式默认（6.3 前置口径�
   };
   const plan = buildPlan(topo);
   const mag1 = plan.items.find((i) => i.id === 'mag:1');
-  eq(mag1.default, true, 'Profile 模式：预期磁槽位默认执行（否则默认运行永远不完整）');
-  eq(mag1.required, true, 'Profile 模式：预期必需槽位 = 必需');
+  eq(mag1.default, false, 'Profile 模式：磁力计 #2 不进入 master 默认项目');
+  eq(mag1.required, false, 'Profile 模式：磁力计 #2 为可选项');
   const gps0 = plan.items.find((i) => i.id === 'gps:0');
   eq(gps0.required, false, 'GPS 可选（计划 6.3-6）');
   eq(gps0.default, false, 'GPS 默认不勾选（外接模块）');
