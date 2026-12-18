@@ -441,7 +441,7 @@ export async function testSdCard(conn) {
         detail: `${result.detail}；【清理注意】${note}` };
     }
   } else {
-    result = { ...result, cleanupStatus: 'PASS' };
+    result = { ...result, cleanupStatus: cardPresent ? 'PASS' : 'NOT_RUN' };
   }
   return result;
 }
