@@ -1,0 +1,31 @@
+﻿== 计划9.1 最终自动化验证 2026-12-18 12:00:06 ==
+SHA: 9f6d64dc726aab480da2ab6d90b95811525d851d
+branch: feature/v2.0.2-firmware-security
+
+-- [1/4] npm test（run-tests.mjs） --
+regression(P0): 通过 19 / 失败 0
+✔ test-regression.mjs
+
+=== 汇总：套件通过 31 / 失败 0（分组：unit, integration, regression）===
+exit=0
+
+-- [2/4] npm run test:hardware --
+hardware-matrix: 通过 57 / 失败 0
+✔ test-hardware-matrix.mjs
+
+=== 汇总：套件通过 1 / 失败 0（分组：hardware）===
+exit=0
+
+-- [3/4] node tools/smoke-electron-ipc.mjs --
+
+结论: PASS（仅限无硬件冒烟范围；2B-2 完整用例仍 NOT VERIFIED）
+证据: C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\docs\validation\stage2b\electron-ipc\smoke-2026-12-18-040045.json
+日志: C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\docs\validation\stage2b\electron-ipc\smoke-2026-12-18-040045.log
+exit=0
+
+-- [4/4] node tools/audit-static.mjs --
+
+static-audit(18.1): 通过 54 / 失败 0
+exit=0
+
+== 退出码汇总: npm_test=0 hardware=0 smoke=0 audit=0 ==
