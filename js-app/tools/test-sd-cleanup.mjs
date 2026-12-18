@@ -80,10 +80,12 @@ console.log('— 场景 1：正常写入 → PASS，临时文件删除 —');
   ok(!r.detail.includes('清理未确认'), '无清理告警');
 }
 
-console.log('— 场景 1b：容量低于 master 7 GiB 下限 → WARN —');
+console.log('— 场景 1b：小容量介质读写正常 → PASS（容量只记录，不设门槛）—');
 {
   const r = await testSdCard(makeConn({ lowCapacity: true }));
-  eqStatus(r, WARN, '4 GiB SD 卡低于 master 7 GiB 下限 → WARN');
+  eqStatus(r, PASS, '4 GiB SD 卡读写验证正常 → PASS，不设置官方未规定的容量下限');
+  ok(r.detail.includes('容量 4.0 GiB'), '报告保留实测容量');
+  ok(!r.detail.includes('低于') && !r.detail.includes('下限'), '报告不再输出虚构的容量规格限制');
 }
 
 console.log('— 场景 2：写入失败 → FAIL，仍尝试删除 —');
