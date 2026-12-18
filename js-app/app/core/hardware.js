@@ -56,7 +56,7 @@ export async function testIo(conn) {
   }
   const [, protocol, hardware, bootloader, crc] = m;
   const flag = (key) => {
-    const mm = new RegExp(`${key}:\\s*(\\w+)`).exec(clean);
+    const mm = new RegExp(`${key}:\s*(\\w+)`).exec(clean);
     return mm ? mm[1] : null;
   };
   const initOk = flag('status_init_ok');
@@ -95,7 +95,7 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
     return { name, status: FAIL, detail: `eth0 不存在（以太网驱动已注册但接口没起来`
       + `，启动日志关键词: ${kw.join(', ')}）` };
   }
-  const m = /HWaddr\\s+([0-9a-fA-F:]{17})/.exec(clean);
+  const m = /HWaddr\s+([0-9a-fA-F:]{17})/.exec(clean);
   const hw = m ? m[1] : null;
   const macBytes = hw ? hw.split(':').map((part) => Number.parseInt(part, 16)) : [];
   const macValid = macBytes.length === 6
@@ -106,7 +106,7 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
   if (!macValid) {
     return { name, status: FAIL, detail: `eth0 已注册但 MAC 无效（HWaddr=${hw}）` };
   }
-  const linkUp = /\\bUP\\b/.test(clean);
+  const linkUp = /\bUP\b/.test(clean);
   if (linkUp) return { name, status: PASS, detail: `以太网驱动已注册、MAC 有效（${hw}）、链路 UP` };
   if (pingSelected) {
     return { name, status: WARN, detail: `以太网驱动已注册、MAC 有效（${hw}），但链路 DOWN（网线未接）；`
