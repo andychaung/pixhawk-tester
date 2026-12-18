@@ -157,13 +157,14 @@ export function createBasicView(root) {
   const verifyEvidenceBtn = h('button', { class: 'btn ghost', text: '校验证据' });
   const signingStatusNode = h('span', { class: 'muted', text: '数字签名：未配置（SHA-256 仅用于完整性校验）' });
   const trustManageBtn = h('button', { class: 'btn ghost', text: '可信公钥管理' });
+  const signerManageBtn = h('button', { class: 'btn ghost', text: '签名者密钥管理' });
   const evidenceFileInput = h('input', { type: 'file', accept: '.json,application/json', style: 'display:none' });
 
   const summaryRow = h('div', { class: 'summary-row' },
     overall,
     h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.skip.node),
     h('div', { class: 'spacer' }),
-    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, trustManageBtn, signingStatusNode, stopBtn, runBtn),
+    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, trustManageBtn, signerManageBtn, signingStatusNode, stopBtn, runBtn),
   );
 
   const progressBar = h('div', { class: 'progress-bar' });
@@ -943,7 +944,7 @@ export function createBasicView(root) {
         return;
       }
       const trusted = status.trustedKeys || { active: 0, revoked: 0 };
-      signingStatusNode.textContent = `数字签名：未启用（密钥 ${status.keyState}；有效可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
+      signingStatusNode.textContent = `数字签名：未启用（签名者 ${status.keyState}；活动签名者 ${status.signers?.active || 0}；可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
       signingStatusNode.title = status.reason || 'SHA-256 不是数字签名';
     }).catch(() => {
       signingStatusNode.textContent = '数字签名：不可用（安全状态探测失败）';
@@ -968,7 +969,7 @@ export function createBasicView(root) {
       const status = await window.native.evidenceSigningStatus();
       if (status?.ok) {
         const trusted = status.trustedKeys || { active: 0, revoked: 0 };
-        signingStatusNode.textContent = `数字签名：未启用（密钥 ${status.keyState}；有效可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
+        signingStatusNode.textContent = `数字签名：未启用（签名者 ${status.keyState}；活动签名者 ${status.signers?.active || 0}；可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
         signingStatusNode.title = status.reason || 'SHA-256 不是数字签名';
       } else {
         signingStatusNode.textContent = '数字签名：不可用（可信清单完整性校验失败）';
@@ -977,6 +978,36 @@ export function createBasicView(root) {
       toast(`可信公钥管理失败：${err?.message || err}`, 'err', 6000);
     } finally {
       trustManageBtn.disabled = false;
+    }
+  });
+
+  signerManageBtn.addEventListener('click', async () => {
+    if (!window.native?.evidenceSignerManage) {
+      toast('当前版本不支持签名者密钥管理', 'warn');
+      return;
+    }
+    signerManageBtn.disabled = true;
+    try {
+      const result = await window.native.evidenceSignerManage();
+      if (result?.state === 'SIGNER_CREATED') {
+        toast(`签名者已创建：${result.label} · ${result.fingerprint}`, 'ok', 7000);
+      } else if (result?.state === 'PUBLIC_KEY_EXPORTED') {
+        toast(`公钥已导出：${result.fingerprint}`, 'ok', 6000);
+      } else if (result?.state === 'SIGNER_REVOKED') {
+        toast(`签名者已吊销：${result.fingerprint}`, 'warn', 6000);
+      } else if (result?.ok === false) {
+        toast(result?.message || '签名者密钥操作失败；密钥库保持锁定', 'err', 7000);
+      }
+      const status = await window.native.evidenceSigningStatus();
+      if (status?.ok) {
+        const trusted = status.trustedKeys || { active: 0, revoked: 0 };
+        signingStatusNode.textContent = `数字签名：未启用（签名者 ${status.keyState}；活动签名者 ${status.signers?.active || 0}；可信公钥 ${trusted.active}；已吊销 ${trusted.revoked}；安全存储 ${status.secureStorage}）`;
+        signingStatusNode.title = status.signerError || status.reason || '签名与验签仍关闭';
+      }
+    } catch (err) {
+      toast(`签名者密钥管理失败：${err?.message || err}`, 'err', 7000);
+    } finally {
+      signerManageBtn.disabled = false;
     }
   });
 
