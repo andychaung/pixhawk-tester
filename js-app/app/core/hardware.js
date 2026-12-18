@@ -73,8 +73,9 @@ export async function testIo(conn) {
   if (armSync !== null && armSync.toLowerCase() !== 'true') warns.push('FMU/IO 解锁状态未同步');
   const detail = `protocol=${protocol} hardware=${hardware} bootloader=${bootloader} IO_FW_CRC=${crc}`;
   if (fails.length) return { name, status: FAIL, detail: `${fails.join('；')}（${detail}）` };
+  if (warns.length) return { name, status: WARN, detail: `IO 固件版本/CRC 已读回，但状态字段证据不完整：${warns.join('；')}（${detail}）` };
   return { name, status: PASS, detail: 'IO 固件版本/CRC 读回成功、IO 侧初始化完成、FMU 侧接口建立，'
-    + `FMU<->IO 链路双向通（${detail}${warns.length ? `；${warns.join('；')}` : ''}）` };
+    + `FMU<->IO 链路双向通（${detail}）` };
 }
 
 export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
