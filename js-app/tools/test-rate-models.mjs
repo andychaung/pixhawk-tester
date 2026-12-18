@@ -163,11 +163,11 @@ function makeState(hwVersion, rates) {
     sensor_baro: { 0: 50, 1: 23 },
   });
   const g = await judgeVecSensor(conn, st, '陀螺 #1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  ok(g.status === 'PASS' && g.detail.includes('未收录'), 'rev8 ICM-45686 陀螺 PASS 带保守说明');
+  ok(g.status === 'SKIP' && g.detail.includes('未验证'), 'rev8 ICM-45686 陀螺速率依据未验证 → SKIP');
   const a = await judgeVecSensor(conn, st, '加计 #1', 'sensor_accel', 'a', 'm/s²', 'accel', 0);
-  ok(a.status === 'PASS' && a.detail.includes('未收录'), 'rev8 ICM-45686 加计半率 PASS 带保守说明');
+  ok(a.status === 'SKIP' && a.detail.includes('未验证'), 'rev8 ICM-45686 加计速率依据未验证 → SKIP');
   const b = await testBaro(conn, st, 0);
-  ok(b.status === 'PASS' && b.detail.includes('ICP20100'), 'rev8 ICP20100 气压 PASS 带保守说明');
+  ok(b.status === 'SKIP' && b.detail.includes('未验证'), 'rev8 ICP20100 气压速率依据未验证 → SKIP');
   const b2 = await testBaro(conn, st, 1);
   ok(b2.status === 'PASS' && !b2.detail.includes('未收录'), 'rev8 BMP388 气压按固定下限 PASS');
   const dead = makeState('0x008', { sensor_gyro: { 0: 40, 1: 400, 2: 400 } });
@@ -180,7 +180,7 @@ function makeState(hwVersion, rates) {
   const conn = makeConn('', { sensor_gyro: gyroBlock(0, '0x99', 'SPI', 9) });
   const st = makeState(null, { sensor_gyro: { 0: 400 } });
   const r = await judgeVecSensor(conn, st, '陀螺 #1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  ok(r.status === 'WARN' && r.detail.includes('器件型号未识别'), '型号识别不出仍 WARN');
+  ok(r.status === 'SKIP' && r.detail.includes('采样率子项未验证'), '型号识别不出、速率依据缺失 → SKIP');
 }
 
 // --- 按板子实际速率判定：IMU_GYRO_RATEMAX 是多少就按多少判，不改板子参数 ---
