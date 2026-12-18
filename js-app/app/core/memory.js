@@ -347,7 +347,7 @@ export async function testSdCard(conn) {
       if (listingFailed(listing0)) {
         cleanupNotes.push(`历史残留扫描失败（ls /fs/microsd：${listing0.trim() || '无输出'}），旧临时文件是否存在未知`);
       } else {
-        const stale = lines(listing0).filter((l) => /^\\.hwdiag_\\d{9,14}$/.test(l) && l !== base);
+        const stale = lines(listing0).filter((l) => /^\.hwdiag_\d{9,14}$/.test(l) && l !== base);
         for (const f of stale) {
           const rmOut = stripAnsi(await run(`rm /fs/microsd/${f}`, 2.0) || '');
           const afterOut = stripAnsi(await run('ls /fs/microsd', 3.0) || '');
