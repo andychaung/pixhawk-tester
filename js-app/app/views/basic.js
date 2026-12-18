@@ -1318,11 +1318,11 @@ export function createBasicView(root) {
 
   evidenceBtn.addEventListener('click', async () => {
     if (!results.length) { toast('还没有结果可导出', 'warn'); return; }
-    const text = await buildEvidenceJson();
     const d = new Date();
     const p = (n) => String(n).padStart(2, '0');
     const name = `PIXhawk6X_检测证据_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
     try {
+      const text = await buildEvidenceJson();
       const saved = await window.native.saveReport({ defaultName: name, text, ext: 'json' });
       if (saved) {
         toast(`证据已保存：${saved}`, 'ok', 4200);
