@@ -161,6 +161,80 @@ function evidenceTrustSummary(store) {
   return { total: store.keys.length, active, revoked };
 }
 
+// 签名者私钥库：整个 keystore 作为单一密文保存；私钥只在主进程内存中解封。
+const EVIDENCE_SIGNER_SCHEMA = 'pixhawk-tester/signers@1';
+function evidenceSignerStorePath() {
+  return path.join(app.getPath('userData'), 'evidence-signers.enc');
+}
+function validateEvidenceSignerStore(store) {
+  if (!store || store.schema !== EVIDENCE_SIGNER_SCHEMA || !Array.isArray(store.signers)) {
+    throw new Error('签名者密钥库格式无效；拒绝自动重建');
+  }
+  const seen = new Set();
+  const signers = store.signers.map((entry) => {
+    if (!entry || typeof entry.id !== 'string' || !entry.id
+      || typeof entry.label !== 'string' || !entry.label
+      || !['ACTIVE', 'ROTATED', 'REVOKED'].includes(entry.status)
+      || typeof entry.publicKeyPem !== 'string' || typeof entry.privateKeyPem !== 'string'
+      || typeof entry.fingerprint !== 'string' || seen.has(entry.id)) {
+      throw new Error('签名者密钥库记录无效；拒绝使用');
+    }
+    seen.add(entry.id);
+    const publicKey = crypto.createPublicKey(entry.publicKeyPem);
+    const privateKey = crypto.createPrivateKey(entry.privateKeyPem);
+    const derivedPublic = crypto.createPublicKey(privateKey);
+    if (publicKey.asymmetricKeyType !== 'ed25519'
+      || privateKey.asymmetricKeyType !== 'ed25519'
+      || !derivedPublic.export({ type: 'spki', format: 'der' }).equals(publicKey.export({ type: 'spki', format: 'der' }))
+      || evidenceKeyFingerprint(publicKey) !== entry.fingerprint) {
+      throw new Error('签名者公私钥配对、算法或指纹校验失败；拒绝使用');
+    }
+    return {
+      id: entry.id, label: entry.label.slice(0, 120), algorithm: 'Ed25519',
+      fingerprint: entry.fingerprint,
+      publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }),
+      privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }),
+      status: entry.status, createdAt: entry.createdAt || '',
+      rotatedAt: entry.rotatedAt || null, revokedAt: entry.revokedAt || null,
+    };
+  });
+  if (signers.filter((entry) => entry.status === 'ACTIVE').length > 1) {
+    throw new Error('签名者密钥库存在多个 ACTIVE 密钥；拒绝选择默认签名者');
+  }
+  return { schema: EVIDENCE_SIGNER_SCHEMA, signers };
+}
+async function readEvidenceSignerStore() {
+  const file = evidenceSignerStorePath();
+  let encrypted;
+  try { encrypted = await fsp.readFile(file, 'utf8'); }
+  catch (err) {
+    if (err && err.code === 'ENOENT') return { schema: EVIDENCE_SIGNER_SCHEMA, signers: [] };
+    throw err;
+  }
+  if (!await evidenceSafeStorageAvailable()) throw new Error('系统安全存储不可用；签名者私钥库保持锁定');
+  const decrypted = await safeStorage.decryptStringAsync(Buffer.from(encrypted, 'base64'));
+  const store = validateEvidenceSignerStore(JSON.parse(decrypted.result));
+  if (decrypted.shouldReEncrypt) {
+    const rotated = await safeStorage.encryptStringAsync(decrypted.result);
+    await atomicWriteEvidenceFile(file, rotated.toString('base64'));
+  }
+  return store;
+}
+async function writeEvidenceSignerStore(store) {
+  const valid = validateEvidenceSignerStore(store);
+  if (!await evidenceSafeStorageAvailable()) throw new Error('系统安全存储不可用；拒绝保存签名者私钥');
+  const encrypted = await safeStorage.encryptStringAsync(JSON.stringify(valid));
+  await atomicWriteEvidenceFile(evidenceSignerStorePath(), encrypted.toString('base64'));
+}
+function evidenceSignerSummary(store) {
+  return {
+    total: store.signers.length,
+    active: store.signers.filter((entry) => entry.status === 'ACTIVE').length,
+    rotated: store.signers.filter((entry) => entry.status === 'ROTATED').length,
+    revoked: store.signers.filter((entry) => entry.status === 'REVOKED').length,
+  };
+}
+
 // Stage 2A：cube:flash-bootloader 活动子进程登记表（按 taskId 隔离，
 // 与 ST-LINK 单任务 stlinkTask 完全独立）。模块顶层声明，供测试注入假 child。
 const bootloaderChildren = new Map();
@@ -1604,14 +1678,26 @@ function registerIpc() {
     try {
       const store = await readEvidenceTrustStore();
       const summary = evidenceTrustSummary(store);
+      let signerSummary = { total: 0, active: 0, rotated: 0, revoked: 0 };
+      let signerState = 'NOT_CONFIGURED';
+      let signerError = '';
+      try {
+        const signerStore = await readEvidenceSignerStore();
+        signerSummary = evidenceSignerSummary(signerStore);
+        signerState = signerSummary.active ? 'ACTIVE_SIGNER_CONFIGURED'
+          : signerSummary.total ? 'NO_ACTIVE_SIGNER' : 'NOT_CONFIGURED';
+      } catch (signerErr) {
+        signerState = 'STORE_ERROR';
+        signerError = signerErr?.message || String(signerErr);
+      }
       return {
         ok: true, algorithm: 'Ed25519',
         secureStorage: secureStorageAvailable ? 'AVAILABLE' : 'UNAVAILABLE',
-        keyState: 'NOT_CONFIGURED',
+        keyState: signerState, signers: signerSummary, signerError,
         trustState: summary.active ? 'TRUSTED_KEYS_CONFIGURED' : 'NO_ACTIVE_TRUST_ANCHOR',
         trustedKeys: summary,
         signingEnabled: false, verificationEnabled: false,
-        reason: '可信公钥管理已启用；签名者密钥配置及报告签名/验签仍未开放。',
+        reason: '签名者身份与本地加密密钥库可管理；报告签名/验签仍关闭。密钥丢失不提供恢复保证。',
       };
     } catch (err) {
       return {
@@ -1622,6 +1708,102 @@ function registerIpc() {
         reason: err?.message || String(err),
       };
     }
+  });
+
+  // 签名者身份/私钥生命周期管理。任何私钥操作都只在主进程进行；不提供签名/验签 IPC。
+  ipcMain.handle('evidence:signer-manage', async (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) {
+      return { ok: false, state: 'UNAUTHORIZED_CALLER' };
+    }
+    let store;
+    try { store = await readEvidenceSignerStore(); }
+    catch (err) { return { ok: false, state: 'SIGNER_STORE_ERROR', message: err?.message || String(err) }; }
+    const active = store.signers.find((entry) => entry.status === 'ACTIVE');
+    const choices = ['创建/轮换签名者'];
+    if (active) choices.push('导出活动公钥', '吊销活动签名者');
+    choices.push('查看签名者', '关闭');
+    const choice = await dialog.showMessageBox(mainWindow, {
+      type: 'info', title: '签名者身份与密钥管理',
+      message: '私钥仅在本机主进程中加密保存；此功能不会签名或验证任何报告。',
+      detail: '密钥绑定当前操作系统用户的安全存储。更换电脑、系统账户或安全存储丢失可能导致私钥永久不可恢复；当前没有备份/恢复机制。',
+      buttons: choices, defaultId: choices.length - 1, cancelId: choices.length - 1,
+    });
+    const action = choices[choice.response];
+    if (action === '查看签名者') {
+      const lines = store.signers.length
+        ? store.signers.map((entry) => `${entry.status} · ${entry.label}\nID: ${entry.id}\nSHA-256: ${entry.fingerprint}\n创建: ${entry.createdAt}${entry.rotatedAt ? `\n轮换: ${entry.rotatedAt}` : ''}${entry.revokedAt ? `\n吊销: ${entry.revokedAt}` : ''}`).join('\n\n')
+        : '尚未配置签名者。';
+      await dialog.showMessageBox(mainWindow, { type: 'info', title: '签名者记录', message: `${store.signers.length} 条记录`, detail: lines, buttons: ['关闭'] });
+      return { ok: true, state: 'LISTED', summary: evidenceSignerSummary(store) };
+    }
+    if (action === '创建/轮换签名者') {
+      if (!await evidenceSafeStorageAvailable()) {
+        return { ok: false, state: 'SECURE_STORAGE_UNAVAILABLE', message: '系统安全存储不可用或 Linux 后端不安全；拒绝生成/保存私钥。' };
+      }
+      const exportChoice = await dialog.showSaveDialog(mainWindow, {
+        title: '选择签名者公钥导出位置，并在文件名中填写签名者标签',
+        defaultPath: path.join(app.getPath('documents'), 'PIXhawk-Signer.pub.pem'),
+        buttonLabel: '继续创建密钥',
+        filters: [{ name: 'Ed25519 公钥 PEM', extensions: ['pem'] }],
+      });
+      if (exportChoice.canceled || !exportChoice.filePath) return { ok: true, state: 'CANCELLED' };
+      const baseName = path.basename(exportChoice.filePath).replace(/\.pem$/i, '').replace(/\.pub$/i, '').trim();
+      const label = baseName.slice(0, 120);
+      if (!label || label === '.' || label === '..') {
+        return { ok: false, state: 'INVALID_LABEL', message: '请在导出文件名中填写有效的签名者标签。' };
+      }
+      const pair = crypto.generateKeyPairSync('ed25519');
+      const publicKeyPem = pair.publicKey.export({ type: 'spki', format: 'pem' });
+      const privateKeyPem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
+      const fingerprint = evidenceKeyFingerprint(pair.publicKey);
+      const confirm = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: '确认创建本机签名者密钥',
+        message: `签名者标签：${label}`,
+        detail: `算法：Ed25519\nSHA-256 公钥指纹：\n${fingerprint}\n\n私钥将只以 safeStorage 加密形式保存在本机。请确认当前操作员有权建立该签名者身份。密钥丢失/换机后无法由本工具恢复。公钥文件只提供公开材料，不会自动加入可信清单。\n\n此操作不会启用报告签名或验签。`,
+        buttons: ['确认创建并导出公钥', '取消'], defaultId: 1, cancelId: 1,
+      });
+      if (confirm.response !== 0) return { ok: true, state: 'CANCELLED', fingerprint };
+      try {
+        await atomicWriteEvidenceFile(exportChoice.filePath, publicKeyPem);
+        if (active) {
+          active.status = 'ROTATED';
+          active.rotatedAt = new Date().toISOString();
+        }
+        store.signers.push({
+          id: crypto.randomUUID(), label, algorithm: 'Ed25519', fingerprint,
+          publicKeyPem, privateKeyPem, status: 'ACTIVE',
+          createdAt: new Date().toISOString(), rotatedAt: null, revokedAt: null,
+        });
+        await writeEvidenceSignerStore(store);
+      } catch (err) {
+        return { ok: false, state: 'SIGNER_SAVE_FAILED', message: err?.message || String(err), fingerprint };
+      }
+      return { ok: true, state: 'SIGNER_CREATED', fingerprint, label, summary: evidenceSignerSummary(store) };
+    }
+    if (action === '导出活动公钥' && active) {
+      const picked = await dialog.showSaveDialog(mainWindow, {
+        title: '导出签名者公开密钥（不含私钥）',
+        defaultPath: path.join(app.getPath('documents'), `${active.label}.pub.pem`),
+        filters: [{ name: 'Ed25519 公钥 PEM', extensions: ['pem'] }],
+      });
+      if (picked.canceled || !picked.filePath) return { ok: true, state: 'CANCELLED' };
+      await atomicWriteEvidenceFile(picked.filePath, active.publicKeyPem);
+      return { ok: true, state: 'PUBLIC_KEY_EXPORTED', fingerprint: active.fingerprint };
+    }
+    if (action === '吊销活动签名者' && active) {
+      const confirm = await dialog.showMessageBox(mainWindow, {
+        type: 'warning', title: '吊销本机签名者',
+        message: `确认吊销 ${active.label}？`,
+        detail: `SHA-256: ${active.fingerprint}\n吊销后不再作为活动签名者；历史密钥材料保留在加密库中，但报告签名功能仍关闭。`,
+        buttons: ['确认吊销', '取消'], defaultId: 1, cancelId: 1,
+      });
+      if (confirm.response !== 0) return { ok: true, state: 'CANCELLED' };
+      active.status = 'REVOKED';
+      active.revokedAt = new Date().toISOString();
+      await writeEvidenceSignerStore(store);
+      return { ok: true, state: 'SIGNER_REVOKED', fingerprint: active.fingerprint, summary: evidenceSignerSummary(store) };
+    }
+    return { ok: true, state: 'CLOSED' };
   });
 
   // 导入流程只接受 Ed25519 SPKI 公钥 PEM；导入前展示完整 SHA-256 指纹并要求明确确认。
