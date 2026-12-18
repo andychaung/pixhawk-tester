@@ -126,10 +126,10 @@ export function createReportView(root) {
             `人工复核记录：${next.length} 条（仅审计留痕，不覆盖原始判定）`,
             ...next.map((record) =>
               `  - ${record.at} | ${record.itemId} | ${record.action} | ${record.operator} | ${record.reason}`),
-          ].join('\\n');
+          ].join('\n');
           if (txtReport) {
-            txtReport = txtReport.replace(/\\n人工复核记录：[\\s\\S]*?(?=\\n完整性说明：|$)/, '');
-            txtReport = `${txtReport.trimEnd()}\\n${manualText}`;
+            txtReport = txtReport.replace(/\n人工复核记录：[\s\S]*?(?=\n完整性说明：|$)/, '');
+            txtReport = `${txtReport.trimEnd()}\n${manualText}`;
           }
           let evidenceJson = snapshot.evidenceJson || null;
           if (evidenceJson) {
