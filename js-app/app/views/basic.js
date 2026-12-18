@@ -1359,6 +1359,7 @@ export function createBasicView(root) {
   /** 证据 JSON：每项结论 + 证据 + 生效阈值 + 判据版本，便于复核与基线采集。 */
   async function buildEvidenceJson() {
     const fw = ctx.state?.firmware;
+    const execution = executionPlanSnapshot();
     const payload = {
       schema: 'pixhawk-tester/evidence@1',
       schemaExtensions: ['sensor-identity-inventory@1', 'profile-inventory-diff@1', 'execution-plan@1'],
