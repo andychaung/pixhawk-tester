@@ -132,14 +132,15 @@ export function evaluateQuality(measurement, { expectedDeviceId = null } = {}) {
   let continuityOk = null;
   if (m.continuity) {
     const reg = m.continuity.regressions || 0;
+    const duplicates = m.continuity.duplicates || 0;
     const gaps = m.continuity.gaps || 0;
     const evaluated = m.continuity.continuityEvaluated !== false;
-    continuityOk = reg > 0 ? false : (evaluated ? gaps === 0 : null);
+    continuityOk = (reg > 0 || duplicates > 0) ? false : (evaluated ? gaps === 0 : null);
     checks.push({
       id: 'continuity',
       ok: continuityOk,
-      detail: reg > 0
-        ? `时间戳回拨 ${reg} 次；到达顺序异常，采样率不作为有效证据`
+      detail: reg > 0 || duplicates > 0
+        ? `时间戳异常：回拨 ${reg} 次、重复 ${duplicates} 次；采样率不作为有效证据`
         : (!evaluated
           ? '未配置断流间隔阈值；连续性未评估，不得视为通过'
           : (continuityOk
@@ -275,14 +276,16 @@ export function assessSnapshot({
     invalidSamples: inv,
     sampleCount: windowStats?.count ?? sample.samples ?? null,
     durationMs: windowStats?.durationMs ?? null,
-    sampleRateHz: windowStats?.rateHz ?? rateHz,
+    sampleRateHz: windowStats && windowStats.rateValid === false ? null : (windowStats?.rateHz ?? rateHz),
     droppedSamples: null,
     ageSec: effectiveAgeSec(sample.age, fetchedAtMs, nowMs),
     fetchedAtMs,
     continuity: windowStats
       ? {
         regressions: windowStats.regressions || 0,
+        duplicates: windowStats.duplicates || 0,
         gaps: windowStats.gaps || 0,
+        continuityEvaluated: windowStats.continuityEvaluated !== false,
         maxGapMsSeen: windowStats.maxGapMsSeen ?? null,
       }
       : null,
