@@ -123,8 +123,8 @@ console.log('— 静态：master 默认选择 + 独立二次确认 + 授权日�
   const viewSrc = readFileSync(join(here, '..', 'app', 'views', 'basic.js'), 'utf8');
   const memSrc = readFileSync(join(here, '..', 'app', 'core', 'memory.js'), 'utf8');
 
-  const writeItem = /id:\s*'storage:write'[\s\S]{0,200}?default:\s*false[\s\S]{0,80}?required:\s*false/.test(regSrc);
-  ok(writeItem, 'storage:write 默认关闭且非必需（计划③默认不写入）');
+  const writeItem = /id:\s*'storage:write'[\s\S]{0,200}?default:\s*true[\s\S]{0,80}?required:\s*true/.test(regSrc);
+  ok(writeItem, 'storage:write 属 master 默认必测项；实际写入仍由二次确认门控制');
   ok((viewSrc.match(/confirmPersistentWrite\(/g) || []).length >= 3,
     'confirmPersistentWrite 定义 + 批量 + 单项复测三处在位');
   ok(viewSrc.includes('操作员取消 FRAM 写通路检测；未执行 param save'), '批量取消记录不写入');
