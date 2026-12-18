@@ -78,7 +78,7 @@ console.log('— 盲写保护：写前快照不健康 → 绝不执行 param sav
   eq(r.evidence.phase, 'snapshot', '阶段标记停在 snapshot');
 }
 
-console.log('— 快照缺失：bsondump 无输出 FAIL；命令不可用 WARN；均不写 —');
+console.log('— 快照缺失：bsondump 无输出 FAIL；命令不可用 SKIP；均不写 —');
 {
   const c1 = mockConn({ bson: '' });
   const r1 = await testFramWriteRoundtrip(c1);
