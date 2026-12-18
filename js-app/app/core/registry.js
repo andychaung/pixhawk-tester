@@ -235,7 +235,7 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     items: [
       { id: 'hardware:io', label: 'IO 协处理器', default: true, required: true, run: (c) => testIo(c) },
       { id: 'hardware:phy', label: '以太网接口（USB 可读驱动/MAC；物理链路需外部环境）', default: false, required: false, run: (c, s) => testEthernetPhy(c, { pingSelected: s.pingSelected }) },
-      { id: 'hardware:ping', label: '以太网 ping (需网线)', default: false, required: false, run: (c) => testEthernetPing(c) },
+      { id: 'hardware:ping', label: '以太网对端 ping (需网线及对端 IP)', default: false, required: false, run: (c, s) => testEthernetPing(c, s) },
     ],
   });
 
