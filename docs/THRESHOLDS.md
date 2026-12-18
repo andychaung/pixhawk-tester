@@ -38,13 +38,12 @@
 
 | 策略 | maxAgeSec | minSamples | 来源 |
 |------|-----------|------------|------|
-| VEC（向量类传感器） | 2.0 | 8 | EMPIRICAL / UNVERIFIED |
+| VEC（向量类传感器） | 0.2 | — | EMPIRICAL / UNVERIFIED（继承 master 新鲜度边界） |
 | BARO | 0.2 | — | EMPIRICAL / UNVERIFIED |
 | GPS | 1.5 | — | EMPIRICAL / UNVERIFIED |
 | BATT | BATT_AGE_MAX | — | EMPIRICAL / UNVERIFIED |
 
-语义：`INSUFFICIENT`（数据不足）→ 该项 SKIP 待复测；其余质量失败 → FAIL（数据质量问题，
-非器件结论）。age = 平台 age + 缓存驻留（`effectiveAgeSec`）。
+语义：PX4 默认向量项沿用 master：age 缺失或 >0.2s → FAIL；三轴字段缺失/非法 → FAIL；发布率按固件参数/器件调度规则判断。不得额外用 8 样本门槛把主分支原本可判定的单快照降为 SKIP。其他明确配置了样本数门槛的项目仍可使用 `INSUFFICIENT → SKIP`。age = 平台 age + 缓存驻留（`effectiveAgeSec`）。
 
 ## 动态算法门限（dynamic.js）
 
