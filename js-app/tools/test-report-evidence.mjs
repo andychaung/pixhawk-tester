@@ -122,6 +122,7 @@ const fullState = {
     slotKey: 'sensor_gyro#0', at: '2026-12-17T09:10:00.000Z',
     previous: { deviceId: 111 }, current: { deviceId: 12345 },
   }],
+  manualReviewRecords: [{ at: '2026-12-18T01:00:00.000Z', itemId: 'gyro:0', action: 'WAIVER_REQUESTED', operator: 'operator-1', reason: '等待实验室复测；不改变原始判定' }],
   resultHistory: history,
 };
 const fullOpts = {
@@ -167,6 +168,8 @@ const report = buildReport(session, fullResults, fullState, fullOpts);
   eq(report.sensorIdentity.changes.length, 1, '报告保留会话内身份变化事件');
   eq(report.executionPlan[1].executionStatus, 'NOT_SELECTED', '报告区分未选择项目');
   eq(report.executionPlan[3].executionStatus, 'NOT_RUN', '报告区分已选择但未执行项目');
+  eq(report.manualRecords[0].action, 'WAIVER_REQUESTED', '报告保留人工豁免申请审计记录');
+  eq(report.manualRecords[0].reason, '等待实验室复测；不改变原始判定', '人工复核原因保留且不改判');
   eq(report.profileThreshold.thresholdVersion, 'ap-baseline-v1', '12.2-7 阈值版本');
   eq(report.judgement.ruleStamp, 'R17', '12.2-10 判定规则版本');
   eq(report.missingFields.length, 0, `全量信息无缺失（实际：${report.missingFields.join(',')}）`);
@@ -263,6 +266,7 @@ console.log('— HTML 报告（12.3 用户可读、与 JSON 同源） —');
   ok(html.includes('逐实例传感器身份与变化记录'), 'HTML 展示逐实例身份与变化记录');
   ok(html.includes('12345'), 'HTML 展示已观测 device_id');
   ok(html.includes('NOT_SELECTED') && html.includes('NOT_RUN'), 'HTML 区分未选择与已选择未执行');
+  ok(html.includes('WAIVER_REQUESTED') && html.includes('不改变原始判定'), 'HTML 展示人工复核/豁免申请且不覆盖判定');
 }
 {
   const openSession = createSession();
