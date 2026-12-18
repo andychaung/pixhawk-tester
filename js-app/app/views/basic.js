@@ -734,10 +734,6 @@ export function createBasicView(root) {
     if (type === 'connection') {
       updateConnCard();
       if (ctx.connected) refreshPorts();
-      if (payload?.phase !== 'connected' && autoRunTimer) {
-        clearTimeout(autoRunTimer);
-        autoRunTimer = null;
-      }
     }
     if (type === 'auto-connected') {
       if (maintenance) return;
@@ -748,21 +744,15 @@ export function createBasicView(root) {
         ctx.status('飞控已按默认配置重启并重新连接，请点击「运行选中」', 'warn');
         return;
       }
-      if (!active || running || !ctx.connected) return;
-      if (autoRunTimer) clearTimeout(autoRunTimer);
-      // 先识别固件与在位硬件，再按实际拓扑开测（项目清单变了，勾选项也跟着重算）
-      const ready = refreshPlan().catch((err) => {
+      if (!active || !ctx.connected) return;
+      // 自动连接只负责识别设备与刷新检测清单；检测必须由操作员明确点击开始。
+      refreshPlan().then(() => {
+        if (!active || !ctx.connected) return;
+        ctx.status('设备已连接并完成识别，请检查检测清单后手动点击「运行选中」', 'ok');
+      }).catch((err) => {
         ctx.log('err', `硬件识别失败：${err?.message || err}`);
-        return null;
+        ctx.status('设备已连接，但硬件识别失败；请检查连接并手动刷新', 'warn');
       });
-      autoRunTimer = setTimeout(async () => {
-        autoRunTimer = null;
-        if (!active || running || !ctx.connected) return;
-        await ready;
-        if (!active || running || !ctx.connected) return;
-        startRun();
-      }, 1500);
-      ctx.status('自动连接完成，识别硬件后开始检测', 'busy');
     }
   });
 
@@ -1001,7 +991,6 @@ export function createBasicView(root) {
     if (!yes) { ctx.log('info', '已取消恢复默认配置'); return; }
 
     ctx.log('warn', '操作员确认：恢复默认配置（reset_all → 等待落盘 → 核对 → 保存 → reboot）');
-    if (autoRunTimer) { clearTimeout(autoRunTimer); autoRunTimer = null; }
     clearResults();
     maintenance = true;
     applyMaintenanceUI(true);
@@ -1257,10 +1246,6 @@ export function createBasicView(root) {
     },
     deactivate() {
       active = false;
-      if (autoRunTimer) {
-        clearTimeout(autoRunTimer);
-        autoRunTimer = null;
-      }
     },
   };
 }
