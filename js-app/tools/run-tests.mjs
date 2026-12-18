@@ -31,6 +31,7 @@ const INTEGRATION = [
   'test-report-evidence.mjs',
   'test-readiness.mjs',
   'test-ardupilot.mjs',
+  'test-safety-guards.mjs',
   'test-ui-stage9.mjs',
 ];
 
