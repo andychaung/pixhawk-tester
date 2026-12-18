@@ -132,7 +132,19 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
   ok(ev.includes('原始证据不可覆盖'), '原始证据仓只写一次（恢复保护：不可篡改）');
   const ap = readCore('ap-tests.js');
   const writesParam = /DO_SET_PARAM|PARAM_SET|saveParam|writeParam/.test(ap + readCore('ap-judge.js') + readCore('ap-thresholds.js'));
-  ok(!writesParam, '检测侧不写飞控参数（持久化写入最小化）');
+  ok(!writesParam, 'ArduPilot 参数检测不修改飞控参数值');
+
+  const mem = readCore('memory.js');
+  const reg = readCore('registry.js');
+  const view = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'views', 'basic.js'), 'utf8');
+  const writeItem = /id:\s*'storage:write'[^\\n]*default:\s*false/.test(reg);
+  ok(writeItem, 'FRAM param save 检测项默认关闭');
+  ok(mem.includes("sendNshCommand('param save'"), 'FRAM 写通路的持久化命令被明确识别');
+  ok(view.includes('async function confirmPersistentWrite(ids)')
+    && /confirmPersistentWrite\\(ids\\)/.test(view)
+    && /confirmPersistentWrite\\(\\[id\\]\\)/.test(view),
+  '批量检测与单项复测均有操作员二次确认');
+  ok(view.includes('未执行 param save'), '取消确认时记录未执行持久化写入');
 }
 
 console.log(`\nstatic-audit(18.1): 通过 ${pass} / 失败 ${fail}`);
