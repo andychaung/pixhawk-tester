@@ -126,7 +126,7 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
       + `本轮已勾选「以太网 ping」，通信测试待链路/IP 就绪后判定` };
   }
   return { name, status: WARN, detail: `以太网驱动已注册、MAC 有效（${hw}）；但链路 DOWN（网线未接），`
-    + `未勾选「以太网 ping」，PHY 物理收发尚未验证；本项不得据此判 PASS 或硬件 FAIL`,
+    + `未勾选「以太网 ping」，未验证 PHY 物理收发（物理层）；本项不得据此判 PASS 或硬件 FAIL`,
     evidence: { mac: hw, driverRegistered: true, linkUp: false, phyVerified: false, pingSelected: false } };
 }
 
