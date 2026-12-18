@@ -450,6 +450,25 @@ console.log('— 5.5-3A 新鲜度超限后等待下一帧并有限重读 —');
   ok(r.evidence?.measurement?.ageSec <= 0.2, '最终用于判定的气压样本年龄不超过 0.2s');
 }
 {
+  const stale = gyroBlock(1, 0, 0, 9.80665, { age: '0.27', deviceType: '0x66', bus: 2 });
+  const fresh = gyroBlock(1, 0, 0, 9.80665, { age: '0.01', deviceType: '0x66', bus: 2 });
+  const conn = makeSequencedConn({ sensor_accel: [stale, fresh, fresh] });
+  const st = makeState({ sensor_accel: { 0: 400, 1: 400, 2: 400 } });
+  const r = await judgeVecSensor(conn, st, '加速度计 IMU#2', 'sensor_accel', 'a', 'm/s²', 'accel', 1);
+  eq(r.status, PASS, 'ICM-42688-P 加速度计首次样本过期、下一帧新鲜时恢复 PASS');
+  eq(r.evidence?.freshnessRefresh?.refreshed, true, '加速度计留存实际刷新证据');
+  ok(r.evidence?.measurement?.ageSec <= 0.2, '最终用于判定的加速度样本年龄不超过 0.2s');
+}
+{
+  const stale = baroBlock(0, 100850, { age: '0.22' });
+  const conn = makeSequencedConn({ sensor_baro: [stale] });
+  const st = makeState({ sensor_baro: { 0: 23, 1: 23 } });
+  const r = await testBaro(conn, st, 0);
+  eq(r.status, FAIL, 'BMP388 连续重读仍过期时必须 FAIL');
+  ok(r.evidence?.freshnessRefresh?.attempts?.length >= 2, 'BMP388 持续过期时记录有限重试轨迹');
+  ok(r.evidence?.measurement?.ageSec > 0.2, 'BMP388 持续过期仍按原门限失败');
+}
+{
   const stale = gyroBlock(1, 0.0012, -0.0008, 0.0021, { age: '0.26', deviceType: '0x66', bus: 2 });
   const conn = makeSequencedConn({ sensor_gyro: [stale] });
   const st = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
