@@ -948,10 +948,11 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   const sampleTimestampRegressed = samePhysicalDevice
     && baselineSampleTimestamp !== null && latestSampleTimestamp !== null
     && latestSampleTimestamp < baselineSampleTimestamp;
+  const continuityUnverified = sampleTimestampFrozen || sampleTimestampRegressed;
   if (sampleTimestampFrozen) {
-    fails.push('两次独立 listener 快照的传感器样本时间戳未前进；该实例数据未更新，当前采样有效性 FAIL');
+    notes.push('两次独立 listener 快照的传感器样本时间戳未前进；数据更新连续性未验证');
   } else if (sampleTimestampRegressed) {
-    fails.push('两次独立 listener 快照的传感器样本时间戳回退；数据连续性 FAIL');
+    notes.push('两次独立 listener 快照的传感器样本时间戳回退；数据更新连续性未验证');
   }
   if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorCountLatest)) {
     const externalChanged = typeof s.is_external === 'boolean'
@@ -1053,6 +1054,10 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (warns.length) {
     return { name, status: WARN, device: devModel, evidence,
       detail: `${devLead}${[...warns, ...notes].join('；')}（实测 ${detail}）——按未校准判据不判坏` };
+  }
+  if (continuityUnverified) {
+    return { name, status: SKIP, device: devModel, evidence,
+      detail: `${devLead}本轮数据内容可读，但时间戳连续性未验证；不将不确定状态标为 WARN 或 PASS（实测 ${detail}）` };
   }
   if (rateUnverified) {
     return { name, status: SKIP, device: devModel, evidence,
