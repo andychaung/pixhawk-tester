@@ -1,0 +1,67 @@
+'use strict';
+
+// Safety guard regressions for non-read-only and incomplete hardware evidence.
+// Offline only: these tests never connect to a flight controller or write board data.
+
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { buildPlan, defaultSelection } from '../app/core/registry.js';
+import { FW } from '../app/core/fwdetect.js';
+import { testApCan } from '../app/core/ap-tests.js';
+import { testEthernetPhy } from '../app/core/hardware.js';
+import { PASS, WARN, SKIP } from '../app/core/sensors.js';
+
+let pass = 0;
+let fail = 0;
+function ok(condition, message) {
+  if (condition) { pass++; return; }
+  fail++;
+  console.error(`  ✗ ${message}`);
+}
+function eq(actual, expected, message) {
+  ok(actual === expected, `${message}（期望 ${expected}，实际 ${actual}）`);
+}
+
+console.log('— FRAM 持久化写入必须默认关闭 —');
+{
+  const plan = buildPlan({}, { firmware: FW.PX4 });
+  const writeItem = plan.items.find((item) => item.id === 'storage:write');
+  ok(!!writeItem, 'FRAM 写通路仍可在用户显式选择时执行');
+  eq(writeItem?.default, false, 'FRAM 写通路不进入默认检测选择');
+  ok(!defaultSelection(plan.items).has('storage:write'), '默认选择集合排除 storage:write');
+}
+
+console.log('— FRAM 写入必须在批量检测和单项复测前二次确认 —');
+{
+  const here = dirname(fileURLToPath(import.meta.url));
+  const source = readFileSync(resolve(here, '../app/views/basic.js'), 'utf8');
+  ok(source.includes('async function confirmPersistentWrite(ids)'), '基础检测视图实现持久化写入确认函数');
+  ok(/if \(!\(await confirmPersistentWrite\(ids\)\)\)/.test(source), '批量检测执行前调用写入确认');
+  ok(/if \(!\(await confirmPersistentWrite\(\[id\]\)\)\)/.test(source), '单项复测执行前调用写入确认');
+  ok(source.includes('未执行 param save'), '取消确认明确记录不会执行 param save');
+}
+
+console.log('— ArduPilot CAN_FRAME 观察不得冒充 CAN 控制器硬件通过 —');
+{
+  const telemetry = { can: [{ bus: 1, id: 0x123 }], waitFor: async () => true };
+  const result = await testApCan({}, { apTelemetry: telemetry });
+  eq(result.status, WARN, '仅收到 MAVLink CAN_FRAME → WARN，而非 PASS');
+  ok(/未验证控制器收发/.test(result.detail), '结果明确列出未验证的硬件能力');
+  const empty = await testApCan({}, { apTelemetry: { can: [], waitFor: async () => false } });
+  eq(empty.status, SKIP, '没有 CAN_FRAME → SKIP，不臆测控制器故障');
+}
+
+console.log('— 以太网接口注册但物理链路 DOWN 不得判 PHY PASS —');
+{
+  const conn = {
+    sendNshCommand: async () => 'eth0 Link encap:Ethernet HWaddr 12:34:56:78:9A:BC\\n',
+    getDmesg: async () => '',
+  };
+  const result = await testEthernetPhy(conn);
+  eq(result.status, WARN, 'MAC 有效但链路 DOWN → WARN');
+  ok(/未验证 PHY 物理收发/.test(result.detail), '结果指出物理层尚未验证');
+}
+
+console.log(`\\n通过 ${pass} / 失败 ${fail}`);
+if (fail) process.exit(1);
