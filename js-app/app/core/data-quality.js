@@ -30,6 +30,7 @@ export const QualityStatus = {
 /** 默认质量阈值（经验值，未做硬件验证）。调用方可用 policy 覆盖。 */
 export const DEFAULT_QUALITY_POLICY = {
   maxAgeSec: 3.0,          // 数据年龄上限（GPS 已有 1.5s、电池 3.0s 的既有先例）
+  requireFreshness: true,  // 新鲜度是关键证据；缺失不得默认 VALID
   minSamples: null,        // 最低样本数；null = 平台不提供样本数，不裁决
   minDurationMs: null,
   minRateHz: null,         // 采样率下限；null = 不裁决
