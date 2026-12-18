@@ -86,14 +86,14 @@ function makeSequencedConn(sequences) {
   return {
     getDmesg: async () => DMESG,
     sendNshCommand: async (cmd) => {
-      const m = /^listener (\\w+)$/.exec(cmd);
+      const m = /^listener (\w+)$/.exec(cmd);
       if (!m) return '';
       const topic = m[1];
       const seq = sequences[topic] || [];
       const count = calls.get(topic) || 0;
       calls.set(topic, count + 1);
       const raw = seq[Math.min(count, seq.length - 1)] || '';
-      return raw.replace(/timestamp: (\\d+)/g,
+      return raw.replace(/timestamp: (\d+)/g,
         (_all, value) => 'timestamp: ' + (Number(value) + count * 100000));
     },
   };
