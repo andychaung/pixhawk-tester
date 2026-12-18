@@ -301,15 +301,11 @@ console.log('— evidence@1 兼容性与完整性（版本/结构/篡改） —'
     '人工复核证据企图改判时拒绝封印/校验');
 
   const reordered = JSON.parse(sealedText);
-  const reorderedText = JSON.stringify({
-    integrity: reordered.integrity,
-    items: reordered.items,
-    summary: reordered.summary,
-    generatedAt: reordered.generatedAt,
-    sensorIdentityEvents: reordered.sensorIdentityEvents,
-    schemaExtensions: reordered.schemaExtensions,
-    schema: reordered.schema,
-  });
+  const reorderedText = JSON.stringify(
+    Object.fromEntries(Object.entries(reordered).reverse()),
+    null,
+    2,
+  );
   eq((await verifyEvidenceJson(reorderedText)).status, 'VERIFIED',
     'JSON 键顺序/空白变化不影响规范化摘要');
 
