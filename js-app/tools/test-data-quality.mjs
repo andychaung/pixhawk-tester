@@ -373,7 +373,7 @@ samples: 8
   const baroState = makeState({ sensor_baro: { 0: 23, 1: 23 } });
   const bt = await testBaro(baroConn, baroState, 0);
   eq(bt.evidence?.temperature?.status, 'UNAVAILABLE', 'BMP388 温度通道 NaN 单独记录为不可评估');
-  eq(bt.status, PASS, 'BMP388 压力读数有效时，单次温度 NaN 不得污染压力判定');
+  eq(bt.status, FAIL, 'BMP388 温度参与压力补偿；NaN 使本次压力测量无效 → FAIL');
 
   const baroInf = baroBlock(0).replace('temperature: 30.2', 'temperature: inf');
   const parsedInf = parseListener(baroInf);
@@ -382,7 +382,7 @@ samples: 8
   const infState = makeState({ sensor_baro: { 0: 23, 1: 23 } });
   const bi = await testBaro(infConn, infState, 0);
   eq(bi.evidence?.temperature?.status, 'UNAVAILABLE', 'BMP388 温度 Infinity 单独记录为不可评估');
-  eq(bi.status, PASS, 'BMP388 压力读数有效时，温度 Infinity 不得污染压力判定');
+  eq(bi.status, FAIL, 'BMP388 温度参与压力补偿；Infinity 使本次压力测量无效 → FAIL');
 }
 
 // ============================================================================
