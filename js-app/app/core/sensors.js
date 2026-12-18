@@ -438,7 +438,9 @@ const finite = (v) => typeof v === 'number' && Number.isFinite(v);
 
 function tempOk(s) {
   const t = s?.temperature;
-  return t === null || t === undefined || Number.isNaN(t) || (t >= TEMP_MIN && t <= TEMP_MAX);
+  // 缺失温度可记为未提供；一旦有值，必须是有限数且落在物理范围内。
+  // NaN/±Infinity 不能被当作“温度未提供”而绕过判定。
+  return t === null || t === undefined || (finite(t) && t >= TEMP_MIN && t <= TEMP_MAX);
 }
 
 function devTag(s) {
