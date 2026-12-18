@@ -29,6 +29,7 @@ const REGRESSION = ['test-regression.mjs'];
 const INTEGRATION = [
   'test-registry-scheduling.mjs',
   'test-report-evidence.mjs',
+  'test-report-view-state.mjs',
   'test-readiness.mjs',
   'test-ardupilot.mjs',
   'test-safety-guards.mjs',
