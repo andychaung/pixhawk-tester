@@ -1116,9 +1116,8 @@ export async function testBaro(conn, state, instance) {
     const avail = Object.keys(rates).sort().join(',') || '无';
     const miss = missingDevice(registry, 'sensor_baro', state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
-    const absent = Object.keys(rates).length === 0;
     return { name, status: FAIL, device: miss.model,
-      evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: absent ? 'topic 未发布' : '实例不存在',
+      evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: Object.keys(rates).length === 0 ? 'topic 未发布' : '实例不存在',
         peerMode: '', peerNote: '', peers: [] },
       detail: absent
         ? `uorb top 未发布 sensor_baro（可能是该板型未配置气压计或驱动未加载），无可测实例，不据此判器件故障${missTxt}`
@@ -1395,9 +1394,9 @@ export async function testBattery(conn, state, instance = null) {
     return { name, status: PASS, evidence: meas ? { measurement: meas } : {},
       detail: `电压 ${v.toFixed(2)} V${extra.length ? `, ${extra.join(' ')}` : ''}（${s.age.toFixed(2)}s 内有帧）` };
   }
-  return { name, status: WARN, detail: instance === null
-    ? 'battery_status 有实例，但未取得有效 voltage_v 字段；遥测字段缺失/固件差异/解析问题尚不能区分，电池状态未验证'
-    : `battery_status 实例 ${instance} 未取得有效 voltage_v 字段；遥测字段缺失/固件差异/解析问题尚不能区分，本实例电池状态未验证` };
+  return { name, status: FAIL, detail: instance === null
+    ? 'battery_status 有实例，但未取得有效 voltage_v 字段（主分支判定：缺少有效电压读数即失败）'
+    : `battery_status 实例 ${instance} 未取得有效 voltage_v 字段（主分支判定：缺少有效电压读数即失败）` };
 }
 
 export { ACCEL_G, MAG_MIN, MAG_MAX, BARO_MIN, BARO_MAX, TEMP_MIN, TEMP_MAX };
