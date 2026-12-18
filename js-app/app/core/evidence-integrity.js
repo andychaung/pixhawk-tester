@@ -53,7 +53,6 @@ export async function sealEvidencePayload(payload) {
       algorithm: 'SHA-256',
       scope: 'JSON.stringify(payload_without_integrity)',
       digest,
-      generatedAt: new Date().toISOString(),
     },
   }, null, 2);
 }
