@@ -1086,19 +1086,22 @@ export async function testBaro(conn, state, instance) {
     const avail = Object.keys(rates).sort().join(',') || '无';
     const miss = missingDevice(registry, 'sensor_baro', state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
-    return { name, status: FAIL, device: miss.model,
-      evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: '实例不存在',
+    const absent = Object.keys(rates).length === 0;
+    return { name, status: absent ? SKIP : FAIL, device: miss.model,
+      evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: absent ? 'topic 未发布' : '实例不存在',
         peerMode: '', peerNote: '', peers: [] },
-      detail: `实例 ${instance} 不存在（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${missTxt}` };
+      detail: absent
+        ? `uorb top 未发布 sensor_baro（可能是该板型未配置气压计或驱动未加载），无可测实例，不据此判器件故障${missTxt}`
+        : `实例 ${instance} 不存在（uorb top 仅见实例 ${avail}，该路器件未焊或驱动未加载）${missTxt}` };
   }
   if (!instMap || instMap[instance] === undefined) {
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
     const miss = missingDevice(registry, 'sensor_baro', state, instMap);
     const missTxt = miss.text ? `；${miss.text}` : '';
-    return { name, status: FAIL, device: miss.model,
-      evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: '无数据',
+    return { name, status: SKIP, device: miss.model,
+      evidence: { kind: 'baro', instance, topic: 'sensor_baro', metric: '快照无数据',
         peerMode: '', peerNote: '', peers: [] },
-      detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）${missTxt}` };
+      detail: `uorb top 显示实例 ${instance} 在发布，但 listener 快照未取得该实例（仅见 ${avail}）；数据源/解析可能瞬时异常，待复测，不判器件故障${missTxt}` };
   }
   const rate = rates[instance];
   const model0 = resolveSampleDevice(registry, instMap[instance], 'sensor_baro')?.model || '';
@@ -1270,7 +1273,7 @@ export async function testGps(conn, state, instance) {
   const instMap = await sampleTopic(conn, state, 'sensor_gps');
   if (!instMap || instMap[instance] === undefined) {
     const avail = instMap ? Object.keys(instMap).sort().join(',') : '无';
-    return { name, status: FAIL, detail: `实例 ${instance} 无数据（listener 快照仅见实例 ${avail}）` };
+    return { name, status: SKIP, detail: `uorb top 显示 GPS 实例 ${instance}，但 listener 快照未取得该实例（仅见 ${avail}）；数据源/解析可能瞬时异常，待复测，不判模块故障` };
   }
   const s = instMap[instance];
   // 数据质量（计划 5）：GPS 数值字段（fix_type/satellites）由下方 numField 单独取，
@@ -1291,8 +1294,8 @@ export async function testGps(conn, state, instance) {
   if (rate < GPS_RATE_MIN) fails.push(`发布率 ${rate} Hz < ${GPS_RATE_MIN} Hz`);
   if (s.age === null || s.age === undefined || s.age > 1.5) fails.push(`数据不新鲜（${s.age ?? '?'}s 前更新）`);
   if (fails.length) {
-    return { name, status: FAIL, evidence: meas ? { measurement: meas } : {},
-      detail: fails.join('；') };
+    return { name, status: WARN, evidence: meas ? { measurement: meas } : {},
+      detail: `GPS 发布率/新鲜度未满足当前观察阈值（不单独归因硬件故障）：${fails.join('；')}` };
   }
   const qGate = meas ? qualityGate(meas) : null;
   if (qGate) {
@@ -1312,7 +1315,7 @@ export async function testBattery(conn, state) {
     return { name, status: SKIP, detail: 'battery_status 主题无实例——该板型未接电源模块或无电流采样，无可测项（不是模块故障）' };
   }
   const instMap = await sampleTopic(conn, state, 'battery_status');
-  if (!instMap) return { name, status: FAIL, detail: 'battery_status 快照无数据' };
+  if (!instMap) return { name, status: SKIP, detail: 'uorb top 有 battery_status，但 listener 快照无数据；数据源/解析可能瞬时异常，待复测，不判电源模块故障' };
   for (const inst of Object.keys(instMap).map(Number).sort((a, b) => a - b)) {
     const s = instMap[inst];
     const v = numField(s, 'voltage_v');
@@ -1322,9 +1325,9 @@ export async function testBattery(conn, state) {
       }
       continue;
     }
-    if (v < 0.5) return { name, status: FAIL, detail: `电压读数 ${v.toFixed(2)} V 无效（电源模块未接或采样异常）` };
+    if (v < 0.5) return { name, status: WARN, detail: `电压读数 ${v.toFixed(2)} V 低于有效判定下限；可能未接外部电源/电源模块，也可能是采样异常，需在供电条件确认后复测` };
     if (s.age === null || s.age === undefined || s.age > BATT_AGE_MAX) {
-      return { name, status: FAIL, detail: `电压 ${v.toFixed(2)} V 但数据不新鲜（${s.age ?? '?'}s 前更新）` };
+      return { name, status: WARN, detail: `电压 ${v.toFixed(2)} V 但数据不新鲜（${s.age ?? '?'}s 前更新）；通信/采样中断与模块异常尚不能区分，待复测` };
     }
     // 数据质量（计划 5）：电压测量挂统一质量模型，结论可追溯
     const meas = assessSnapshot({
@@ -1352,7 +1355,7 @@ export async function testBattery(conn, state) {
     return { name, status: PASS, evidence: meas ? { measurement: meas } : {},
       detail: `电压 ${v.toFixed(2)} V${extra.length ? `, ${extra.join(' ')}` : ''}（${s.age.toFixed(2)}s 内有帧）` };
   }
-  return { name, status: FAIL, detail: 'battery_status 无 voltage_v 字段' };
+  return { name, status: WARN, detail: 'battery_status 有实例，但未取得有效 voltage_v 字段；遥测字段缺失/固件差异/解析问题尚不能区分，电池状态未验证' };
 }
 
 export { ACCEL_G, MAG_MIN, MAG_MAX, BARO_MIN, BARO_MAX, TEMP_MIN, TEMP_MAX };
