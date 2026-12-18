@@ -106,8 +106,8 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
     return { name, status: WARN, detail: `以太网驱动已注册（MAC ${hw}），但链路 DOWN：网线未接，`
       + `本轮「以太网 ping」项会给出实际通路结论` };
   }
-  return { name, status: PASS, detail: `以太网驱动已注册、MAC 有效（${hw}）；链路 DOWN（网线未接），`
-    + `PHY 收发不在本项判定范围（本轮未勾选「以太网 ping」）` };
+  return { name, status: WARN, detail: `以太网驱动已注册、MAC 有效（${hw}），但链路 DOWN（网线未接）；`
+    + `本项只能证明接口已注册，未验证 PHY 物理收发，需连接网线并执行 ping/链路测试后确认` };
 }
 
 export async function testEthernetPing(conn) {
