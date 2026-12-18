@@ -282,17 +282,19 @@ console.log('— evidence@1 兼容性与完整性（版本/结构/篡改） —'
 {
   const base = {
     schema: 'pixhawk-tester/evidence@1',
-    schemaExtensions: ['sensor-identity-inventory@1', 'sensor-identity-events@1', 'profile-inventory-diff@1', 'execution-plan@1'],
+    schemaExtensions: ['sensor-identity-inventory@1', 'sensor-identity-events@1', 'profile-inventory-diff@1', 'execution-plan@1', 'manual-review-records@1'],
     generatedAt: '2026-12-18T00:00:00.000Z',
     summary: { total: 2, pass: 1, warn: 1, fail: 0, skip: 0 },
     items: [{ id: 'gyro:0', status: 'PASS' }, { id: 'accel:0', status: 'WARN' }],
     sensorIdentityEvents: [],
+    manualReviewRecords: [{ itemId: 'gyro:0', action: 'WAIVER_REQUESTED', reason: '等待复测；不改变原始判定' }],
   };
   const sealedText = await sealEvidencePayload(base);
   const verified = await verifyEvidenceJson(sealedText);
   eq(verified.status, 'VERIFIED', '新报告封印后可验证');
   eq(verified.verified, true, '新报告 SHA-256 验证通过');
   eq(verified.counts.total, 2, '验证返回统计');
+  eq((await verifyEvidenceJson(sealedText)).status, 'VERIFIED', '人工复核扩展纳入已知 Schema 扩展');
 
   const reordered = JSON.parse(sealedText);
   const reorderedText = JSON.stringify({
