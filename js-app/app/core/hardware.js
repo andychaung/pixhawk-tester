@@ -56,7 +56,7 @@ export async function testIo(conn) {
   }
   const [, protocol, hardware, bootloader, crc] = m;
   const flag = (key) => {
-    const mm = new RegExp(`${key}:\s*(\\w+)`).exec(clean);
+    const mm = new RegExp(`${key}:\\s*(\\w+)`).exec(clean);
     return mm ? mm[1] : null;
   };
   const initOk = flag('status_init_ok');
