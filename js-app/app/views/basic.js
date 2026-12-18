@@ -142,7 +142,7 @@ export function createBasicView(root) {
     groupList,
   );
 
-  const overall = h('div', { class: 'overall', text: 'READY' });
+  const overall = h('div', { class: 'overall', text: 'READY', role: 'status', 'aria-live': 'polite' });
   const statNodes = {
     pass: makeStat('通过', 'pass'),
     fail: makeStat('失败', 'fail'),
@@ -168,7 +168,7 @@ export function createBasicView(root) {
     h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, stopBtn, runBtn),
   );
 
-  const deviceState = h('span', { class: 'device-state-pill', text: '未连接' });
+  const deviceState = h('span', { class: 'device-state-pill', text: '未连接', role: 'status', 'aria-live': 'polite' });
   const deviceName = h('b', { text: '等待连接飞控' });
   const deviceFirmware = h('span', { text: '固件：未识别' });
   const deviceBoard = h('span', { text: '板型：未识别' });
