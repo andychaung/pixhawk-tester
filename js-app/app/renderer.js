@@ -4,7 +4,7 @@ import { ctx, describePort, looksPixhawkPort } from './ui/session.js';
 import { startAutoConnect, setAutoConnectView, blockAutoConnect } from './ui/autoconnect.js';
 import { h, clear } from './ui/dom.js';
 import { pickerDialog, confirmDialog, toast, showModal } from './ui/overlay.js';
-import { createBasicView } from './views/basic.js';
+import { createBasicView, RULE_STAMP, AP_RULE_STAMP } from './views/basic.js';
 import { createAdvancedView } from './views/advanced.js';
 import { createFlashView } from './views/flash.js';
 import { createReportView } from './views/report.js';
@@ -36,7 +36,10 @@ function setView(name) {
   activeView = name;
   setAutoConnectView(name);
   for (const tab of navTabs.querySelectorAll('.tab')) {
-    tab.classList.toggle('active', tab.dataset.view === name);
+    const selected = tab.dataset.view === name;
+    tab.classList.toggle('active', selected);
+    if (selected) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
   }
   for (const key of Object.keys(views)) {
     const v = views[key];
@@ -317,7 +320,7 @@ async function boot() {
 
   try {
     appInfo = await window.native.appInfo();
-    statusMeta.textContent = `判据 R14 · JS ${appInfo.version} · Electron ${appInfo.electron}`;
+    statusMeta.textContent = `PX4 ${RULE_STAMP} · AP ${AP_RULE_STAMP} · JS ${appInfo.version} · Electron ${appInfo.electron}`;
     document.title = `ZettaTree PIXhawk 6X 产线检测工具 · ${appInfo.version}`;
     ctx.log('info', `应用启动：JS ${appInfo.version} / Electron ${appInfo.electron} / Chromium ${appInfo.chrome}`);
   } catch (err) {
