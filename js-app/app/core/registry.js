@@ -50,7 +50,8 @@ function sensorHint(kind, s, t, model) {
     const baseline = (DEFAULT_BASELINE_SENSOR_SLOTS[kind] || []).length;
     if (baseline) {
       const extra = Math.max(0, actual - baseline);
-      return `master 默认基准 ${baseline} 路，实际发现 ${actual} 路`
+      const observed = t.confirmed ? `实际发现 ${actual} 路` : `拓扑未确认，当前显示 ${actual} 路`;
+      return `master 默认基准 ${baseline} 路，${observed}`
         + (extra ? `（另有 ${extra} 路额外实例，默认不选）` : '（缺失槽位仍保留并判定）');
     }
     if (kind === 'gyro') return actual ? `${actual} 路 IMU` : '本板未识别到陀螺';
