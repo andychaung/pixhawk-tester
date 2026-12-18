@@ -142,7 +142,7 @@ export async function testEthernetPing(conn, state = {}) {
     return { name, status: WARN, detail: '配置的对端 IP 与 eth0 本机 IP 相同；拒绝将自 ping 当作链路验证', evidence: { localIp, peerIp } };
   }
   const output = stripAnsi(await conn.sendNshCommand(`ping -c 4 ${peerIp}`, { timeout: 8.0, maxRetries: 0 }).catch((err) => `PING_COMMAND_ERROR: ${err?.message || err}`));
-  const lossM = /(\\d+(?:\\.\\d+)?)%\\s*packet loss/i.exec(output);
+  const lossM = /(\d+(?:\.\d+)?)%\s*packet loss/i.exec(output);
   if (!lossM) {
     return { name, status: WARN, detail: `已向对端 ${peerIp} 发起飞控侧 ping，但输出无法解析丢包统计；本项未验证`, evidence: { localIp, peerIp, output } };
   }
