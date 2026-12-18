@@ -68,6 +68,7 @@ function validatePayload(payload) {
       ids.add(item.id);
     });
   }
+  if (payload.summary && !Number.isInteger(payload.summary.total)) errors.push('summary.total 必须为整数');
   if (payload.summary && Number.isInteger(payload.summary.total)
     && Array.isArray(payload.items) && payload.summary.total !== payload.items.length) {
     errors.push('summary.total 与 items 数量不一致');
