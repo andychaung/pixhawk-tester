@@ -1,8 +1,9 @@
 'use strict';
 
-import { judgeVecSensor, testBaro, clearSensorCache } from './sensors.js';
-import { testFramRead, testParamStoreReadable, testBaseEeprom, testImuEeprom, testSdCard } from './memory.js';
-import { testDmesg, testIo, testEthernetPhy } from './hardware.js';
+import { judgeVecSensor, testBaro, testGps, testBattery, clearSensorCache } from './sensors.js';
+import { testFramRead, testParamStoreReadable, testFramWriteRoundtrip, testBaseEeprom, testImuEeprom, testSdCard } from './memory.js';
+import { testDmesg, testIo, testEthernetPhy, testEthernetPing } from './hardware.js';
+import { testCanLoopback } from './can.js';
 import { buildApGroups, ensureApTelemetry } from './ardupilot.js';
 import { FW } from './fwdetect.js';
 import { defaultTopology } from './topology.js';
@@ -12,7 +13,7 @@ import { alignInstances } from './device-identity.js';
 import { dependencyOrder } from './test-dependencies.js';
 import { executeItem } from './test-runner.js';
 
-export const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'storage', 'hardware'];
+export const GROUP_ORDER = ['boot', 'gyro', 'accel', 'mag', 'baro', 'gps', 'battery', 'storage', 'hardware', 'can'];
 
 /**
  * 传感器槽位生成（P0-01 / P0-02 核心，计划 4.3）。
@@ -56,11 +57,26 @@ function sensorHint(kind, s, t, model) {
   return hint;
 }
 
+/** 可选设备（GPS/电池）组 hint。 */
+function optionalHint(kind, s, t, model, fallbackHint) {
+  if (s.mode !== 'profile') return fallbackHint;
+  const exp = s.entry?.expectedCount ?? 0;
+  const unit = kind === 'gps' ? '座' : '路';
+  let hint = `${model} 预期 ${exp} ${unit}`;
+  if (s.entry?.note) hint += `（${s.entry.note}）`;
+  if (!s.align?.confirmed) return `${hint}，实际未确认`;
+  hint += `，发现 ${exp - s.align.missing.length}`;
+  if (s.align.extras.length) hint += `，Profile 外 ${s.align.extras.length}`;
+  return hint;
+}
+
 /**
  * 按 Profile 预期清单 + 实际发现生成检测项目组（计划 §4）。
  *
- * 仅生成可通过 USB 串口读取的板载项目：陀螺/加计/磁力计/气压计、存储只读/读回、IO 状态与以太网驱动识别。
- * GPS、电源模块、外部网络、CAN 跳线和动态姿态项目不属于 USB 单线检测范围，不进入本轮清单。
+ * 传感器组（陀螺/加计/磁/气压/GPS/电池）由 Profile 预期清单驱动；没有 Profile
+ * 时退化为按实际路数生成（旧行为），由 planMeta 标注「未配置」。板上没有的
+ * 功能件（EEPROM、IO、以太网、SD、CAN）不生成"必然失败"的项目，
+ * 由各自检测项在板上确认「不存在」后判 SKIP。
  */
 export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
   // ArduPilot 与自定义固件都没有 NSH shell：检测项全部走 MAVLink 数据源，项目清单也不同。
@@ -139,14 +155,78 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     defaultRule: () => true,
   });
 
+  // GPS：可选设备（外接模块）。Profile 模式下预期槽位始终生成检测项；
+  // 确认未发现 → SKIP（不隐藏未执行项，也不把未接入判成 FAIL）。
+  const gpsS = sensorSlots('gps', profile, inventory, topology, t);
+  if (profile || t.gps > 0) {
+    const items = gpsS.slots.map((inst) => {
+      const inProfile = gpsS.mode !== 'profile' || (gpsS.entry ? gpsS.entry.slots.includes(inst) : false);
+      const extra = gpsS.mode === 'profile' && !inProfile;
+      const found = gpsS.align?.confirmed
+        ? (gpsS.align.pairs.find((p) => p.slot === inst)?.found ?? false)
+        : null;
+      const item = {
+        id: `gps:${inst}`,
+        label: `GPS #${inst + 1}${extra ? '（Profile 外）' : ''}`,
+        default: false,
+        required: false,          // 外接模块，可选（计划 6.3-6）
+        instance: inst,
+        run: (c, s) => testGps(c, s, inst),
+      };
+      if (gpsS.mode === 'profile') {
+        item.profileExpected = inProfile;
+        if (found === false) item.skip = '未发现 GPS 实例（外接模块未接入或未发布）';
+      }
+      if (extra) item.extraDevice = true;
+      return item;
+    });
+    groups.push({
+      id: 'gps', label: 'GPS', accent: 'cyan',
+      hint: optionalHint('gps', gpsS, t, model, '需外接模块'),
+      items,
+    });
+  }
+
+  // 电池：可选设备（需电源模块），处置同 GPS。
+  const batS = sensorSlots('battery', profile, inventory, topology, t);
+  if (profile || t.battery > 0) {
+    const items = batS.slots.map((inst) => {
+      const inProfile = batS.mode !== 'profile' || (batS.entry ? batS.entry.slots.includes(inst) : false);
+      const extra = batS.mode === 'profile' && !inProfile;
+      const found = batS.align?.confirmed
+        ? (batS.align.pairs.find((p) => p.slot === inst)?.found ?? false)
+        : null;
+      const item = {
+        id: `battery:${inst}`,
+        label: inst === 0 && !extra ? '电压/电流' : `电池 #${inst + 1}${extra ? '（Profile 外）' : ''}`,
+        default: false,
+        required: false,          // 需电源模块，可选（计划 6.3-6）
+        instance: inst,
+        run: (c, s) => testBattery(c, s),
+      };
+      if (batS.mode === 'profile') {
+        item.profileExpected = inProfile;
+        if (found === false) item.skip = '未发现电池实例（需电源模块或未发布）';
+      }
+      if (extra) item.extraDevice = true;
+      return item;
+    });
+    groups.push({
+      id: 'battery', label: '电池', accent: 'cyan',
+      hint: optionalHint('battery', batS, t, model, '需电源模块'),
+      items,
+    });
+  }
+
   groups.push({
     id: 'storage', label: '存储器', hint: 'FRAM / EEPROM / SD', accent: 'violet',
     items: [
       { id: 'storage:fram', label: 'FRAM (FMU) 读通路', default: true, required: true, run: (c) => testFramRead(c) },
       { id: 'storage:param', label: '参数区可读性 (bsondump)', default: true, required: true, run: (c, s) => testParamStoreReadable(c, s) },
+      { id: 'storage:write', label: 'FRAM 写通路自检 (param save→复读；需确认写入)', default: false, required: false, run: (c) => testFramWriteRoundtrip(c) },
       { id: 'storage:base', label: 'BASE 板 EEPROM', default: true, required: true, run: (c) => testBaseEeprom(c) },
       { id: 'storage:imu', label: 'IMU 板 EEPROM', default: true, required: true, run: (c) => testImuEeprom(c) },
-      { id: 'storage:sd', label: 'SD 卡', default: true, required: true, run: (c) => testSdCard(c) },
+      { id: 'storage:sd', label: 'SD 卡（需插入介质）', default: false, required: false, run: (c) => testSdCard(c) },
     ],
   });
 
@@ -154,11 +234,17 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
     id: 'hardware', label: '硬件检测', hint: 'IO / 以太网', accent: 'amber',
     items: [
       { id: 'hardware:io', label: 'IO 协处理器', default: true, required: true, run: (c) => testIo(c) },
-      { id: 'hardware:phy', label: '以太网驱动/MAC 识别（仅 USB 可读信息）', default: true, required: true, run: (c) => testEthernetPhy(c) },
+      { id: 'hardware:phy', label: '以太网接口（USB 可读驱动/MAC；物理链路需外部环境）', default: false, required: false, run: (c, s) => testEthernetPhy(c, { pingSelected: s.pingSelected }) },
+      { id: 'hardware:ping', label: '以太网 ping (需网线)', default: false, required: false, run: (c) => testEthernetPing(c) },
     ],
   });
 
-
+  groups.push({
+    id: 'can', label: 'CAN 总线', hint: '需 CAN1↔CAN2 跳线', accent: 'rose',
+    items: [
+      { id: 'can:loop', label: 'CAN 环回收发 (CAN1<->CAN2)', default: false, required: false, run: (c, s) => testCanLoopback(c, s) },
+    ],
+  });
 
   // 统一元数据（计划 11.2）：三级检测等级 + 前置条件。
   // 等级口径（计划 10.1/10.2）：基础 = 识别/启动/接口可访问性；
@@ -176,9 +262,10 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
 /** PX4 检测项三级归属（计划 10.1/10.2）；未列出的传感器/统计项归 deep。 */
 const PX4_ITEM_LEVEL = {
   'boot:dmesg': 'basic',
-  'storage:fram': 'basic', 'storage:param': 'basic',
+  'storage:fram': 'basic', 'storage:param': 'basic', 'storage:write': 'deep',
   'storage:base': 'basic', 'storage:imu': 'basic', 'storage:sd': 'basic',
-  'hardware:io': 'basic', 'hardware:phy': 'basic',
+  'hardware:io': 'basic', 'hardware:phy': 'basic', 'hardware:ping': 'basic',
+  'can:loop': 'deep',
 };
 
 /** 项目清单（组 + 扁平列表）+ 计划元数据（Profile 身份与预期/实际差异）。 */
@@ -239,6 +326,7 @@ export async function runSelected(conn, state, selectedIds, {
   const selected = new Set(selectedIds);
   const groups = plan?.groups || buildGroups(state.topology, { firmware: state.firmwareType });
   const items = plan?.items || groups.flatMap((g) => g.items.map((it) => ({ ...it, groupId: g.id, groupLabel: g.label })));
+  state.pingSelected = selected.has('hardware:ping');
   clearSensorCache(state);
   const results = [];
   // 检测项之间要能互相印证（如健康位 vs 数据流结论），把已跑结果挂到 state 上
