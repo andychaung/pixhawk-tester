@@ -242,10 +242,18 @@ export function createBasicView(root) {
     for (const group of plan.groups) {
       const countNode = h('span', { class: 'g-count', text: '0/0' });
       const itemsNode = h('div', { class: 'group-items' });
+      const selectGroupBtn = h('button', {
+        type: 'button', class: 'btn sm ghost group-select-btn', text: '全选',
+        'aria-label': `全选${group.label}`,
+      });
+      const collapseGroupBtn = h('button', {
+        type: 'button', class: 'btn sm ghost group-collapse-btn', text: '收起',
+        'aria-expanded': 'true', 'aria-label': `收起${group.label}`,
+      });
       const head = h('div', { class: 'group-head' },
         h('span', { class: 'g-name', text: group.label }),
         h('span', { class: 'g-hint', text: group.hint }),
-        countNode);
+        countNode, selectGroupBtn, collapseGroupBtn);
       for (const item of group.items) {
         const input = h('input', { type: 'checkbox', checked: selection.has(item.id) });
         const mini = h('span', { class: 'mini-status' });
@@ -253,7 +261,11 @@ export function createBasicView(root) {
           class: item.required === false ? 'opt-tag' : 'req-tag',
           text: item.required === false ? '可选' : '必需',
         });
-        const condition = item.precondition || item.requirement || item.hint || '';
+        const conditions = Array.isArray(item.preconditions)
+          ? item.preconditions.map((entry) => typeof entry === 'string'
+            ? entry : (entry?.label || entry?.description || entry?.id || '')).filter(Boolean).join('；')
+          : '';
+        const condition = item.precondition || item.requirement || item.hint || conditions;
         const row = h('label', {
           class: 'check-row',
           title: condition || group.hint || item.label,
@@ -266,17 +278,23 @@ export function createBasicView(root) {
         itemsNode.append(row);
         itemNodes.set(item.id, { input, row, mini, item });
       }
-      head.addEventListener('click', (e) => {
-        if (e.target.closest('button')) return;
+      selectGroupBtn.addEventListener('click', () => {
         const ids = group.items.map((it) => it.id);
-        const allOn = ids.every((id) => selection.has(id));
+        const allOn = ids.length > 0 && ids.every((id) => selection.has(id));
         for (const id of ids) {
           if (allOn) selection.delete(id); else selection.add(id);
         }
         syncChecks();
       });
+      collapseGroupBtn.addEventListener('click', () => {
+        const collapsed = !itemsNode.classList.contains('hidden');
+        itemsNode.classList.toggle('hidden', collapsed);
+        collapseGroupBtn.textContent = collapsed ? '展开' : '收起';
+        collapseGroupBtn.setAttribute('aria-expanded', String(!collapsed));
+        collapseGroupBtn.setAttribute('aria-label', `${collapsed ? '展开' : '收起'}${group.label}`);
+      });
       const node = h('div', { class: `group accent-${group.accent}` }, head, itemsNode);
-      groupNodes.set(group.id, { node, group, countNode });
+      groupNodes.set(group.id, { node, group, countNode, selectGroupBtn, itemsNode, collapseGroupBtn });
       groupList.append(node);
     }
     syncChecks();
@@ -352,6 +370,13 @@ export function createBasicView(root) {
         total++;
       }
       countNode.textContent = `${on}/${group.items.length}`;
+      const allOn = group.items.length > 0 && on === group.items.length;
+      if (arguments.length) { /* keep this function side-effect free beyond visible selection state */ }
+      const controls = groupNodes.get(group.id);
+      if (controls?.selectGroupBtn) {
+        controls.selectGroupBtn.textContent = allOn ? '清空' : '全选';
+        controls.selectGroupBtn.setAttribute('aria-label', `${allOn ? '取消全选' : '全选'}${group.label}`);
+      }
     }
     selCount.textContent = `已选 ${selection.size}/${total}`;
   }
