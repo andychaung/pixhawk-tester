@@ -128,8 +128,11 @@ export function createReportView(root) {
               `  - ${record.at} | ${record.itemId} | ${record.action} | ${record.operator} | ${record.reason}`),
           ].join('\n');
           if (txtReport) {
-            txtReport = txtReport.replace(/\n人工复核记录：[\s\S]*?(?=\n完整性说明：|$)/, '');
-            txtReport = `${txtReport.trimEnd()}\n${manualText}`;
+            const cleanText = txtReport.replace(/\n人工复核记录：[\s\S]*?(?=\n完整性说明：|$)/, '');
+            const integrityAt = cleanText.indexOf('\n完整性说明：');
+            txtReport = integrityAt >= 0
+              ? `${cleanText.slice(0, integrityAt).trimEnd()}\n${manualText}${cleanText.slice(integrityAt)}`
+              : `${cleanText.trimEnd()}\n${manualText}`;
           }
           let evidenceJson = snapshot.evidenceJson || null;
           try {
