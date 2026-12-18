@@ -82,7 +82,7 @@ console.log('— 快照缺失：bsondump 无输出/不可用 → 不写 —');
 {
   const c1 = mockConn({ bson: '' });
   const r1 = await testFramWriteRoundtrip(c1);
-  eq(r1.status, FAIL, '无输出 → FAIL');
+  eq(r1.status, WARN, '无输出 → WARN（写前证据缺失，不判 FRAM 故障且不盲写）');
   eq(c1.calls.save, 0, '无输出不盲写');
   const c2 = mockConn({ bson: 'bsondump: command not found' });
   const r2 = await testFramWriteRoundtrip(c2);
