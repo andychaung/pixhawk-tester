@@ -226,7 +226,7 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
       { id: 'storage:write', label: 'FRAM 写通路自检 (param save→复读；需确认写入)', default: false, required: false, run: (c) => testFramWriteRoundtrip(c) },
       { id: 'storage:base', label: 'BASE 板 EEPROM', default: true, required: true, run: (c) => testBaseEeprom(c) },
       { id: 'storage:imu', label: 'IMU 板 EEPROM', default: true, required: true, run: (c) => testImuEeprom(c) },
-      { id: 'storage:sd', label: 'SD 卡（需插入介质）', default: false, required: false, run: (c) => testSdCard(c) },
+      { id: 'storage:sd', label: 'SD 卡（需插入介质）', default: true, required: false, run: (c) => testSdCard(c) },
     ],
   });
 
