@@ -147,5 +147,21 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
   ok(view.includes('未执行 param save'), '取消确认时记录未执行持久化写入');
 }
 
+{
+  const sensors = readCore('sensors.js');
+  const apj = readCore('ap-judge.js');
+  const apt = readCore('ap-tests.js');
+  const telemetry = readCore('ap-telemetry.js');
+  ok(sensors.includes('finite(t)') && sensors.includes('NaN/±Infinity'),
+    'PX4 温度只接受有限值，NaN/Infinity 不降格为缺失');
+  ok(telemetry.includes('function temperature('),
+    'MAVLink 温度采集保留 NaN/Infinity 原始非法值');
+  ok(apj.includes('imuInvalid') && apj.includes('baroInvalid'),
+    'ArduPilot 温度判定统计并拒绝非有限样本');
+  ok(apt.includes('apBatteryMaxAgeMs') && apt.includes('invalidCells')
+    && apt.includes('没有有效新鲜电压数据'),
+  'ArduPilot 电池 PASS 必须有新鲜有效电压证据');
+}
+
 console.log(`\nstatic-audit(18.1): 通过 ${pass} / 失败 ${fail}`);
 process.exit(fail ? 1 : 0);
