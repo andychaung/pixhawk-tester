@@ -1308,16 +1308,26 @@ export async function testGps(conn, state, instance) {
     + `（定位类型 ${fix ?? '?'}/可见卫星 ${sats !== null ? Math.trunc(sats) : '?'}；${s.age.toFixed(2)}s 内有帧）` };
 }
 
-export async function testBattery(conn, state) {
-  const name = '电池';
+export async function testBattery(conn, state, instance = null) {
+  const name = instance === null ? '电池' : (instance === 0 ? '电池' : `电池 #${instance + 1}`);
   const rates = (state.uorbTop || {}).battery_status || {};
   if (!Object.keys(rates).length) {
     return { name, status: SKIP, detail: 'battery_status 主题无实例——该板型未接电源模块或无电流采样，无可测项（不是模块故障）' };
   }
   const instMap = await sampleTopic(conn, state, 'battery_status');
   if (!instMap) return { name, status: SKIP, detail: 'uorb top 有 battery_status，但 listener 快照无数据；数据源/解析可能瞬时异常，待复测，不判电源模块故障' };
-  for (const inst of Object.keys(instMap).map(Number).sort((a, b) => a - b)) {
+  const targets = instance === null
+    ? Object.keys(instMap).map(Number).sort((a, b) => a - b)
+    : [instance];
+  if (instance !== null && rates[instance] === undefined) {
+    return { name, status: SKIP, detail: `uorb top 未发布 battery_status 实例 ${instance}；本实例未验证，不判电源模块故障` };
+  }
+  if (instance !== null && instMap[instance] === undefined) {
+    return { name, status: SKIP, detail: `uorb top 显示 battery_status 实例 ${instance}，但 listener 快照未取得；数据源/解析可能瞬时异常，待复测` };
+  }
+  for (const inst of targets) {
     const s = instMap[inst];
+    if (!s) continue;
     const v = numField(s, 'voltage_v');
     if (v === null) {
       if (/^\s*voltage_v:\s*(nan|inf|-inf)\b/mi.test(s._raw || '')) {
@@ -1355,7 +1365,9 @@ export async function testBattery(conn, state) {
     return { name, status: PASS, evidence: meas ? { measurement: meas } : {},
       detail: `电压 ${v.toFixed(2)} V${extra.length ? `, ${extra.join(' ')}` : ''}（${s.age.toFixed(2)}s 内有帧）` };
   }
-  return { name, status: WARN, detail: 'battery_status 有实例，但未取得有效 voltage_v 字段；遥测字段缺失/固件差异/解析问题尚不能区分，电池状态未验证' };
+  return { name, status: WARN, detail: instance === null
+    ? 'battery_status 有实例，但未取得有效 voltage_v 字段；遥测字段缺失/固件差异/解析问题尚不能区分，电池状态未验证'
+    : `battery_status 实例 ${instance} 未取得有效 voltage_v 字段；遥测字段缺失/固件差异/解析问题尚不能区分，本实例电池状态未验证` };
 }
 
 export { ACCEL_G, MAG_MIN, MAG_MAX, BARO_MIN, BARO_MAX, TEMP_MIN, TEMP_MAX };
