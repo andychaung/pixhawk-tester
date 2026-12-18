@@ -146,3 +146,11 @@
 - `sensors.js`：listener 解析保留 `device_id`、`is_external`；向量传感器与气压计的驱动错误计数窗口只有在两次快照身份可匹配时才比较。
 - 实例编号相同但 `device_id` 变化，或内/外置属性变化时，不跨设备相减累计 `error_count`；身份字段缺失时标记未评估，不产生硬件 FAIL。
 - 该机制只解决同一检测窗口内的快照身份连续性，不代替 Profile 预期器件清单与跨重启设备追踪。
+
+
+### SRC-P1-14：逐实例物理身份档案与会话内变化追踪
+- 新增 `recordSensorIdentity()`：为每个 topic/真实实例号生成身份记录，包含 device_id、device type、型号/驱动、总线/地址、is_external、Profile 版本与预期槽位状态。
+- 优先以 device_id 作为物理身份令牌；缺失时仅在型号/驱动/总线/地址证据存在时构造次级令牌；证据不足时不伪造物理身份。
+- 在应用会话内按 topic#instance 保存最近身份；同一槽位物理令牌变化时记录 previous/current 并追加 WARN，不合并不同器件历史。
+- Profile expectedDevices 透传到运行状态，身份档案可显示预期 logicalId、required、expectedCount 和已配置识别约束；现有实例编号对齐与检测项生成规则不变。
+- 该记录是会话内追踪，不代表跨进程/跨设备持久数据库或已验证的器件唯一序列号。
