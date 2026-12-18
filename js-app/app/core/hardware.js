@@ -116,24 +116,39 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
     + `未勾选「以太网 ping」，本项不检查 PHY 收发/物理链路，按驱动注册与 MAC 有效判定正常` };
 }
 
-export async function testEthernetPing(conn) {
-  const name = '以太网 ping';
+export async function testEthernetPing(conn, state = {}) {
+  const name = '以太网对端 ping';
   const ifc = await conn.sendNshCommand('ifconfig eth0', { timeout: 4.0, maxRetries: 1 });
   const clean = stripAnsi(ifc);
   if (/cannot find|no such|not found/i.test(clean)) {
     return { name, status: SKIP, detail: 'eth0 接口不存在——该板型无以太网口，无可测项（不是故障）' };
   }
-  const m = /inet addr:\s*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/.exec(clean);
-  const ip = m ? m[1] : null;
-  if (!ip || ip === '0.0.0.0' || /down/i.test(clean)) {
-    return { name, status: WARN, detail: 'eth0 尚未建立可 ping 的链路/IP（可能未接网线或网络配置未就绪）；本项待接线/配置后复测，不据此判 PHY 硬件故障' };
+  const m = /inet addr:\\s*([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)/.exec(clean);
+  const localIp = m ? m[1] : null;
+  if (!localIp || localIp === '0.0.0.0' || /down/i.test(clean)) {
+    return { name, status: WARN, detail: 'eth0 尚未建立可用链路/IP；本项待接线/配置后复测，不据此判 PHY 硬件故障', evidence: { localIp } };
   }
-  const res = await window.native.ping(ip);
-  if (!res.ok && !res.output) return { name, status: FAIL, detail: 'ping 执行失败' };
-  const lossM = /\((\d+)%/.exec(res.output);
+  const peerIp = String(state?.ethernetPeerIp || '').trim();
+  const octet = '(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)';
+  const ipv4 = new RegExp('^' + octet + '(?:\\\\.' + octet + '){3}$');
+  if (!ipv4.test(peerIp)) {
+    return {
+      name, status: WARN,
+      detail: '已读取 eth0 本机地址，但未配置有效的以太网对端 IPv4 地址；不会再 ping 飞控自身地址，故本项未验证',
+      evidence: { localIp, peerIpConfigured: false },
+    };
+  }
+  if (peerIp === localIp) {
+    return { name, status: WARN, detail: '配置的对端 IP 与 eth0 本机 IP 相同；拒绝将自 ping 当作链路验证', evidence: { localIp, peerIp } };
+  }
+  const res = await window.native.ping(peerIp);
+  if (!res?.ok && !res?.output) {
+    return { name, status: WARN, detail: `对端 ping 命令执行失败（目标 ${peerIp}）；不能归因 PHY 硬件故障`, evidence: { localIp, peerIp, error: res?.error || null } };
+  }
+  const lossM = /\\((\\d+)%/.exec(res.output || '');
   const loss = lossM ? Number(lossM[1]) : 100;
-  if (loss === 0) return { name, status: PASS, detail: `ping ${ip} 4/4 全通（丢包 0%）` };
-  return { name, status: FAIL, detail: `ping ${ip} 丢包 ${loss}%（网络不通或 PHY 异常）` };
+  if (loss === 0) return { name, status: PASS, detail: `以太网对端 ${peerIp} 4/4 全通（丢包 0%；本机 eth0 ${localIp}）`, evidence: { localIp, peerIp, lossPercent: loss } };
+  return { name, status: WARN, detail: `以太网对端 ${peerIp} 丢包 ${loss}%（网络路径、对端防火墙/配置或 PHY 均可能影响；不单独判硬件故障）`, evidence: { localIp, peerIp, lossPercent: loss } };
 }
 
 export async function testDmesg(conn) {
