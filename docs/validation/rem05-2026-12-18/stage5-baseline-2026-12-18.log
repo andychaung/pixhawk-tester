@@ -1,0 +1,20 @@
+﻿== 阶段5基线复跑 2026-12-18 11:46:05 ==
+HEAD: 7c0dfc1
+
+-- run-tests.mjs --
+— P0-06：单个 CAN 端口活动 → 不能判双向回环通过 —
+
+regression(P0): 通过 19 / 失败 0
+✔ test-regression.mjs
+
+=== 汇总：套件通过 30 / 失败 0（分组：unit, integration, regression）===
+
+-- audit-static.mjs --
+
+static-audit(18.1): 通过 54 / 失败 0
+
+-- smoke-electron-ipc.mjs --
+
+结论: PASS（仅限无硬件冒烟范围；2B-2 完整用例仍 NOT VERIFIED）
+证据: C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\docs\validation\stage2b\electron-ipc\smoke-2026-12-18-034642.json
+日志: C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\docs\validation\stage2b\electron-ipc\smoke-2026-12-18-034642.log
