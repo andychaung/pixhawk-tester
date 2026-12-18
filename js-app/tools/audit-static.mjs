@@ -168,6 +168,11 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
     '报告结构包含 Profile 差异/传感器身份/执行计划');
   ok(reportView.includes('ctx.lastReportSnapshot') && session.includes('lastReportSnapshot: null'),
     '报告快照在断开/重连后仍可供报告页读取');
+  const manualReview = readCore('manual-review.js');
+  ok(manualReview.includes('affectsVerdict: false') && manualReview.includes('verdictOverride: null'),
+    '人工豁免仅作为追加审计记录，不能覆盖原始判定');
+  ok(reportBuilder.includes('state.manualReviewRecords') && reportView.includes('manualRecords: sourceState.manualReviewRecords ?? []'),
+    '人工复核记录进入报告导出链路');
 }
 
 {
