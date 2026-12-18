@@ -188,7 +188,10 @@ console.log('— qualityGate 状态映射（5.4 处理规则） —');
     metric: 'm', unit: 'u', rateHz: 400, expectedDeviceId: 7,
   });
   eq(qualityGate(idm).status, FAIL, 'IDENTITY_MISMATCH → FAIL（终止该实例判定）');
-  eq(qualityGate(missingAge).status, FAIL, 'age 缺失 → FAIL（主分支新鲜度判据）');
+  const missingAgeForGate = assessSnapshot({
+    sample: { x: 1, y: 2, z: 3, samples: 8 }, metric: 'm', unit: 'u', rateHz: 400,
+  });
+  eq(qualityGate(missingAgeForGate).status, FAIL, 'age 缺失 → FAIL（主分支新鲜度判据）');
   eq(qualityGate(evaluateQuality(null) && null), null, 'null 测量 → 由调用方既有缺失分支处理');
 }
 
