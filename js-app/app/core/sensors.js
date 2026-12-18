@@ -107,6 +107,7 @@ const reNum = (key, flags = 'i') => new RegExp(`\\b${key}:\\s*${NUM}`, flags);
 
 function toNum(s) {
   if (s === undefined || s === null) return null;
+  if (/^[-+]?inf$/i.test(String(s))) return String(s).startsWith('-') ? -Infinity : Infinity;
   const v = Number(s);
   return Number.isNaN(v) && !/^[-+]?nan$/i.test(s) ? null : v;
 }
