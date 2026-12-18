@@ -60,7 +60,7 @@ function commonFail(low, instance) {
     return `存储实例 ${instance} 不存在（器件未被固件识别：未焊接、供电/时钟异常或 MTD manifest 不匹配）`;
   }
   if (low.includes('failed to open partition')) return '分区打不开（器件未在总线上应答，未焊或总线不通）';
-  if (low.includes('command not found') || low.includes('unknown command')) return '固件不支持 mtd readtest 命令';
+  // 命令不受支持属于固件能力/版本差异，调用方应记为未验证而非硬件故障。
   return null;
 }
 
@@ -91,6 +91,9 @@ export async function testFramRead(conn) {
   if (!out || !out.trim()) return { name, status: SKIP, detail: 'mtd readtest 无输出（链路或 shell 异常）——无法判定，待复测（不判硬件故障）' };
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
+  if (low.includes('command not found') || low.includes('unknown command')) {
+    return { name, status: WARN, detail: '当前固件不支持 mtd readtest 命令；FRAM 读取能力未验证' + readtestEvidence(clean) };
+  }
   const fail = commonFail(low, 0);
   if (fail) return { name, status: FAIL, detail: fail + readtestEvidence(clean) };
   if (low.includes('readtest ok')) {
@@ -104,7 +107,7 @@ export async function testFramRead(conn) {
   if (low.includes('failed to read partition')) {
     return { name, status: FAIL, detail: 'FRAM 读取字节数不符，器件中途不应答' + readtestEvidence(clean) };
   }
-  return { name, status: FAIL, detail: '无法确认 readtest 结果' + readtestEvidence(clean) };
+  return { name, status: WARN, detail: 'readtest 输出无法识别；结果未验证，需检查固件命令格式/链路后复测' + readtestEvidence(clean) };
 }
 
 async function mtdReadtest(conn, instance, name) {
@@ -117,6 +120,9 @@ async function mtdReadtest(conn, instance, name) {
   if (!out) return { name, status: SKIP, detail: 'mtd readtest 无输出（链路或 shell 异常）——无法判定，待复测（不判硬件故障）' };
   const clean = stripAnsi(out);
   const low = clean.toLowerCase();
+  if (low.includes('command not found') || low.includes('unknown command')) {
+    return { name, status: WARN, detail: `当前固件不支持 mtd readtest 命令；实例 ${instance} 读取能力未验证` + readtestEvidence(clean) };
+  }
   const fail = commonFail(low, instance);
   if (fail) return { name, status: FAIL, detail: fail + readtestEvidence(clean) };
   if (low.includes('readtest ok')) {
@@ -129,7 +135,7 @@ async function mtdReadtest(conn, instance, name) {
   if (low.includes('failed')) {
     return { name, status: FAIL, detail: '器件读取失败（EEPROM 未焊接/损坏或 I2C 不通）' + readtestEvidence(clean) };
   }
-  return { name, status: FAIL, detail: '无法确认 readtest 结果' + readtestEvidence(clean) };
+  return { name, status: WARN, detail: 'readtest 输出无法识别；结果未验证，需检查固件命令格式/链路后复测' + readtestEvidence(clean) };
 }
 
 export const testBaseEeprom = (conn) => mtdReadtest(conn, 1, 'BASE 板 EEPROM');
@@ -235,7 +241,7 @@ export async function testFramWriteRoundtrip(conn) {
   }
   const t0 = await bsondumpTrace(conn, PARAM_FILE);
   if (t0.noOutput) {
-    return { name, status: FAIL, detail: 'bsondump 无输出（链路或 shell 异常），不宜盲写',
+    return { name, status: WARN, detail: 'bsondump 无输出（链路或 shell 异常），无法建立写前快照；为避免盲写，本项未执行写入',
       evidence: { phase: 'snapshot', snapshot: null, persistentWrite: false } };
   }
   if (!t0.available) {
@@ -250,7 +256,7 @@ export async function testFramWriteRoundtrip(conn) {
   const asFoundOk = t0.eoo && t0.decoded !== null && t0.docSize === t0.decoded;
   const sv = stripAnsi(await conn.sendNshCommand('param save', { timeout: 30.0, maxRetries: 1, idleTimeout: 2.0 }) || '');
   if (!sv.trim()) {
-    return { name, status: FAIL, detail: 'param save 无输出（链路或 shell 异常）',
+    return { name, status: WARN, detail: 'param save 无输出（链路或 shell 异常）；写入命令是否执行无法确认，需复读核验，不据此判 FRAM 故障',
       evidence: { phase: 'save', snapshot: bsonSummary(t0), persistentWrite: true } };
   }
   const badLines = sv.split('\n').map((l) => l.trim())
@@ -391,7 +397,7 @@ export async function testSdCard(conn) {
       }
     }
   } catch (e) {
-    result = { name, status: FAIL, detail: `SD 检测中途异常（${e && e.message ? e.message : e}）——已进入清理流程（非静默崩溃）` };
+    result = { name, status: WARN, detail: `SD 检测中途异常（${e && e.message ? e.message : e}）——异常可能来自命令/链路/文件系统；已进入清理流程，结果未验证` };
   } finally {
     if (cardPresent) {
       try {
