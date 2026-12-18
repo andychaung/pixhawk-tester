@@ -20,11 +20,11 @@ function ok(condition, message) {
 
 ok(basic.includes('ctx.state.lastResults = results;'),
   '基础检测页将本轮结果发布到共享 state');
-ok(basic.includes('ctx.state.lastExecutionPlan = executionPlanSnapshot();'),
+ok(basic.includes('ctx.state.lastExecutionPlan = executionPlanSnapshot({ captureCurrent: true });'),
   '检测结束时冻结本轮选择与终态');
-ok(report.includes('ctx.state?.lastResults || []'),
+ok(report.includes('snapshot?.results || sourceState?.lastResults || []'),
   '报告页从共享 state 读取同一份检测结果');
-ok(report.includes('ctx.state.lastPlan?.items ?? null'),
+ok(report.includes('snapshot?.planItems ?? sourceState.lastPlan?.items ?? null'),
   '报告聚合使用同一轮检测计划');
 ok(basic.includes('ctx.lastReportSnapshot = {'),
   '检测结束时保存独立报告快照');
