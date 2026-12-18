@@ -103,6 +103,17 @@ export function createBasicView(root) {
   const selCount = h('span', { class: 'count', text: '' });
   const planNote = h('span', { class: 'muted', style: 'font-size:10px', text: '' });
   const groupList = h('div', { class: 'group-list' });
+  const ethernetPeerInput = h('input', {
+    class: 'input',
+    type: 'text',
+    value: ctx.state?.ethernetPeerIp || '',
+    placeholder: '例如 192.168.1.2',
+    autocomplete: 'off',
+    spellcheck: false,
+  });
+  ethernetPeerInput.addEventListener('change', () => {
+    ctx.state.ethernetPeerIp = ethernetPeerInput.value.trim();
+  });
   const selectionWrap = h('div', { class: 'selection-wrap' },
     h('div', { class: 'selection-head' },
       h('h2', { text: '检测项目' }),
@@ -124,6 +135,9 @@ export function createBasicView(root) {
         },
       })),
     h('div', { class: 'selection-note' }, planNote),
+    h('div', { class: 'field', style: 'margin:8px 0' },
+      h('label', { text: '以太网对端 IPv4（仅勾选对端 Ping 时使用）' }), ethernetPeerInput,
+      h('span', { class: 'muted', style: 'font-size:10px', text: '请输入与飞控 eth0 同一网络内的对端地址；不会 ping 飞控自身地址。' })),
     groupList,
   );
 
