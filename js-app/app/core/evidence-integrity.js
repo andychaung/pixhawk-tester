@@ -122,16 +122,6 @@ export async function verifyEvidenceJson(source) {
     || !hexToBytes(integrity.digest)) {
     return { status: 'INVALID_INTEGRITY_METADATA', verified: false, readable: true, message: '完整性元数据格式不受支持或不完整' };
   }
-  if (unknownExtensions.length) {
-    return {
-      status: 'UNSUPPORTED_EXTENSION',
-      verified: false,
-      readable: true,
-      message: '报告包含当前版本无法解释的扩展字段；未执行完整性结论升级',
-      unknownExtensions,
-      counts,
-    };
-  }
   const body = { ...payload };
   delete body.integrity;
   let actual;
@@ -141,11 +131,17 @@ export async function verifyEvidenceJson(source) {
     return { status: 'INTEGRITY_UNAVAILABLE', verified: false, readable: true, message: error?.message || String(error), counts };
   }
   const matches = actual.toLowerCase() === integrity.digest.toLowerCase();
+  const status = !matches ? 'INTEGRITY_MISMATCH'
+    : unknownExtensions.length ? 'VERIFIED_WITH_UNKNOWN_EXTENSIONS' : 'VERIFIED';
   return {
-    status: matches ? 'VERIFIED' : 'INTEGRITY_MISMATCH',
+    status,
     verified: matches,
+    semanticCompatible: unknownExtensions.length === 0,
     readable: true,
-    message: matches ? 'SHA-256 完整性校验通过' : 'SHA-256 摘要不匹配，报告内容可能已变化或损坏',
+    message: !matches ? 'SHA-256 摘要不匹配，报告内容可能已变化或损坏'
+      : unknownExtensions.length ? 'SHA-256 摘要匹配，但存在当前版本无法解释的扩展字段'
+        : 'SHA-256 完整性校验通过',
+    unknownExtensions,
     schema: payload.schema,
     generatedAt: payload.generatedAt,
     digest: integrity.digest,
