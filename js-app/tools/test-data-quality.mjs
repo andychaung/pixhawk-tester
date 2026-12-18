@@ -74,7 +74,7 @@ function makeConn(listeners, { freezeTopic = null } = {}) {
       calls.set(topic, count + 1);
       if (!raw || topic === freezeTopic) return raw;
       // Synthetic healthy stream: independent listener snapshots advance platform time.
-      return raw.replace(/timestamp: (\d+)/g, (_all, value) => \`timestamp: \${Number(value) + count * 100000}\`);
+      return raw.replace(/timestamp: (\d+)/g, (_all, value) => 'timestamp: ' + (Number(value) + count * 100000));
     },
   };
 }
