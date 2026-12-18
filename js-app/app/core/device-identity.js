@@ -92,7 +92,7 @@ export function recordSensorIdentity(state, { topic, instance, sample, device, p
   const driver = device?.driver || '';
   const isExternal = typeof sample?.is_external === 'boolean' ? sample.is_external : null;
   const physicalToken = deviceId !== null
-    ? `dev:${deviceId}`
+    ? ['dev', deviceId, model, driver, bus?.type || '', bus?.num ?? '', bus?.addr || '', isExternal ?? ''].join('|')
     : (model || driver || bus)
       ? [model, driver, bus?.type || '', bus?.num ?? '', bus?.addr || '', isExternal ?? ''].join('|')
       : null;
