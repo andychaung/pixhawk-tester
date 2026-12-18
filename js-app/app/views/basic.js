@@ -869,6 +869,7 @@ export function createBasicView(root) {
     aborted = false;
     // 检测会话（报告追溯，计划 12.2）：开跑建档，结束收口
     ctx.state.reportSession = createSession({ port: ctx.portLabel, baud: ctx.baud });
+    ctx.state.lastExecutionPlan = null;
     ctx.state.lastPlan = plan;
     setRunningUI(true);
     setFilter('all');
@@ -915,7 +916,26 @@ export function createBasicView(root) {
       endSession(ctx.state.reportSession);
       ctx.state.lastResults = results;
       // Freeze the exact operator selection and terminal states for downstream JSON/HTML reports.
-      ctx.state.lastExecutionPlan = executionPlanSnapshot();
+      ctx.state.lastExecutionPlan = executionPlanSnapshot({ captureCurrent: true });
+      const reportState = {
+        ...ctx.state,
+        lastResults: results.map((item) => ({ ...item })),
+        lastPlan: plan,
+        lastExecutionPlan: ctx.state.lastExecutionPlan.map((item) => ({ ...item })),
+        sensorIdentityInventory: { ...(ctx.state.sensorIdentityInventory || {}) },
+        sensorIdentityHistory: ctx.state.sensorIdentityHistory instanceof Map
+          ? new Map(ctx.state.sensorIdentityHistory) : ctx.state.sensorIdentityHistory,
+        sensorIdentityEvents: [...(ctx.state.sensorIdentityEvents || [])],
+        reportSession: ctx.state.reportSession
+          ? { ...ctx.state.reportSession, meta: { ...(ctx.state.reportSession.meta || {}) } } : null,
+      };
+      ctx.lastReportSnapshot = {
+        results: reportState.lastResults,
+        state: reportState,
+        session: reportState.reportSession,
+        planItems: plan?.items ? plan.items.map((item) => ({ ...item })) : null,
+        executionPlan: reportState.lastExecutionPlan,
+      };
       setRunningUI(false);
       progressBar.style.width = `${Math.round((done / Math.max(ids.length, 1)) * 100)}%`;
       progressText.textContent = `${done} / ${ids.length}`;
@@ -1242,7 +1262,10 @@ export function createBasicView(root) {
     };
   }
 
-  function executionPlanSnapshot() {
+  function executionPlanSnapshot({ captureCurrent = false } = {}) {
+    if (!captureCurrent && Array.isArray(ctx.state?.lastExecutionPlan)) {
+      return ctx.state.lastExecutionPlan.map((item) => ({ ...item }));
+    }
     const byId = new Map(results.map((r) => [r.id, r]));
     return (plan?.items || []).map((item) => {
       const result = byId.get(item.id);
