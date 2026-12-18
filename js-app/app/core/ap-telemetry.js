@@ -66,6 +66,14 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+// 需要判断非法数值的测量字段不能在采集层静默丢弃 NaN/Infinity。
+function rawNumber(v) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'string' && /^[-+]?inf$/i.test(v)) return v.startsWith('-') ? -Infinity : Infinity;
+  if (typeof v === 'string' && /^[-+]?nan$/i.test(v)) return NaN;
+  return Number(v);
+}
+
 // 温度字段必须保留 NaN/Infinity，供判定层识别非法传感器输出；缺字段才是 null。
 function temperature(v, divisor = 1) {
   if (v === undefined || v === null) return null;
@@ -187,7 +195,7 @@ export class ApTelemetry {
       case MAV.BATTERY_STATUS:
         this.batt.push({
           t: now,
-          voltages: Array.isArray(f.voltages) ? f.voltages.map(num) : [],
+          voltages: Array.isArray(f.voltages) ? f.voltages.map(rawNumber) : [],
           current: num(f.current_battery),
           remaining: num(f.battery_remaining),
           id: num(f.id),
