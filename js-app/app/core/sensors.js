@@ -11,6 +11,7 @@
 
 import { stripAnsi } from './link.js';
 import { peerRelation, relationNote, PEER_MODE } from './instances.js';
+import { recordSensorIdentity } from './device-identity.js';
 import { assessSnapshot, qualityGate } from './data-quality.js';
 import { createSampleBuffer } from './sample-buffer.js';
 
@@ -917,10 +918,17 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     }
   }
 
+  const sensorIdentity = recordSensorIdentity(state, {
+    topic, instance, sample: s, device: dev, profile: state?.profile, inventoryDiff: state?.inventoryDiff,
+  });
+  if (sensorIdentity.identityChangedSincePreviousObservation) {
+    warns.push('本应用会话内该实例槽位的物理身份发生变化；请核对器件更换、驱动重载或实例重映射，历史记录不合并为同一器件');
+  }
   const evidence = {
     kind,
     instance,
     topic,
+    sensorIdentity,
     driverErrorCount: {
       baseline: errorCountBaseline ?? null,
       latest: errorCountLatest,
@@ -1173,10 +1181,17 @@ export async function testBaro(conn, state, instance) {
       }
     }
   }
+  const sensorIdentity = recordSensorIdentity(state, {
+    topic: 'sensor_baro', instance, sample: s, device: dev, profile: state?.profile, inventoryDiff: state?.inventoryDiff,
+  });
+  if (sensorIdentity.identityChangedSincePreviousObservation) {
+    warns.push('本应用会话内该实例槽位的物理身份发生变化；请核对器件更换、驱动重载或实例重映射，历史记录不合并为同一器件');
+  }
   const evidence = {
     kind: 'baro',
     instance,
     topic: 'sensor_baro',
+    sensorIdentity,
     driverErrorCount: {
       baseline: errorCountBaseline ?? null,
       latest: errorCountLatest,
