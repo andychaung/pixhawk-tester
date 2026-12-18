@@ -36,7 +36,7 @@ console.log('— PX4IO 状态标志带空格时必须正确解析 —');
     'alarm_pwm_error: false',
   ].join('\n')));
   eq(r.status, PASS, '初始化与 FMU 接口均为 true → PASS');
-  ok(r.detail.includes('status_init_ok') === false, '通过详情保留正常状态摘要');
+  ok(r.detail.includes('IO_FW_CRC=0x1234'), '通过详情保留 IO 固件 CRC 证据');
 }
 
 console.log('— PX4IO 初始化失败不得 PASS —');
