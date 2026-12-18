@@ -39,6 +39,7 @@ const css = read('styles/app.css');
 const overlay = read('ui/overlay.js');
 const flash = read('views/flash.js');
 const lightCss = read('styles/theme-light.css');
+const smoke = readFileSync(join(here, 'smoke-electron-ipc.mjs'), 'utf8');
 
 console.log('— 全页面导航与功能入口完整性 —');
 for (const [view, label] of [
@@ -62,6 +63,8 @@ has(flash, 'stlinkLaneCard', 'ST-LINK 烧录通道仍挂载');
 has(flash, 'stlinkProbeStarted', 'ST-LINK 探测采用延迟初始化');
 has(flash, 'if (!stlinkProbeStarted)', '仅进入固件页时启动只读探测');
 has(lightCss, 'html[data-theme="light"]', '浅色主题覆盖仍保留');
+has(smoke, 'appReady: Boolean', 'Electron 启动回归等待全部视图挂载后再断言');
+has(smoke, "#view-advanced .adv-card", 'Electron 回归检查高级动态测试卡片');
 has(css, '@media', '响应式布局断点仍保留');
 
 console.log('— 报告页接线（13.5） —');
