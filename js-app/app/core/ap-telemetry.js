@@ -66,6 +66,16 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+// 温度字段必须保留 NaN/Infinity，供判定层识别非法传感器输出；缺字段才是 null。
+function temperature(v, divisor = 1) {
+  if (v === undefined || v === null) return null;
+  if (typeof v === 'string' && /^[-+]?inf$/i.test(v)) {
+    return (v.startsWith('-') ? -Infinity : Infinity) / divisor;
+  }
+  if (typeof v === 'string' && /^[-+]?nan$/i.test(v)) return NaN;
+  return Number(v) / divisor;
+}
+
 function axis3(get) {
   return [get('x'), get('y'), get('z')];
 }
@@ -111,7 +121,7 @@ export class ApTelemetry {
           gyro: axis3((k) => { const v = num(f[`${k}gyro`]); return v === null ? null : v * MRAD_TO_RAD; }),
           accel: axis3((k) => { const v = num(f[`${k}acc`]); return v === null ? null : v * MG_TO_MS2; }),
           mag: axis3((k) => { const v = num(f[`${k}mag`]); return v === null ? null : v * MGAUSS_TO_GA; }),
-          temp: f.temperature === undefined ? null : num(f.temperature) / 100,
+          temp: temperature(f.temperature, 100),
           tempSrc: 'imu',
           press: null,
         });
@@ -141,7 +151,7 @@ export class ApTelemetry {
           gyro: axis3((k) => num(f[`${k}gyro`])),
           accel: axis3((k) => num(f[`${k}acc`])),
           mag: axis3((k) => num(f[`${k}mag`])),
-          temp: num(f.temperature),
+          temp: temperature(f.temperature),
           tempSrc: 'imu',
           press: f.abs_pressure === undefined ? null : num(f.abs_pressure) * HPA_TO_PA,
         });
