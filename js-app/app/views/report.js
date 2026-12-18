@@ -244,6 +244,16 @@ export function createReportView(root) {
     body.append(h('div', { class: 'summary-box trace' }, h('b', { text: '追溯' }),
       ...trace.map((t) => h('div', { class: 'mono small', text: t }))));
 
+    const manualRecords = report.manualRecords || [];
+    body.append(h('div', { class: 'summary-box manual-review-list' },
+      h('b', { text: `人工复核/豁免审计（${manualRecords.length} 条；不覆盖原始判定）` }),
+      ...(manualRecords.length
+        ? manualRecords.map((record) => h('div', { class: 'manual-review-row' },
+          h('b', { text: `${record.action} · ${record.itemId}` }),
+          h('span', { class: 'muted small', text: `${record.at} · 操作员 ${record.operator}${record.reviewer ? ` · 复核人 ${record.reviewer}` : ''}` }),
+          h('p', { text: record.reason })))
+        : [h('div', { class: 'muted small', text: '暂无人工复核记录。' })])));
+
     // 单项证据展开（13.5-4）
     body.append(h('h4', { class: 'report-sub', text: `检测项（${report.items.length}，点击展开证据）` }));
     for (const it of report.items) body.append(itemDetails(it));
