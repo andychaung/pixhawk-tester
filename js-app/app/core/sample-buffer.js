@@ -37,35 +37,42 @@ export function createSampleBuffer({ maxGapMs = null } = {}) {
       const validList = samples.filter((s) => s.valid);
       const invalidCount = total - validList.length;
       const tsOrdered = validList.filter((s) => s.t !== null).map((s) => s.t);
-      const ts = [...tsOrdered].sort((a, b) => a - b);
       let regressions = 0;
-      for (let i = 1; i < tsOrdered.length; i++) if (tsOrdered[i] < tsOrdered[i - 1]) regressions++;
-      let durationMs = null;
-      let rateHz = null;
       let gaps = 0;
       let maxGapMsSeen = null;
-      if (ts.length >= 2) {
-        durationMs = ts[ts.length - 1] - ts[0];
-        for (let i = 1; i < ts.length; i++) {
-          const gap = ts[i] - ts[i - 1];
-          if (maxGapMs !== null && gap > maxGapMs) gaps++;
-          if (maxGapMsSeen === null || gap > maxGapMsSeen) maxGapMsSeen = gap;
+      let durationMs = null;
+      let rateHz = null;
+
+      // Evaluate continuity in arrival order; sorting would hide timestamp regressions.
+      for (let i = 1; i < tsOrdered.length; i++) {
+        const delta = tsOrdered[i] - tsOrdered[i - 1];
+        if (delta < 0) {
+          regressions++;
+          continue;
         }
-        if (durationMs > 0) rateHz = (ts.length - 1) / (durationMs / 1000);
+        if (maxGapMsSeen === null || delta > maxGapMsSeen) maxGapMsSeen = delta;
+        if (maxGapMs !== null && delta > maxGapMs) gaps++;
       }
+
+      if (tsOrdered.length >= 2 && regressions === 0) {
+        durationMs = tsOrdered[tsOrdered.length - 1] - tsOrdered[0];
+        if (durationMs > 0) rateHz = (tsOrdered.length - 1) / (durationMs / 1000);
+      }
+
       return {
         total,
         validCount: validList.length,
         invalidCount,
-        firstT: ts.length ? ts[0] : null,
-        lastT: ts.length ? ts[ts.length - 1] : null,
+        firstT: tsOrdered.length ? tsOrdered[0] : null,
+        lastT: tsOrdered.length ? tsOrdered[tsOrdered.length - 1] : null,
         durationMs,
         rateHz,
         gaps,
         maxGapMsSeen,
         regressions,
+        continuityEvaluated: maxGapMs !== null,
+        rateValid: regressions === 0 && rateHz !== null,
       };
-    },
   };
   return api;
 }
