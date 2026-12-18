@@ -1316,8 +1316,10 @@ export async function testBaro(conn, state, instance) {
     instance,
     rateHz: rate,
     policy: BARO_QUALITY_POLICY,
-    // 气压必需值只有 pressure；温度由具体气压计型号的独立温度能力判据处理。
-    values: [s.pressure],
+    // BMP388 的压力补偿依赖同次转换的温度（PX4 v1.17.0 同时启用 BMP3_PRESS|BMP3_TEMP，
+    // get_sensor_data 成功后才发布 pressure 与 temperature）；两者都属于该型号有效压力样本。
+    // 未审计的其他气压计型号不臆测温度字段要求，只验证 pressure。
+    values: model0 === 'BMP388' ? [s.pressure, s.temperature] : [s.pressure],
     fetchedAtMs: state?.sensorFetchedAt?.get('sensor_baro') ?? null,
     nowMs: Date.now(),
     windowStats: s._windowStats || null,
