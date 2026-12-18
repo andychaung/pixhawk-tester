@@ -156,9 +156,43 @@ export function buildReport(session, results, state = {}, opts = {}) {
 
 /** 封印报告：对内容计算 SHA-256（12.4-3 识别后续修改）。 */
 export async function sealReport(report) {
-  const contentHash = await sha256Hex(canonicalJson(report));
-  report.hashes = { reportSha256: contentHash, algorithm: 'SHA-256', sealedAt: new Date().toISOString() };
+  if (!report || typeof report !== 'object' || Array.isArray(report)) {
+    throw new TypeError('报告必须是对象');
+  }
+  const { hashes: _previousSeal, ...body } = report;
+  const contentHash = await sha256Hex(canonicalJson(body));
+  report.hashes = {
+    reportSha256: contentHash,
+    algorithm: 'SHA-256',
+    scope: 'canonical-json(report_without_hashes)',
+    sealedAt: new Date().toISOString(),
+  };
   return report;
+}
+
+/** Verify the report digest without mutating the supplied report. */
+export async function verifySealedReport(report) {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) {
+    return { status: 'INVALID_REPORT', verified: false, message: '报告必须是对象' };
+  }
+  const seal = report.hashes;
+  if (!seal) return { status: 'UNSEALED', verified: false, message: '报告未封印' };
+  if (seal.algorithm !== 'SHA-256' || !/^[0-9a-f]{64}$/i.test(seal.reportSha256 || '')) {
+    return { status: 'INVALID_INTEGRITY_METADATA', verified: false, message: '报告摘要元数据无效' };
+  }
+  const { hashes: _seal, ...body } = report;
+  let actual;
+  try { actual = await sha256Hex(canonicalJson(body)); }
+  catch (error) {
+    return { status: 'INTEGRITY_UNAVAILABLE', verified: false, message: error?.message || String(error) };
+  }
+  const verified = actual.toLowerCase() === seal.reportSha256.toLowerCase();
+  return {
+    status: verified ? 'VERIFIED' : 'INTEGRITY_MISMATCH',
+    verified,
+    message: verified ? '报告 SHA-256 完整性校验通过' : '报告内容与封印摘要不一致',
+    digest: seal.reportSha256,
+  };
 }
 
 // --------------------------------------------------------------------------
