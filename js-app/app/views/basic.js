@@ -1112,6 +1112,62 @@ export function createBasicView(root) {
     };
   }
 
+  /** 导出用的逐实例身份快照；只整理已观测字段，不补造序列号或物理身份。 */
+  function sensorIdentitySnapshot() {
+    const inventory = Object.values(ctx.state?.sensorIdentityInventory || {});
+    const historyMap = ctx.state?.sensorIdentityHistory;
+    const history = historyMap instanceof Map ? [...historyMap.values()] : [];
+    const uniqueHistory = [...new Map(history.map((x) => [x.slotKey, x])).values()];
+    return {
+      total: inventory.length,
+      identifiedByDeviceId: inventory.filter((x) => Number.isInteger(x.deviceId)).length,
+      unidentified: inventory.filter((x) => !x.physicalToken).length,
+      changedSlots: uniqueHistory.filter((x) => x.identityChangedSincePreviousObservation).length,
+      inventory,
+      history: uniqueHistory,
+    };
+  }
+
+  /** Profile 预期/实际差异独立导出；confirmed=false 时不得把空缺列表解释为无缺失。 */
+  function inventorySnapshot() {
+    const p = ctx.state?.profile || null;
+    const d = ctx.state?.inventoryDiff || null;
+    return {
+      profile: p ? {
+        profileId: p.profileId || null,
+        profileVersion: p.profileVersion || null,
+        configured: !!p.configured,
+        board: p.board || null,
+        source: p.source || null,
+        note: p.note || null,
+        expectedDevices: p.expectedDevices || [],
+      } : null,
+      diff: d ? {
+        confirmed: !!d.confirmed,
+        note: d.note || '',
+        matched: d.matched || [],
+        missing: d.missing || [],
+        extra: d.extra || [],
+      } : null,
+    };
+  }
+
+  function executionPlanSnapshot() {
+    const byId = new Map(results.map((r) => [r.id, r]));
+    return (plan?.items || []).map((item) => {
+      const result = byId.get(item.id);
+      const chosen = selection.has(item.id);
+      return {
+        id: item.id,
+        name: item.label || item.name || item.id,
+        group: item.groupLabel || item.group || '',
+        required: item.required !== false,
+        selected: chosen,
+        executionStatus: result?.status || (chosen ? 'NOT_RUN' : 'NOT_SELECTED'),
+      };
+    });
+  }
+
   function buildReport() {
     const lines = [];
     const statusCount = (s) => results.filter((r) => r.status === s).length;
@@ -1125,6 +1181,26 @@ export function createBasicView(root) {
     }
     if (ctx.state?.topology) {
       lines.push(`硬件拓扑：${topologySummary(ctx.state.topology)}${ctx.state.topology.note ? `；${ctx.state.topology.note}` : ''}`);
+    }
+    const profileData = inventorySnapshot();
+    const profile = profileData.profile;
+    const diff = profileData.diff;
+    lines.push(`Profile：${profile?.profileId || '未配置'} ${profile?.profileVersion ? 'v' + profile.profileVersion : ''}${profile?.configured ? '' : '（覆盖完整性未验证）'}`);
+    if (diff) {
+      lines.push(`预期/实际清单：${diff.confirmed ? '已确认' : '未确认'}；命中 ${diff.matched.length}；缺失 ${diff.missing.length}；额外 ${diff.extra.length}`);
+      for (const x of diff.missing) lines.push(`  缺失：${x.type}#${x.instance + 1}（${x.required ? '必需' : '可选'}）`);
+      for (const x of diff.extra) lines.push(`  Profile 外设备：${x.type}#${x.instance + 1}`);
+      if (!diff.confirmed && diff.note) lines.push(`  未确认原因：${diff.note}`);
+    }
+    const identity = sensorIdentitySnapshot();
+    lines.push(`传感器身份清单：${identity.total} 路；device_id 已识别 ${identity.identifiedByDeviceId} 路；身份未知 ${identity.unidentified} 路；会话内身份变化 ${identity.changedSlots} 路`);
+    for (const x of identity.inventory) {
+      const bus = x.bus ? `${x.bus.type || '?'}${x.bus.number ?? '?'}${x.bus.address ? '@' + x.bus.address : ''}` : '总线未知';
+      lines.push(`  ${x.topic}#${x.instance}：device_id=${x.deviceId ?? '未知'}；${x.model || x.driver || '型号未知'}；${bus}；${x.isExternal === null ? '内外置未知' : x.isExternal ? '外置' : '内置'}；Profile=${x.profileInventoryStatus || '未比对'}`);
+      if (x.identityChangedSincePreviousObservation) lines.push(`    身份变化：前序 device_id=${x.previous?.deviceId ?? '未知'}；当前身份未与前序历史合并`);
+    }
+    if (ctx.state?.reportSession) {
+      lines.push(`检测会话：${ctx.state.reportSession.sessionId}；开始 ${ctx.state.reportSession.startedAt}；结束 ${ctx.state.reportSession.endedAt || '未收口'}`);
     }
     if (Number.isFinite(ctx.state?.imuGyroRateMax)) {
       lines.push(`实际发布速率：IMU_GYRO_RATEMAX = ${ctx.state.imuGyroRateMax} Hz（按实测速率判定，未修改飞控参数）`);
@@ -1175,12 +1251,18 @@ export function createBasicView(root) {
     const fw = ctx.state?.firmware;
     const payload = {
       schema: 'pixhawk-tester/evidence@1',
+      schemaExtensions: ['sensor-identity-inventory@1', 'profile-inventory-diff@1', 'execution-plan@1'],
       judge: isApFirmware() ? `${AP_RULE_STAMP}` : RULE_STAMP,
       judgeSummary: isApFirmware() ? apJudgeSummary() : '',
       generatedAt: new Date().toISOString(),
+      session: ctx.state?.reportSession ? { ...ctx.state.reportSession, meta: { ...ctx.state.reportSession.meta } } : null,
       port: { label: ctx.portLabel, baud: ctx.baud },
       firmware: fw ? { label: fw.label, board: fw.board || null, evidence: fw.evidence } : null,
       topology: ctx.state?.topology || null,
+      profile: inventorySnapshot().profile,
+      inventoryDiff: inventorySnapshot().diff,
+      sensorIdentity: sensorIdentitySnapshot(),
+      executionPlan: executionPlanSnapshot(),
       thresholds: isApFirmware() ? resolveThresholds() : null,
       summary: {
         total: results.length,
@@ -1188,6 +1270,8 @@ export function createBasicView(root) {
         fail: results.filter((r) => r.status === 'FAIL').length,
         warn: results.filter((r) => r.status === 'WARN').length,
         skip: results.filter((r) => r.status === 'SKIP').length,
+        notRun: executionPlanSnapshot().filter((x) => x.executionStatus === 'NOT_RUN').length,
+        notSelected: executionPlanSnapshot().filter((x) => x.executionStatus === 'NOT_SELECTED').length,
       },
       sensorMatrix: sensorMatrix(),
       bootNoise: bootNoise(),
