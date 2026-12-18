@@ -290,6 +290,19 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
   eq(r.status, FAIL, 'NaN 样本 → FAIL');
   eq(r.evidence?.measurement?.qualityStatus, QualityStatus.INVALID, '测量质量 INVALID 留在证据里');
 
+  // 向量三轴有效、只有可选芯片温度 NaN：三轴质量仍 VALID，温度异常单独 WARN。
+  const tempNanRaw = (gyroBlock(0) + gyroBlock(1) + gyroBlock(2))
+    .replace('temperature: 31.5', 'temperature: nan');
+  const tempNanConn = makeConn({ sensor_gyro: tempNanRaw });
+  const tempNanState = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const tempNan = await judgeVecSensor(tempNanConn, tempNanState,
+    '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(tempNan.evidence?.measurement?.qualityStatus, QualityStatus.VALID,
+    '可选温度 NaN 不污染有效 x/y/z 测量质量');
+  eq(tempNan.status, WARN, '只有温度通道 NaN → WARN，不判向量器件 FAIL');
+  ok(String(tempNan.detail).includes('温度读数异常'),
+    '温度异常仍在报告中明确留痕');
+
   // 气压计温度 NaN / Infinity 不得被当作“温度字段未提供”而通过。
   const baroNan = baroBlock(0).replace('temperature: 30.2', 'temperature: nan');
   const baroConn = makeConn({ sensor_baro: baroNan + baroBlock(1, 100750) });
