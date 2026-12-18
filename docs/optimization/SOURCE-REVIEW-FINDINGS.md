@@ -272,3 +272,11 @@
 - 新增代码和测试仅提交到当前功能分支；未运行 `npm test`、静态审计、构建、Electron 或硬件测试。
 - 本轮没有新增烧录/升级/刷机功能；没有开展密钥生成、密钥管理、签名或验签工作。
 - 所有新增测试均为待运行状态；产线状态仍为 **NOT RELEASED**。
+
+
+### SRC-P1-28：人工豁免/复核必须追加审计且不得覆盖判定
+- 新增 `manual-review.js`：支持 ACKNOWLEDGED、RETEST_REQUESTED、WAIVER_REQUESTED、WAIVER_APPROVED、WAIVER_REJECTED 审计动作；要求项目 ID、操作员、原因，审批/驳回必须记录复核人。
+- 记录不可变、历史只追加；每条记录固定 `auditOnly=true`、`affectsVerdict=false`、`verdictOverride=null`。豁免批准只是流程审计，不把 FAIL 改成 PASS，也不改变必需项或总体结论。
+- TXT、evidence@1 JSON、report@1 JSON/HTML 均已接入人工复核记录导出；后续 UI 阶段只需提供记录入口，不应自行改写检测结果。
+- 新增 `test-manual-review.mjs` 并纳入默认 unit 自动发现；静态审计增加防改判检查。
+- 验证：尚未运行。审批人身份仍属于组织流程数据，当前记录本身不是数字签名或组织身份认证。
