@@ -9,7 +9,8 @@ import { dirname, resolve } from 'node:path';
 import { buildPlan, defaultSelection } from '../app/core/registry.js';
 import { FW } from '../app/core/fwdetect.js';
 import { testApCan } from '../app/core/ap-tests.js';
-import { testEthernetPhy } from '../app/core/hardware.js';
+import { testDmesg, testIo, testEthernetPhy } from '../app/core/hardware.js';
+import { testSdCard } from '../app/core/memory.js';
 import { PASS, WARN, SKIP } from '../app/core/sensors.js';
 
 let pass = 0;
@@ -51,6 +52,14 @@ console.log('— ArduPilot CAN_FRAME 观察不得冒充 CAN 控制器硬件通�
   ok(/未验证控制器收发/.test(result.detail), '结果明确列出未验证的硬件能力');
   const empty = await testApCan({}, { apTelemetry: { can: [], waitFor: async () => false } });
   eq(empty.status, SKIP, '没有 CAN_FRAME → SKIP，不臆测控制器故障');
+}
+
+console.log('— 主分支默认硬件项目缺少证据不得 SKIP —');
+{
+  eq((await testDmesg({ getDmesg: async () => '' })).status, 'FAIL', '启动日志为空 → FAIL');
+  eq((await testIo({ sendNshCommand: async () => '' })).status, 'FAIL', 'px4io status 无输出 → FAIL');
+  eq((await testEthernetPhy({ sendNshCommand: async () => '', getDmesg: async () => '' })).status, 'FAIL', 'eth0 无输出 → FAIL');
+  eq((await testSdCard({ sendNshCommand: async () => '' })).status, 'FAIL', 'SD 卡未挂载 → FAIL');
 }
 
 console.log('— 以太网 PHY 默认项目继承主分支：未勾选 ping 时链路 DOWN 不阻断 PASS —');
