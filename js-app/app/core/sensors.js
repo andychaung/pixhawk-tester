@@ -98,6 +98,9 @@ const TEMP_CAPABLE_MODELS = Object.freeze({
   mag: new Set([]),
   baro: new Set(['BMP388']),
 });
+// ICM42688P 的 PX4 v1.17.0 FIFO 路径只有在 ProcessTemperature() 成功后才发布 accel/gyro；
+// 因此“轴样本存在但温度缺失”属于驱动输出内部不一致，需独立复读确认。
+const TEMP_REQUIRED_FOR_PUBLICATION_MODELS = new Set(['ICM-42688-P']);
 const TEMP_RANGE_BY_MODEL = Object.freeze({
   'BMI088': { min: -40, max: 85, source: 'PX4 v1.17.0 BMI088 accel driver / datasheet operating range' },
   'ICM-42688-P': { min: -40, max: 85, source: 'PX4 v1.17.0 ICM42688P driver / device operating range' },
@@ -760,12 +763,17 @@ export function contentJudge(kind, axisName, unit, instMap, instance, model = ''
     }
   }
 
-  const temp = temperatureAssessment(kind, model || modelOfSample(
-    kind === 'gyro' ? 'sensor_gyro' : kind === 'accel' ? 'sensor_accel' : 'sensor_mag', s), s);
+  const tempModel = model || modelOfSample(
+    kind === 'gyro' ? 'sensor_gyro' : kind === 'accel' ? 'sensor_accel' : 'sensor_mag', s);
+  const temp = temperatureAssessment(kind, tempModel, s);
   if (temp.status === 'OUT_OF_RANGE') {
     plaus.push(`${temp.model} 温度读数 ${temp.value}℃ 超出该器件工作范围 ${temp.range.min}~${temp.range.max}℃（${temp.range.source}）`);
   } else if (temp.status === 'UNAVAILABLE') {
-    notes.push(`${temp.model} 温度通道本次未提供有效数值；温度子项不作结论，不影响有效三轴数据判定`);
+    if (TEMP_REQUIRED_FOR_PUBLICATION_MODELS.has(tempModel)) {
+      plaus.push(`${tempModel} 驱动仅在温度 FIFO 校验成功后发布三轴样本，但当前 listener 样本温度缺失/非有限；驱动输出不一致，需独立复读确认`);
+    } else {
+      notes.push(`${temp.model} 温度通道本次未提供有效数值；温度子项不作结论，不影响有效三轴数据判定`);
+    }
   }
   return { path, plaus, warns, notes, valTxt, metric, peer: cross };
 }
