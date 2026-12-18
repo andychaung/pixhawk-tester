@@ -318,3 +318,27 @@ html[data-theme="light"] .guide-done.warn .guide-done-ico {
 html[data-theme="light"] .guide-sum-row b.g-pass { color: #15803d; background: #e7f6ec; }
 html[data-theme="light"] .guide-sum-row b.g-warn { color: #a16207; background: #fdf3dd; }
 html[data-theme="light"] .guide-sum-row b.g-fail { color: #b91c1c; background: #fdeaea; }
+
+
+/* 2026-12-18 UI refresh: light-theme parity for device overview and ERROR state. */
+html[data-theme="light"] .device-overview {
+  background: linear-gradient(180deg, #ffffff, #f7fafd);
+  border-color: #d5dfeb;
+}
+html[data-theme="light"] .device-overview-head small,
+html[data-theme="light"] .device-overview-note { color: #64748b; }
+html[data-theme="light"] .device-overview-head b,
+html[data-theme="light"] .device-overview-grid span { color: #334155; }
+html[data-theme="light"] .device-state-pill {
+  color: #475569;
+  background: #eef3f8;
+  border-color: #cbd5e1;
+}
+html[data-theme="light"] .device-state-pill.ready { color: #075985; background: #e8f5fc; border-color: #9bcfe8; }
+html[data-theme="light"] .device-state-pill.busy,
+html[data-theme="light"] .device-state-pill.warn { color: #92400e; background: #fdf4df; border-color: #e8c46a; }
+html[data-theme="light"] .device-state-pill.pass { color: #166534; background: #e8f7ed; border-color: #a7dcb9; }
+html[data-theme="light"] .device-state-pill.fail { color: #991b1b; background: #fdeaea; border-color: #f0a3a0; }
+html[data-theme="light"] .stat.error { background: #f1ebff; border-color: #c4b5fd; }
+html[data-theme="light"] .stat.error b { color: #6d28d9; }
+html[data-theme="light"] .stat.error span { color: #5b21b6; }
