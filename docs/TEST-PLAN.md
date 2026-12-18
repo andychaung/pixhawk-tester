@@ -41,7 +41,7 @@ ArduPilot/Generic 保留各自可用的数据采集路径，不调用 PX4 NSH �
 
 1. FRAM `storage:write` 是主分支默认检测项目；但执行前必须经操作员确认，取消后不得执行 `param save`；
 2. ArduPilot 仅收到 MAVLink `CAN_FRAME` 时为 WARN，无帧为 SKIP，不得判控制器硬件 PASS；
-3. 以太网 MAC 有效但链路 DOWN / ping 前置条件未满足时为 WARN，不得把接口注册等同 PHY 收发通过；
+3. 默认 PHY 项与 master 一致：MAC 有效但链路 DOWN、且本轮未勾选可选 ping 时为 PASS（只证明驱动注册/MAC，不宣称物理收发通过）；明确勾选 ping 后链路 DOWN 为 WARN。可选 ping 自身前置条件未满足时保留 WARN；
 4. PX4 与 ArduPilot 温度 NaN/Infinity 必须 FAIL，真正未上报温度才 SKIP；
 5. ArduPilot 电池必须具备 5 秒内有效电压证据，旧帧 WARN、只有电流/剩余电量 SKIP。
 
