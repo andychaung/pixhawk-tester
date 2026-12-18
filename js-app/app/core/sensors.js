@@ -992,6 +992,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     unit,
     source: state?.apTelemetry ? 'MAVLINK' : 'PX4_LISTENER',
     topic, instance,
+    // 向量器件的必需测量是 x/y/z；温度是独立的辅助诊断通道。
+    // 温度 NaN 由 contentJudge/tempOk 记录 WARN，不得把有效三轴样本整体标成 INVALID。
+    values: [instMap[instance].x, instMap[instance].y, instMap[instance].z],
     rateHz: rate,
     policy: VEC_QUALITY_POLICY,
     fetchedAtMs: state?.sensorFetchedAt?.get(topic) ?? null,
