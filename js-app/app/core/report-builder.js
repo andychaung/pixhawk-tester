@@ -43,6 +43,9 @@ export function buildReport(session, results, state = {}, opts = {}) {
   const identityHistory = state.sensorIdentityHistory instanceof Map
     ? [...state.sensorIdentityHistory.values()] : [];
   const identityEvents = Array.isArray(state.sensorIdentityEvents) ? state.sensorIdentityEvents : [];
+  const hasReviewRecords = Array.isArray(state.manualReviewRecords);
+  const manualRecords = hasReviewRecords ? state.manualReviewRecords : (opts.manualRecords ?? []);
+  const manualConfirmations = hasReviewRecords ? (opts.manualRecords ?? []) : [];
   const sensorIdentity = {
     total: identityInventory.length,
     identifiedByDeviceId: identityInventory.filter((x) => Number.isInteger(x?.deviceId)).length,
@@ -142,10 +145,8 @@ export function buildReport(session, results, state = {}, opts = {}) {
       list.filter((r) => (history ? attemptsOf(history, r.id).length : 0) > 1)
         .map((r) => [r.id, attemptsOf(history, r.id)]),
     ),
-    manualRecords: [
-      ...(Array.isArray(opts.manualRecords) ? opts.manualRecords : (opts.manualRecords ? [opts.manualRecords] : [])),
-      ...(Array.isArray(state.manualReviewRecords) ? state.manualReviewRecords : []),
-    ],
+    manualRecords: clonePlain(manualRecords) || [],
+    manualConfirmations: clonePlain(manualConfirmations) || [],
     notes: opts.notes ?? '',
     fixtures: need(opts.fixtures ?? null, 'fixtures'),
 
@@ -263,7 +264,10 @@ export function buildReportHtml(report) {
   const executionPlanHtml = report.executionPlan
     ? `<h2>检测计划执行状态</h2><pre>${esc(JSON.stringify(report.executionPlan, null, 2))}</pre>`
     : '<h2>检测计划执行状态</h2><p class="missing">未采集，无法区分未选择与已选择未执行</p>';
-  const manualRecords = Array.isArray(report.manualRecords) ? report.manualRecords : [];
+  const manualRecords = [
+    ...(Array.isArray(report.manualRecords) ? report.manualRecords : []),
+    ...(Array.isArray(report.manualConfirmations) ? report.manualConfirmations : []),
+  ];
   const manualRecordsHtml = `<h2>人工复核/豁免审计（不覆盖原始判定）</h2>`
     + (manualRecords.length
       ? `<table><thead><tr><th>时间</th><th>检测项</th><th>动作</th><th>操作员</th><th>复核人</th><th>原因</th></tr></thead><tbody>${manualRecords.map((r) =>
