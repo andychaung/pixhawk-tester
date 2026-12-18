@@ -51,7 +51,7 @@ export async function testIo(conn) {
   }
   const m = /protocol\s+(\d+)\s+hardware\s+(\d+)\s+bootloader\s+(\d+)[\s\S]*?crc\s+(0x[0-9a-fA-F]+)/.exec(clean);
   if (!m) {
-    return { name, status: WARN, detail: `未能解析 IO 固件版本/CRC（响应可能不完整或固件输出格式不同），本项无法判定，待复测：`
+    return { name, status: FAIL, detail: `未能解析 IO 固件版本/CRC（主分支判定：未取得完整应答即失败）：`
       + `${enumerateAll(clean.trim().split('\n'))}` };
   }
   const [, protocol, hardware, bootloader, crc] = m;
@@ -72,12 +72,8 @@ export async function testIo(conn) {
   const fmuState = flagState(fmuInit);
   if (initState !== true) fails.push(`IO 驱动未能证明初始化完成 (status_init_ok=${initOk})`);
   else if (initState === undefined) warns.push(`status_init_ok 值无法识别（${initOk}），初始化状态未验证`);
-  if (fmuState === null) warns.push('响应缺少 status_fmu_initialized，FMU↔IO 接口状态未验证');
-  else if (fmuState === false) fails.push('FMU↔IO 接口明确报告未建立 (status_fmu_initialized=false)');
-  else if (fmuState === undefined) warns.push(`status_fmu_initialized 值无法识别（${fmuInit}），接口状态未验证`);
-  if (pwmErr === null) warns.push('响应缺少 alarm_pwm_error，PWM 告警状态未验证');
-  else if (/^(true|1)$/i.test(pwmErr)) fails.push('IO 报 PWM 故障 (alarm_pwm_error=True)');
-  else if (!/^(false|0)$/i.test(pwmErr)) warns.push(`alarm_pwm_error 值无法识别（${pwmErr}），PWM 告警状态未验证`);
+  if (fmuState !== true) fails.push(`FMU↔IO 接口未能证明建立 (status_fmu_initialized=${fmuInit})`);
+  if (/^(true|1)$/i.test(pwmErr || '')) fails.push('IO 报 PWM 故障 (alarm_pwm_error=True)');
   if (armSync !== null && armSync.toLowerCase() !== 'true') warns.push('FMU/IO 解锁状态未同步');
   const detail = `protocol=${protocol} hardware=${hardware} bootloader=${bootloader} IO_FW_CRC=${crc}`;
   if (fails.length) return { name, status: FAIL, detail: `${fails.join('；')}（${detail}）` };
