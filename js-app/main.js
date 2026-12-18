@@ -11,7 +11,7 @@
  *  - 串口数据全部走渲染进程（Web Serial），主进程不碰串口，避免二次占用。
  */
 
-const { app, BrowserWindow, session, ipcMain, dialog, net } = require('electron');
+const { app, BrowserWindow, session, ipcMain, dialog, net, safeStorage } = require('electron');
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -1460,6 +1460,32 @@ function registerIpc() {
     if (result.canceled || !result.filePath) return null;
     await fsp.writeFile(result.filePath, text, 'utf-8');
     return result.filePath;
+  });
+
+  // 报告数字签名能力探测：只报告安全存储可用性，不生成/导入密钥、不签名、不建立信任。
+  // 私钥生命周期必须由后续显式授权流程控制；安全存储不可用时绝不降级明文落盘。
+  ipcMain.handle('evidence:signing-status', (event) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents) {
+      return { ok: false, state: 'UNAUTHORIZED_CALLER', signingEnabled: false };
+    }
+    let secureStorageAvailable = false;
+    try {
+      secureStorageAvailable = Boolean(safeStorage && safeStorage.isEncryptionAvailable());
+    } catch (_) {
+      secureStorageAvailable = false;
+    }
+    return {
+      ok: true,
+      algorithm: 'Ed25519',
+      secureStorage: secureStorageAvailable ? 'AVAILABLE' : 'UNAVAILABLE',
+      keyState: 'NOT_CONFIGURED',
+      trustState: 'NO_TRUST_ANCHOR',
+      signingEnabled: false,
+      verificationEnabled: false,
+      reason: secureStorageAvailable
+        ? '安全存储可用，但尚无经授权配置的签名密钥与可信公钥。'
+        : '系统安全存储不可用；禁止生成或明文保存私钥。',
+    };
   });
 
   ipcMain.handle('fw:releases', async (_e, { force = false } = {}) => {
