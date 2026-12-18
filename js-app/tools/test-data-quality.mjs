@@ -28,14 +28,14 @@ function eq(a, b, msg) {
 
 const G = 9.80665;
 
-function gyroBlock(inst, x = 0.0012, y = -0.0008, z = 0.0021, { age = '0.01', samples = 8 } = {}) {
+function gyroBlock(inst, x = 0.0012, y = -0.0008, z = 0.0021, { age = '0.01', samples = 8, deviceType = '0x66', bus = 3 } = {}) {
   return `Instance ${inst}:
 timestamp: 123456789 (${age} seconds ago)
 x: ${x}
 y: ${y}
 z: ${z}
 temperature: 31.5
-device_id: ${1000 + inst} (Type: 0x66, SPI:3)
+device_id: ${1000 + inst} (Type: ${deviceType}, SPI:${bus})
 error_count: 0
 clip_counter: [0, 0, 0]
 samples: ${samples}
@@ -47,7 +47,7 @@ function baroBlock(inst, pressure = 100850.0, { age = '0.02' } = {}) {
 timestamp: 123456789 (${age} seconds ago)
 pressure: ${pressure}
 temperature: 30.2
-device_id: ${3000 + inst} (Type: 0x68, I2C:4 (0x77))
+device_id: ${3000 + inst} (Type: 0x67, I2C:4 (0x77))
 error_count: 0
 `;
 }
@@ -59,6 +59,7 @@ const DMESG = [
   'icm42670p #2 on SPI bus 1',
   'bmp388 #0 on I2C bus 4 address 0x77',
   'bmp388 #1 on I2C bus 2',
+  'bmm150 #0 on I2C bus 4 address 0x10',
 ].join('\n');
 
 function makeConn(listeners, { freezeTopic = null } = {}) {
@@ -290,26 +291,55 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
   eq(r.status, FAIL, 'NaN 样本 → FAIL');
   eq(r.evidence?.measurement?.qualityStatus, QualityStatus.INVALID, '测量质量 INVALID 留在证据里');
 
-  // 向量三轴有效、只有可选芯片温度 NaN：三轴质量仍 VALID，温度异常单独 WARN。
-  const tempNanRaw = (gyroBlock(0) + gyroBlock(1) + gyroBlock(2))
+  // BMI088 gyro 驱动不发布温度：listener 中的 NaN 不属于该器件的温度故障证据。
+  const bmiGyroNan = (gyroBlock(0) + gyroBlock(1) + gyroBlock(2))
     .replace('temperature: 31.5', 'temperature: nan');
-  const tempNanConn = makeConn({ sensor_gyro: tempNanRaw });
-  const tempNanState = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
-  const tempNan = await judgeVecSensor(tempNanConn, tempNanState,
+  const bmiGyroConn = makeConn({ sensor_gyro: bmiGyroNan });
+  const bmiGyroState = makeState({ sensor_gyro: { 0: 400, 1: 400, 2: 400 } });
+  const bmiGyro = await judgeVecSensor(bmiGyroConn, bmiGyroState,
     '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
-  eq(tempNan.evidence?.measurement?.qualityStatus, QualityStatus.VALID,
-    '可选温度 NaN 不污染有效 x/y/z 测量质量');
-  eq(tempNan.status, WARN, '只有温度通道 NaN → WARN，不判向量器件 FAIL');
-  ok(String(tempNan.detail).includes('温度读数异常'),
-    '温度异常仍在报告中明确留痕');
+  eq(bmiGyro.evidence?.measurement?.qualityStatus, QualityStatus.VALID,
+    'BMI088 gyro 的温度字段不参与必需 xyz 质量检查');
+  eq(bmiGyro.evidence?.temperature?.status, 'NOT_SUPPORTED',
+    'BMI088 gyro 温度能力标记为不支持');
+  eq(bmiGyro.status, PASS, 'BMI088 gyro 无温度通道时不因 NaN 降级');
+
+  // ICM42688P 驱动确实读取内部温度并同时发布到 accel/gyro；NaN 只令温度子项不可评估。
+  const icmNan = (gyroBlock(0, 0.001, 0.002, 0.003, { deviceType: '0x26', bus: 2 }))
+    .replace('temperature: 31.5', 'temperature: nan');
+  const icmConn = makeConn({ sensor_gyro: icmNan });
+  const icmState = makeState({ sensor_gyro: { 0: 400 } });
+  const icm = await judgeVecSensor(icmConn, icmState,
+    '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(icm.evidence?.temperature?.status, 'UNAVAILABLE',
+    'ICM42688P 支持温度，但本次 NaN 仅标记温度子项不可评估');
+  eq(icm.status, PASS, '温度子项不可评估不伪装为陀螺仪 FAIL/WARN');
+
+  // BMM150 没有可用于本判据的芯片温度通道：磁场三轴有效即按磁力计内容判据通过。
+  const magNan = `Instance 0:
+timestamp: 123456789 (0.01 seconds ago)
+x: 0.25
+y: 0.18
+z: 0.64
+temperature: nan
+device_id: 4500 (Type: 0x43, I2C:4 (0x10))
+error_count: 0
+samples: 8
+`;
+  const magConn = makeConn({ sensor_mag: magNan });
+  const magState = makeState({ sensor_mag: { 0: 20 } });
+  const mag = await judgeVecSensor(magConn, magState,
+    '磁力计 #1', 'sensor_mag', 'm', 'Ga', 'mag', 0);
+  eq(mag.evidence?.temperature?.status, 'NOT_SUPPORTED', 'BMM150 温度能力标记为不支持');
+  eq(mag.status, PASS, 'BMM150 温度字段 NaN 不污染磁力计三轴判定');
 
   // 气压计温度 NaN / Infinity 不得被当作“温度字段未提供”而通过。
   const baroNan = baroBlock(0).replace('temperature: 30.2', 'temperature: nan');
   const baroConn = makeConn({ sensor_baro: baroNan + baroBlock(1, 100750) });
   const baroState = makeState({ sensor_baro: { 0: 23, 1: 23 } });
   const bt = await testBaro(baroConn, baroState, 0);
-  eq(bt.status, FAIL, '气压计温度 NaN → FAIL');
-  ok(String(bt.detail).includes('温度读数异常'), '温度 NaN 在结果中明确说明');
+  eq(bt.evidence?.temperature?.status, 'UNAVAILABLE', 'BMP388 温度通道 NaN 单独记录为不可评估');
+  eq(bt.status, PASS, 'BMP388 压力读数有效时，单次温度 NaN 不得污染压力判定');
 
   const baroInf = baroBlock(0).replace('temperature: 30.2', 'temperature: inf');
   const parsedInf = parseListener(baroInf);
@@ -317,7 +347,8 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
   const infConn = makeConn({ sensor_baro: baroInf + baroBlock(1, 100750) });
   const infState = makeState({ sensor_baro: { 0: 23, 1: 23 } });
   const bi = await testBaro(infConn, infState, 0);
-  eq(bi.status, FAIL, '气压计温度 Infinity → FAIL');
+  eq(bi.evidence?.temperature?.status, 'UNAVAILABLE', 'BMP388 温度 Infinity 单独记录为不可评估');
+  eq(bi.status, PASS, 'BMP388 压力读数有效时，温度 Infinity 不得污染压力判定');
 }
 
 // ============================================================================
