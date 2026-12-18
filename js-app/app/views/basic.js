@@ -1404,7 +1404,7 @@ export function createBasicView(root) {
             : 'PASS';
     const payload = {
       schema: 'pixhawk-tester/evidence@1',
-      schemaExtensions: ['sensor-identity-inventory@1', 'profile-inventory-diff@1', 'execution-plan@1'],
+      schemaExtensions: ['sensor-identity-inventory@1', 'sensor-identity-events@1', 'profile-inventory-diff@1', 'execution-plan@1'],
       judge: isApFirmware() ? `${AP_RULE_STAMP}` : RULE_STAMP,
       judgeSummary: isApFirmware() ? apJudgeSummary() : '',
       generatedAt: new Date().toISOString(),
