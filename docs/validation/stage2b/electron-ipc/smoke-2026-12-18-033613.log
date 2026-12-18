@@ -1,0 +1,40 @@
+=== round 1 stdout/stderr ===
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/75884b13-3409-4af1-a8b7-ea99b4263d46
+[25488:1218/113614.077:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[25488:1218/113614.080:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[25488:1218/113614.080:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[25488:1218/113614.083:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[25488:1218/113614.083:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[25488:1218/113614.083:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[25488:1218/113614.083:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[25488:1218/113614.083:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[25488:1218/113614.083:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[25488:1218/113614.083:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[25488:1218/113614.083:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[25488:1218/113614.083:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[25488:1218/113614.534:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[25488:1218/113614.535:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[25488:1218/113614.535:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+
+=== round 2 stdout/stderr ===
+
+
+DevTools listening on ws://127.0.0.1:9333/devtools/browser/3c407098-5003-45d1-b1a8-828a3f196a51
+[23816:1218/113617.721:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[23816:1218/113617.723:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[23816:1218/113617.723:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[23816:1218/113617.727:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[23816:1218/113617.727:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[23816:1218/113617.727:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[23816:1218/113617.727:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[23816:1218/113617.727:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[23816:1218/113617.727:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[23816:1218/113617.728:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[23816:1218/113617.728:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[23816:1218/113617.728:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+[23816:1218/113618.160:ERROR:net\disk_cache\cache_util_win.cc:25] Unable to move the cache: 拒绝访问。 (0x5)
+[23816:1218/113618.164:ERROR:net\disk_cache\disk_cache.cc:293] Unable to create cache
+[23816:1218/113618.164:ERROR:gpu\ipc\host\gpu_disk_cache.cc:737] Gpu Cache Creation failed: -2
+

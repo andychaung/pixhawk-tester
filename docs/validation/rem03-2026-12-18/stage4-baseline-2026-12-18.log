@@ -1,0 +1,24 @@
+﻿== 阶段4基线复跑 2026-12-18 11:35:37 ==
+HEAD: e899c73
+
+-- run-tests.mjs --
+— P0-04：六面加速度某面 WARN → 不能升级 FAIL —
+— P0-05：陀螺噪声异常不能被运动门控跳过 —
+— P0-06：单个 CAN 端口活动 → 不能判双向回环通过 —
+
+regression(P0): 通过 19 / 失败 0
+✔ test-regression.mjs
+
+=== 汇总：套件通过 29 / 失败 0（分组：unit, integration, regression）===
+
+-- audit-static.mjs --
+(Use `node --trace-warnings ...` to show where the warning was created)
+
+static-audit(18.1): 通过 54 / 失败 0
+
+-- smoke-electron-ipc.mjs --
+  [PASS] R2-08 窗口关闭后 Electron 进程退出（code=0, signal=null）
+
+结论: PASS（仅限无硬件冒烟范围；2B-2 完整用例仍 NOT VERIFIED）
+证据: C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\docs\validation\stage2b\electron-ipc\smoke-2026-12-18-033613.json
+日志: C:\Users\zry\Documents\Trae-CN\temp_20261123_01\a72c3ce7\docs\validation\stage2b\electron-ipc\smoke-2026-12-18-033613.log
