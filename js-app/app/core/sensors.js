@@ -98,7 +98,7 @@ const TEMP_CAPABLE_MODELS = Object.freeze({
   mag: new Set([]),
   baro: new Set(['BMP388']),
 });
-// ICM42688P 的 PX4 v1.17.0 FIFO 路径只有在 ProcessTemperature() 成功后才发布 accel/gyro；
+// ICM42688P 的 PX4 v1.14.3–v1.17.0 FIFO 路径均只有在 ProcessTemperature() 成功后才发布 accel/gyro；
 // 因此“轴样本存在但温度缺失”属于驱动输出内部不一致，需独立复读确认。
 const TEMP_REQUIRED_FOR_PUBLICATION_MODELS = new Set(['ICM-42688-P']);
 const TEMP_RANGE_BY_MODEL = Object.freeze({
