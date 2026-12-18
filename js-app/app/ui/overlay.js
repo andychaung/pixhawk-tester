@@ -28,12 +28,31 @@ export function showModal({ title, subtitle = '', body = '', footer = null, wide
 
   let unEsc = () => {};
   let closed = false;
+  const previousFocus = document.activeElement;
+  const focusable = () => [...modal.querySelectorAll(
+    'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter((node) => node.offsetParent !== null);
+  const onModalKeydown = (event) => {
+    if (event.key !== 'Tab') return;
+    const nodes = focusable();
+    if (!nodes.length) { event.preventDefault(); return; }
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault(); last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault(); first.focus();
+    }
+  };
+  document.addEventListener('keydown', onModalKeydown);
   const close = () => {
     if (closed) return;
     closed = true;
     unEsc();
+    document.removeEventListener('keydown', onModalKeydown);
     mask.remove();
     if (onClose) onClose();
+    if (previousFocus && typeof previousFocus.focus === 'function') previousFocus.focus();
   };
   const foot = footer || h('div', { class: 'modal-foot' },
     h('button', { class: 'btn', text: '关闭', onclick: close }));
@@ -50,6 +69,9 @@ export function showModal({ title, subtitle = '', body = '', footer = null, wide
   mask.addEventListener('mousedown', (e) => { if (e.target === mask) close(); });
   mount(mask, modalRoot());
   unEsc = escClose(close);
+  const firstFormField = modal.querySelector('.modal-body input:not([disabled]), .modal-body select:not([disabled]), .modal-body textarea:not([disabled])');
+  const firstFocusable = focusable()[0];
+  (firstFormField || firstFocusable)?.focus();
   return { mask, modal, body: bodyNode, close };
 }
 
