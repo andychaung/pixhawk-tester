@@ -863,6 +863,7 @@ export function createBasicView(root) {
     // 速率下限在 sensors.js 里按 IMU_GYRO_RATEMAX 的实测值折算（见 rateMinFor）。
 
     results = [];
+    ctx.state.lastResults = results;
     ranOnce = true;
     selectedResultId = null;
     aborted = false;
@@ -890,6 +891,7 @@ export function createBasicView(root) {
         },
         onResult(result) {
           results.push(result);
+          ctx.state.lastResults = results;
           done++;
           markItem(result.id, result.status);
           progressBar.style.width = `${Math.round((done / ids.length) * 100)}%`;
@@ -911,6 +913,7 @@ export function createBasicView(root) {
     } finally {
       currentId = null;
       endSession(ctx.state.reportSession);
+      ctx.state.lastResults = results;
       // Freeze the exact operator selection and terminal states for downstream JSON/HTML reports.
       ctx.state.lastExecutionPlan = executionPlanSnapshot();
       setRunningUI(false);
