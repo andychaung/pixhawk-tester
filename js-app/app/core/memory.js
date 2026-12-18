@@ -331,6 +331,8 @@ export async function testSdCard(conn) {
   let capTxt = '';
   let capacityGiB = null;
   const cleanupNotes = [];
+  let cleanupFailed = false;
+  let cleanupUnverified = false;
   let staleRemoved = 0;
 
   try {
@@ -355,6 +357,7 @@ export async function testSdCard(conn) {
       const listing0 = stripAnsi(await run('ls /fs/microsd', 3.0) || '');
       const listingFailed = (value) => /error|denied|not found|no such|could not|timed? ?out|timeout/i.test(value);
       if (listingFailed(listing0)) {
+        cleanupUnverified = true;
         cleanupNotes.push(`历史残留扫描失败（ls /fs/microsd：${listing0.trim() || '无输出'}），旧临时文件是否存在未知`);
       } else {
         const stale = lines(listing0).filter((l) => /^\.hwdiag_\d{9,14}$/.test(l) && l !== base);
@@ -362,8 +365,10 @@ export async function testSdCard(conn) {
           const rmOut = stripAnsi(await run(`rm /fs/microsd/${f}`, 2.0) || '');
           const afterOut = stripAnsi(await run('ls /fs/microsd', 3.0) || '');
           if (listingFailed(afterOut)) {
+            cleanupUnverified = true;
             cleanupNotes.push(`历史残留 /fs/microsd/${f} 删除后无法复核（ls：${afterOut.trim() || '无输出'}），清理状态未知`);
           } else if (lines(afterOut).includes(f)) {
+            cleanupFailed = true;
             cleanupNotes.push(`历史残留 /fs/microsd/${f} 清理失败（rm：${rmOut.trim() || '无输出'}），需手工清理`);
           } else {
             // 仅在二次目录读取成功且文件不存在时，才记为清理成功。
@@ -408,11 +413,14 @@ export async function testSdCard(conn) {
         const listing = await run('ls /fs/microsd', 3.0);
         const lsTxt = stripAnsi(listing || '');
         if (/error|denied|not found|no such|could not/i.test(lsTxt) && !lsTxt.includes(base)) {
+          cleanupUnverified = true;
           cleanupNotes.push(`无法确认 ${file} 清理状态（卡不可访问，rm 输出：${rmOut.trim() || '无'}）——文件可能残留于卡上`);
         } else if (lines(lsTxt).includes(base)) {
+          cleanupFailed = true;
           cleanupNotes.push(`测试文件 ${file} 清理失败（rm 输出：${rmOut.trim() || '无'}），需手工清理`);
         }
       } catch (e) {
+        cleanupUnverified = true;
         cleanupNotes.push(`清理 ${file} 时异常（${e && e.message ? e.message : e}）——文件可能残留，需手工清理`);
       }
     }
@@ -424,11 +432,16 @@ export async function testSdCard(conn) {
   }
   if (cleanupNotes.length) {
     const note = cleanupNotes.join('；');
-    if (result.status === PASS) {
-      result = { name, status: WARN, detail: `${result.detail}；但清理未确认：${note}` };
+    if (result.status === PASS && cleanupFailed) {
+      result = { name, status: FAIL, cleanupStatus: 'FAIL', detail: `${result.detail}；临时文件清理失败：${note}` };
+    } else if (result.status === PASS && cleanupUnverified) {
+      result = { name, status: SKIP, cleanupStatus: 'UNVERIFIED', detail: `${result.detail}；读写验证通过，但清理状态无法确认：${note}` };
     } else {
-      result = { ...result, detail: `${result.detail}；【清理注意】${note}` };
+      result = { ...result, cleanupStatus: cleanupFailed ? 'FAIL' : 'UNVERIFIED',
+        detail: `${result.detail}；【清理注意】${note}` };
     }
+  } else {
+    result = { ...result, cleanupStatus: 'PASS' };
   }
   return result;
 }
