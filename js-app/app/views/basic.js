@@ -165,7 +165,7 @@ export function createBasicView(root) {
     overall,
     h('div', { class: 'stats' }, statNodes.pass.node, statNodes.fail.node, statNodes.warn.node, statNodes.error.node, statNodes.skip.node),
     h('div', { class: 'spacer' }),
-    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, trustManageBtn, signerManageBtn, signingStatusNode, stopBtn, runBtn),
+    h('div', { class: 'summary-actions' }, clearBtn, reportBtn, evidenceBtn, verifyEvidenceBtn, evidenceFileInput, stopBtn, runBtn),
   );
 
   const deviceState = h('span', { class: 'device-state-pill', text: '未连接' });
