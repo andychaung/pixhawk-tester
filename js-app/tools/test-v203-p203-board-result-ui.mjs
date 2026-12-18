@@ -100,7 +100,7 @@ console.log('— T03/T06/T07 渲染接线（静态） —');
   const calls = (src.match(/renderBoardResult\(\);/g) || []).length;
   ok(calls >= 4, `T06a renderBoardResult 调用点 ≥4（创建×2+结算×2，实际 ${calls}）`);
   ok(src.includes("const overall = s.overall || 'RUNNING';"), 'T03 未结算时整板显示 RUNNING（不谎报结果）');
-  ok(src.includes('hero,\n    boardResultBox,'), 'T06b 展示条挂载于 hero 之后');
+  ok(/hero,\\s*boardResultBox,/.test(src), 'T06b 展示条挂载于 hero 之后');
   const fnIdx = src.indexOf('function renderBoardResult()');
   const fnBlock = src.slice(fnIdx, fnIdx + 900);
   ok(!fnBlock.includes('aggregateProductionTask') && !fnBlock.includes('settleChildTask'),
