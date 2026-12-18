@@ -50,11 +50,11 @@ console.log('— P0-06 CAN 方向矩阵：单向回环不得判通过 —');
   // 仅发送、无接收（跳线未接的典型形态）
   const txOnly = judgeCanDelta(c0, { '1': [0, 10, 0], '2': [0, 10, 0] });
   const vt = verdictCan(txOnly);
-  eq(vt.status, FAIL, '仅发送无接收 FAIL');
+  eq(vt.status, WARN, '仅发送无接收 → WARN（环境未就绪与收发故障无法区分）');
   ok(vt.detail.includes('仅发送'), '说明仅发送');
 
   // 采样窗口无活动
-  eq(verdictCan(judgeCanDelta(c0, c0)).status, FAIL, '无收发活动 FAIL');
+  eq(verdictCan(judgeCanDelta(c0, c0)).status, WARN, '无收发活动 → WARN（没有有效硬件证据）');
 
   // 计数回退（重置/陈旧输出）→ 增量不可信
   eq(judgeCanDelta({ '1': [10, 10, 0], '2': [10, 10, 0] }, c0).valid, false, '负增量判不可信');
