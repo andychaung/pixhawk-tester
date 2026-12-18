@@ -30,7 +30,7 @@ function makeConn(opts = {}) {
     if (opts.throwOn && cmd.startsWith(opts.throwOn)) throw new Error('注入异常：链路中断');
     if (cmd === 'df') {
       if (!present) return '  Filesystem    1K-blocks     Used Available Use% Mounted\n';
-      const blocks = opts.lowCapacity ? 8388608 : 16777216; // 4 GiB / 8 GiB，master 下限 7 GiB
+      const blocks = opts.lowCapacity ? 8388608 : 16777216; // 4 GiB / 8 GiB fixture；容量不参与 PASS/FAIL
       const out = '  Filesystem    Block Size  Blocks      AVail Use% Mounted\n'
         + `  512          ${blocks}       10000     ${blocks - 10000}   15%  /fs/microsd`;
       if (opts.cardOutAfter === 'df') present = false;   // df 之后卡被拔出
