@@ -1,7 +1,7 @@
 'use strict';
 
 import { stripAnsi } from './link.js';
-import { PASS, FAIL, SKIP } from './sensors.js';
+import { PASS, FAIL, WARN, SKIP } from './sensors.js';
 
 export const CAN_RESULT_NAME = 'CAN 环回收发 (CAN1<->CAN2)';
 
@@ -127,10 +127,10 @@ function verdict(v, note = '') {
   }
   if (v.totalTx > 0) {
     const noAck = (v.totalRx === 0 && v.totalErr >= 0.8 * v.totalTx) ? '；IO错误数≈发送帧数，总线上无节点应答（ACK 缺失）' : '';
-    return { name: CAN_RESULT_NAME, status: FAIL, detail: `仅发送、无接收（跳线未接 / 收发器未焊或损坏 / 走线断）`
+    return { name: CAN_RESULT_NAME, status: WARN, detail: `仅发送、无接收（可能是跳线/对端环境未就绪，也可能是收发通路异常；本结果不能单独归因硬件故障）`
       + `${noAck}(${v.detail})${note}` };
   }
-  return { name: CAN_RESULT_NAME, status: FAIL, detail: `采样窗口内无收发活动（uavcan 未周期发布？）(${v.detail})${note}` };
+  return { name: CAN_RESULT_NAME, status: WARN, detail: `采样窗口内无收发活动（可能是总线未配置、无外部环回连接或固件未周期发布；本项未验证）(${v.detail})${note}` };
 }
 
 // 单元测试出口：增量计算与方向裁决为纯函数（P0-06 回归用）
@@ -153,23 +153,23 @@ export async function testCanLoopback(conn, state) {
   }
   const en = state.canEnable;
   if (en === null || en === undefined) {
-    return { name, status: FAIL, detail: '无法读取 UAVCAN_ENABLE 参数（命令无有效回传），不能判定 CAN 状态' };
+    return { name, status: WARN, detail: '无法读取 UAVCAN_ENABLE 参数（命令无有效回传），CAN 状态未验证；不据此判硬件故障' };
   }
   if (Number(en) === 0) {
-    return { name, status: FAIL, detail: 'CAN 未使能 (UAVCAN_ENABLE=0)，无法进行环回检测——'
+    return { name, status: WARN, detail: 'CAN 未使能 (UAVCAN_ENABLE=0)，无法进行环回检测——'
       + '这是配置/参数状态，不是收发器焊接结论；产线出厂不做校准、也不写参数，'
       + '若参数包半截又没 SD 备份兜底，板子就跑固件默认值（本项以「参数区可读性」项的现场结论为准）' };
   }
   const st = await readStatus(conn);
-  if (st === null) return { name, status: FAIL, detail: '`uavcan status` 无有效回传（NSH 链路问题），无法取得 CAN 计数' };
+  if (st === null) return { name, status: WARN, detail: '`uavcan status` 无有效回传（NSH 链路问题），CAN 计数未取得；不据此判硬件故障' };
   if (st.unsupported) {
     return { name, status: SKIP, detail: '本固件没有 uavcan 命令——该板型不支持 CAN 总线，无可测项（不是故障）' };
   }
-  if (!st.running) return { name, status: FAIL, detail: 'uavcan 模块未运行，无法进行环回检测' };
+  if (!st.running) return { name, status: WARN, detail: 'uavcan 模块未运行，可能是配置/启动状态；环回未执行，不据此判硬件故障' };
   const ports = Object.keys(st.can).map(Number).sort();
   if (ports.length < 2) {
-    return { name, status: FAIL, detail: `uavcan status 仅报告 ${ports.length} 个 CAN 接口`
-      + `（${ports.map((p) => `CAN${p}`).join('、') || '无'}），无法做 CAN1<->CAN2 环回` };
+    return { name, status: SKIP, detail: `uavcan status 仅报告 ${ports.length} 个 CAN 接口`
+      + `（${ports.map((p) => `CAN${p}`).join('、') || '无'}），本项要求 CAN1↔CAN2 双接口环回；当前拓扑不适用，不判硬件故障` };
   }
 
   let best = null; let bestRank = -1; let invalidSeen = false;
@@ -178,10 +178,10 @@ export async function testCanLoopback(conn, state) {
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, 300));
     const [c1, c2] = await samplePair(conn, sampleSeconds);
-    if (c1 === null) { best ||= { name, status: FAIL, detail: '无法读取 uavcan status 的 CAN 端口计数' }; continue; }
-    if (c2 === null) { best ||= { name, status: FAIL, detail: '第二次 uavcan status 采样失败，无法计算帧增量' }; continue; }
+    if (c1 === null) { best ||= { name, status: WARN, detail: '无法读取 uavcan status 的 CAN 端口计数；本轮采样未验证' }; continue; }
+    if (c2 === null) { best ||= { name, status: WARN, detail: '第二次 uavcan status 采样失败，无法计算帧增量；本轮采样未验证' }; continue; }
     const v = judge(c1, c2);
-    if (!Object.keys(v.perPort).length) { best ||= { name, status: FAIL, detail: 'uavcan status 未报告任何 CAN 端口计数' }; continue; }
+    if (!Object.keys(v.perPort).length) { best ||= { name, status: WARN, detail: 'uavcan status 未报告有效 CAN 端口计数；本轮采样未验证' }; continue; }
     if (!v.valid) { invalidSeen = true; continue; }
     const r = rankOf(v);
     if (r > bestRank) { bestRank = r; best = verdict(v); }
@@ -208,8 +208,8 @@ export async function testCanLoopback(conn, state) {
   }
   if (best) return best;
   if (invalidSeen) {
-    return { name, status: FAIL, detail: '采样窗口内 CAN 计数出现负增量（帧计数器被重置或读到陈旧输出），'
-      + '无法建立可信增量——请重新上电后复测' };
+    return { name, status: WARN, detail: '采样窗口内 CAN 计数出现负增量（帧计数器可能被重置或读到陈旧输出），'
+      + '无法建立可信增量——请重新上电后复测；不据此判硬件故障' };
   }
-  return { name, status: FAIL, detail: '全程未能取得有效采样（uavcan status 不可读）' };
+  return { name, status: WARN, detail: '全程未能取得有效采样（uavcan status 不可读）；CAN 环回结果未验证，不据此判硬件故障' };
 }
