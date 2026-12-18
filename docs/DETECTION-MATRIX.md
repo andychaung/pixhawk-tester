@@ -19,7 +19,7 @@
 | gyro:x / accel:x / mag:x / baro:x | deep | 必需（Profile 槽位） | 数据质量门（新鲜度/样本数/数值有效性）→ 噪声 σ/零偏/漂移阈值；缺失实例 FAIL，topic 不发布 SKIP 待复测 |
 | gps:0 / battery:0 | deep | 可选 | 同上（不参与必需完成率） |
 | storage:fram / param / base / imu / sd | basic | 必需 | 对应存储区可读；未安装 → SKIP |
-| storage:write | deep | 必需 | FRAM 写通路自检（读写一致性） |
+| storage:write | deep | 选做（默认关闭） | FRAM 写通路自检（调用 param save 持久化当前参数；操作员显式勾选并二次确认后才执行） |
 | hardware:io / phy / ping | basic | 必需 | IO 引脚、eth0 PHY、网络连通；无输出/未安装 → SKIP 待复测 |
 | can:loop | deep | 可选 | CAN1↔CAN2 跳线方向矩阵：每端口有发有收才 PASS（P0-06）；单向/部分 FAIL |
 
@@ -33,7 +33,7 @@
 | ap:gps / battery | deep | 传感器数据充分性与统计 |
 | ap:params / keyparams / paramrange | deep | 参数系统、关键参数核对、参数范围 |
 | ap:sensors / rate / px4-hw / px4-storage | basic | SYS_STATUS 传感器位、IMU 数据流、硬件 id、存储存在性 |
-| ap:can | deep | CAN 帧转发状态 |
+| ap:can | deep | CAN_FRAME 仅作 MAVLink 转发观测；有帧为 WARN、无帧为 SKIP，不判 CAN 控制器/物理总线 PASS |
 
 ## 高级动态（dynamic.js DYNAMIC_TESTS，16 项，全部 level=dynamic）
 
