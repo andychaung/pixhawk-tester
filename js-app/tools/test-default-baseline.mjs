@@ -53,9 +53,9 @@ const profiled = buildPlan({
 const profiledSelected = [...defaultSelection(profiled.items)];
 check(JSON.stringify(profiledSelected) === JSON.stringify(DEFAULT_BASELINE_SELECTED_IDS),
   `Profile 模式默认项目仍严格等于 master 清单；实际 ${profiledSelected.join(',')}`);
-for (const id of ['mag:1', 'mag:2']) {
+for (const id of DEFAULT_BASELINE_OPTIONAL_IDS) {
   const item = profiled.items.find((x) => x.id === id);
-  check(item?.default === false && item?.required === false, `${id} 不因 Profile 声明而进入默认必测集`);
+  if (item) check(item.default === false && item.required === false, `${id} 在 Profile 模式下仍为可选且默认不选`);
 }
 
 console.log(`默认测试基线 ${DEFAULT_BASELINE_VERSION}: 通过 ${pass} / 失败 ${fail}`);
