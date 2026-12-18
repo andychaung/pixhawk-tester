@@ -16,11 +16,11 @@
 | ID | 级别 | 必需性 | 判定条件（摘要） |
 |----|------|--------|------------------|
 | boot:dmesg | basic | 必需 | 启动日志可读取（最先执行，提供 device_identified 前置） |
-| gyro:x / accel:x / mag:x / baro:x | deep | 必需（Profile 槽位） | 数据质量门（新鲜度/样本数/数值有效性）→ 噪声 σ/零偏/漂移阈值；缺失实例 FAIL，topic 不发布 SKIP 待复测 |
+| gyro:x / accel:x / mag:x / baro:x | deep | master 固定槽位必需（3/3/1/2） | 新鲜度/字段合法性/发布率/主分支阈值；默认槽位缺失、topic 未发布或快照缺失均 FAIL；PX4 向量默认项不增加 master 没有的 8 样本门槛 |
 | gps:0 / battery:0 | deep | 可选 | 同上（不参与必需完成率） |
-| storage:fram / param / base / imu / sd | basic | 必需 | 对应存储区可读；未安装 → SKIP |
-| storage:write | deep | 选做（默认关闭） | FRAM 写通路自检（调用 param save 持久化当前参数；操作员显式勾选并二次确认后才执行） |
-| hardware:io / phy / ping | basic | 必需 | IO 引脚、eth0 PHY、网络连通；无输出/未安装 → SKIP 待复测 |
+| storage:fram / param / base / imu / sd | basic | master 默认必需 | 对应存储区可读；默认必测设备/实例缺失或无有效输出 → FAIL；命令不支持/证据不完整按 master 对应 WARN/FAIL 规则 |
+| storage:write | deep | master 默认必需 | 默认选择；执行前仍需独立操作员确认，取消后记为未执行/不完整，不得自动写入 |
+| hardware:io / phy / ping | basic | IO/PHY 为 master 默认必需；ping 可选 | IO/eth0 无有效输出或接口缺失 → FAIL；PHY MAC 有效且未勾选 ping 时按 master PASS；勾选 ping 后链路 DOWN → WARN；ping 不进入默认集 |
 | can:loop | deep | 可选 | CAN1↔CAN2 跳线方向矩阵：每端口有发有收才 PASS（P0-06）；单向/部分 FAIL |
 
 ## ArduPilot 检测项（ap-tests.js buildApGroups）
@@ -50,7 +50,7 @@
 
 - 状态：PASS / WARN / FAIL / SKIP / ERROR（ERROR=程序执行错误，绝不映射 PASS）。
 - 聚合裁决序（6.3）：FAIL > ERROR > 必需未执行 > 必需 SKIP > WARN > PASS。
-- 缺数据 → SKIP「待复测」；未安装 → SKIP；链路/配置问题不判器件故障（7.5）。
-- 实例身份：真实编号（#0/#2 不重排，P0-02）；预期缺失在计划层报出（P0-01）。
+- master 默认必测项缺数据、缺实例、未安装或无有效输出 → FAIL，并在 detail/reason 中区分链路、配置、驱动与器件归因；不得用 SKIP 把默认项目从判定中移除。SKIP 仅用于默认集以外的可选项明确不适用/未接入。
+- 实例身份：真实编号（#0/#2 不重排，P0-02）；默认槽位固定为 gyro 0–2、accel 0–2、mag 0、baro 0–1；Profile 只补充身份/预期差异，不得扩张或缩减默认集。
 - 阈值一律 6.4 结构（metric/unit/warning/failure/source/validationStatus=UNVERIFIED），
   见 `docs/THRESHOLDS.md`。
