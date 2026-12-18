@@ -287,7 +287,7 @@ console.log('— evidence@1 兼容性与完整性（版本/结构/篡改） —'
     summary: { total: 2, pass: 1, warn: 1, fail: 0, skip: 0 },
     items: [{ id: 'gyro:0', status: 'PASS' }, { id: 'accel:0', status: 'WARN' }],
     sensorIdentityEvents: [],
-    manualReviewRecords: [{ itemId: 'gyro:0', action: 'WAIVER_REQUESTED', reason: '等待复测；不改变原始判定' }],
+    manualReviewRecords: [{ id: 'review-1', itemId: 'gyro:0', action: 'WAIVER_REQUESTED', operator: 'operator-1', reason: '等待复测；不改变原始判定', at: '2026-12-18T01:00:00.000Z', auditOnly: true, affectsVerdict: false, verdictOverride: null }],
   };
   const sealedText = await sealEvidencePayload(base);
   const verified = await verifyEvidenceJson(sealedText);
@@ -295,6 +295,10 @@ console.log('— evidence@1 兼容性与完整性（版本/结构/篡改） —'
   eq(verified.verified, true, '新报告 SHA-256 验证通过');
   eq(verified.counts.total, 2, '验证返回统计');
   eq((await verifyEvidenceJson(sealedText)).status, 'VERIFIED', '人工复核扩展纳入已知 Schema 扩展');
+  const forgedReview = JSON.parse(sealedText);
+  forgedReview.manualReviewRecords[0].affectsVerdict = true;
+  eq((await verifyEvidenceJson(JSON.stringify(forgedReview))).status, 'INVALID_STRUCTURE',
+    '人工复核证据企图改判时拒绝封印/校验');
 
   const reordered = JSON.parse(sealedText);
   const reorderedText = JSON.stringify({
