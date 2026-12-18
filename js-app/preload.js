@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('native', {
   saveReport: (payload) => ipcRenderer.invoke('report:save', payload),
   evidenceSigningStatus: () => ipcRenderer.invoke('evidence:signing-status'),
   evidenceTrustManage: () => ipcRenderer.invoke('evidence:trust-manage'),
+  evidenceSignerManage: () => ipcRenderer.invoke('evidence:signer-manage'),
   ping: (host) => ipcRenderer.invoke('net:ping', host),
   appInfo: () => ipcRenderer.invoke('app:info'),
   openDevTools: () => ipcRenderer.invoke('app:open-devtools'),
