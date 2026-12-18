@@ -25,10 +25,10 @@ function mockConn(output) {
 console.log('— Ethernet 驱动注册/MAC 有效，未勾选 ping 时不依赖 Link —');
 {
   const r = await testEthernetPhy(mockConn('eth0\tLink encap:Ethernet HWaddr B2:B3:1C:92:54:8E\n          BROADCAST MULTICAST'));
-  eq(r.status, PASS, 'Link DOWN + ping 未勾选 → PASS');
+  eq(r.status, WARN, 'Link DOWN + ping 未勾选 → WARN（PHY 物理层未验证）');
   ok(r.detail.includes('B2:B3:1C:92:54:8E'), 'PASS 详情保留 MAC 地址');
   ok(r.detail.includes('未勾选「以太网 ping」'), 'PASS 详情说明判定模式');
-  ok(r.detail.includes('不检查 PHY 收发'), 'PASS 详情明确 PHY 物理层边界');
+  ok(r.detail.includes('未验证 PHY 物理收发'), 'WARN 详情明确 PHY 物理层边界');
 }
 
 console.log('— 已勾选 ping 时，Link DOWN 不冒充通信通过 —');
