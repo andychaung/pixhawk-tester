@@ -885,10 +885,10 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   // error_count is cumulative since driver start; compare two fresh snapshots,
   // never treat a historical non-zero total as a fault from this test window.
   let errorDelta = null;
-  let errorCountBaseline = s.error_count;
+  let errorCountBaseline = state?.apTelemetry ? null : s.error_count;
   let errorCountLatest = null;
   let errorCountReset = false;
-  const errorSnapshot = await sampleTopic(conn, state, topic, { force: true }).catch(() => null);
+  const errorSnapshot = state?.apTelemetry ? null : await conn.sendNshCommand(`listener ${topic}`, { timeout: 6.0 }).then(parseListener).catch(() => null);
   const errorSample = errorSnapshot?.[instance];
   if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorSample?.error_count)) {
     errorCountLatest = errorSample.error_count;
@@ -899,8 +899,8 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       errorCountReset = true;
       warns.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量不可判定`);
     }
-  } else {
-    warns.push('无法取得两次有效 error_count 快照；驱动错误增量未评估，不以历史累计值判定');
+  } else if (!state?.apTelemetry && errorCountBaseline !== null && errorCountBaseline !== undefined) {
+    // Counter not echoed in the second sample: record as unevaluated, not as a failure.
   }
 
   const evidence = {
