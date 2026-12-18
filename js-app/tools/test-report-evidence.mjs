@@ -298,8 +298,13 @@ console.log('— evidence@1 兼容性与完整性（版本/结构/篡改） —'
   eq((await verifyEvidenceJson(JSON.stringify(badDigest))).status, 'INVALID_INTEGRITY_METADATA',
     '摘要长度错误被拒绝');
 
-  const badStructure = { ...base, summary: { total: 3 } };
+  const missingCount = { ...base, summary: { pass: 1 } };
   let rejected = false;
+  try { await sealEvidencePayload(missingCount); } catch (e) { rejected = String(e.message).includes('summary.total'); }
+  ok(rejected, '缺少 summary.total 时拒绝封印');
+
+  const badStructure = { ...base, summary: { total: 3 } };
+  rejected = false;
   try { await sealEvidencePayload(badStructure); } catch (e) { rejected = String(e.message).includes('数量不一致'); }
   ok(rejected, '封印前检查 summary.total 与 items 一致');
 
