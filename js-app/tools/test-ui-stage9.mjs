@@ -58,6 +58,10 @@ has(report, '摘要', '失败/警告/未完成摘要（13.5-3）');
 ok(report.includes("h('details'") || report.includes('<details'), '单项证据可展开（13.5-4）');
 has(report, '未采集', '缺失字段 UI 标记未采集');
 ok(/导出 JSON/.test(report) && /导出 HTML/.test(report), '双格式导出按钮');
+has(report, '记录人工复核', '报告页提供人工复核记录入口');
+has(report, 'WAIVER_APPROVED', '人工豁免批准仅留痕');
+has(report, '不覆盖原始判定', '人工复核明确不得改判');
+has(report, 'appendManualReviewRecord', '人工复核使用追加式记录 API');
 
 console.log('— 13.6-4：界面只读，不覆盖判定 —');
 for (const [name, src] of [['report.js', report], ['test-detail.js', detail]]) {
@@ -85,6 +89,10 @@ has(basic, "text: '未执行'", '未执行状态独立文案（≠SKIP 不适用
 has(basic, '本轮未勾选（可选项', '可选项未执行的说明');
 has(basic, '必需项未执行时总体判 INCOMPLETE', '未执行 ≠ 失败的说明（13.6-1）');
 has(basic, 'nameCell', '名称单元格（必需/可选标）');
+has(basic, 'device-overview', '首页首屏设备识别/准备总览');
+has(basic, "makeStat('错误', 'error')", 'ERROR 与硬件 FAIL 分开展示');
+has(basic, "filter: 'error'", 'ERROR 有独立筛选入口');
+has(basic, 'item.required === false', '检测清单逐项标记必需/可选');
 has(basic, "'可选'", '可选标签（13.2-3 视觉区分）');
 has(basic, "'必需'", '必需标签（未执行必需项醒目）');
 has(basic, 'invBanner', '设备缺失提示条（13.2-4）');
@@ -114,6 +122,9 @@ has(css, '.status-pill.unrun', '未执行状态胶囊样式');
 has(css, '.level-card', '三级卡片样式');
 has(css, '.td-section', '详情组件样式');
 has(css, '.report-item', '报告单项展开样式');
+has(css, '.device-overview', '设备总览卡片样式');
+has(css, '.stat.error', 'ERROR 计数样式');
+has(css, '.manual-review-form', '人工复核表单样式');
 
 console.log(`\nui-stage9: 通过 ${pass} / 失败 ${fail}`);
 process.exit(fail ? 1 : 0);
