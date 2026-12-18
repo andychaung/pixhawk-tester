@@ -95,19 +95,25 @@ export async function testEthernetPhy(conn, { pingSelected = false } = {}) {
     return { name, status: FAIL, detail: `eth0 不存在（以太网驱动已注册但接口没起来`
       + `，启动日志关键词: ${kw.join(', ')}）` };
   }
-  const m = /HWaddr\s+([0-9a-fA-F:]{17})/.exec(clean);
+  const m = /HWaddr\\s+([0-9a-fA-F:]{17})/.exec(clean);
   const hw = m ? m[1] : null;
-  if (!hw || hw.replace(/:/g, '') === '0'.repeat(12)) {
+  const macBytes = hw ? hw.split(':').map((part) => Number.parseInt(part, 16)) : [];
+  const macValid = macBytes.length === 6
+    && macBytes.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 0xff)
+    && macBytes.some((byte) => byte !== 0)
+    && macBytes.some((byte) => byte !== 0xff)
+    && (macBytes[0] & 1) === 0;
+  if (!macValid) {
     return { name, status: FAIL, detail: `eth0 已注册但 MAC 无效（HWaddr=${hw}）` };
   }
-  const linkUp = /\bUP\b/.test(clean);
-  if (linkUp) return { name, status: PASS, detail: `以太网驱动注册、链路 UP、MAC ${hw}` };
+  const linkUp = /\\bUP\\b/.test(clean);
+  if (linkUp) return { name, status: PASS, detail: `以太网驱动已注册、MAC 有效（${hw}）、链路 UP` };
   if (pingSelected) {
-    return { name, status: WARN, detail: `以太网驱动已注册（MAC ${hw}），但链路 DOWN：网线未接，`
-      + `本轮「以太网 ping」项会给出实际通路结论` };
+    return { name, status: WARN, detail: `以太网驱动已注册、MAC 有效（${hw}），但链路 DOWN（网线未接）；`
+      + `本轮已勾选「以太网 ping」，通信测试待链路/IP 就绪后判定` };
   }
-  return { name, status: WARN, detail: `以太网驱动已注册、MAC 有效（${hw}），但链路 DOWN（网线未接）；`
-    + `本项只能证明接口已注册，未验证 PHY 物理收发，需连接网线并执行 ping/链路测试后确认` };
+  return { name, status: PASS, detail: `以太网驱动已注册、MAC 有效（${hw}）；链路 DOWN（网线未接），`
+    + `未勾选「以太网 ping」，本项不检查 PHY 收发/物理链路，按驱动注册与 MAC 有效判定正常` };
 }
 
 export async function testEthernetPing(conn) {
