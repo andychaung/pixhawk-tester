@@ -12,8 +12,10 @@
 
 import { ctx } from '../ui/session.js';
 import { h, clear, statusText } from '../ui/dom.js';
-import { toast } from '../ui/overlay.js';
+import { toast, showModal } from '../ui/overlay.js';
 import { buildReport, sealReport, buildReportHtml } from '../core/report-builder.js';
+import { appendManualReviewRecord } from '../core/manual-review.js';
+import { sealEvidencePayload } from '../core/evidence-integrity.js';
 import { createSession } from '../core/test-session.js';
 import { FW } from '../core/fwdetect.js';
 import { RULE_STAMP, AP_RULE_STAMP } from './basic.js';
@@ -41,11 +43,12 @@ function fileStamp() {
 export function createReportView(root) {
   const title = h('h3', { text: '检测报告' });
   const refreshBtn = h('button', { class: 'btn sm ghost', text: '↻ 刷新' });
+  const reviewBtn = h('button', { class: 'btn sm ghost', text: '记录人工复核' });
   const exportJsonBtn = h('button', { class: 'btn sm', text: '导出 JSON' });
   const exportHtmlBtn = h('button', { class: 'btn sm primary', text: '导出 HTML' });
   const body = h('div', { class: 'report-body' });
   const head = h('div', { class: 'results-head' },
-    title, h('div', { class: 'spacer' }), refreshBtn, exportJsonBtn, exportHtmlBtn);
+    title, h('div', { class: 'spacer' }), refreshBtn, reviewBtn, exportJsonBtn, exportHtmlBtn);
   root.append(h('div', { class: 'card results-card' }, head, body));
 
   let lastReport = null;
@@ -75,6 +78,87 @@ export function createReportView(root) {
       executionPlan: snapshot?.executionPlan ?? sourceState.lastExecutionPlan ?? null,
       manualRecords: sourceState.manualReviewRecords ?? [],
       notes: '',
+    });
+  }
+
+  function openManualReviewDialog() {
+    if (!lastReport?.items?.length) { toast('没有可关联的检测项', 'warn'); return; }
+    const itemSelect = h('select', { class: 'select' },
+      ...lastReport.items.map((item) => h('option', {
+        value: item.id,
+        text: `${item.name || item.id}（${item.status}）`,
+      })));
+    const actionSelect = h('select', { class: 'select' },
+      h('option', { value: 'ACKNOWLEDGED', text: '已知悉' }),
+      h('option', { value: 'RETEST_REQUESTED', text: '要求复测' }),
+      h('option', { value: 'WAIVER_REQUESTED', text: '申请豁免' }),
+      h('option', { value: 'WAIVER_APPROVED', text: '批准豁免（仅留痕）' }),
+      h('option', { value: 'WAIVER_REJECTED', text: '驳回豁免' }));
+    const operatorInput = h('input', { class: 'input', type: 'text', placeholder: '操作员标识/工号' });
+    const reviewerInput = h('input', { class: 'input', type: 'text', placeholder: '审批/复核人标识（批准或驳回时必填）' });
+    const reasonInput = h('textarea', { class: 'input', rows: 4, placeholder: '填写复核原因、依据或后续处理要求' });
+    const form = h('div', { class: 'manual-review-form' },
+      h('div', { class: 'manual-review-warning', text: '人工复核仅追加审计记录。批准豁免也不会把 FAIL 改成 PASS，不会改变必需项或总体判定。' }),
+      h('div', { class: 'field' }, h('label', { text: '关联检测项' }), itemSelect),
+      h('div', { class: 'field' }, h('label', { text: '复核动作' }), actionSelect),
+      h('div', { class: 'field' }, h('label', { text: '操作员（必填）' }), operatorInput),
+      h('div', { class: 'field' }, h('label', { text: '复核人' }), reviewerInput),
+      h('div', { class: 'field' }, h('label', { text: '原因/依据（必填）' }), reasonInput));
+    let handle;
+    const cancel = h('button', { class: 'btn', text: '取消', onclick: () => handle.close() });
+    const save = h('button', { class: 'btn primary', text: '追加审计记录', onclick: async () => {
+      try {
+        const snapshot = ctx.lastReportSnapshot || null;
+        const sourceState = snapshot?.state || ctx.state;
+        const previous = sourceState.manualReviewRecords || [];
+        const next = appendManualReviewRecord(previous, {
+          itemId: itemSelect.value,
+          action: actionSelect.value,
+          operator: operatorInput.value,
+          reviewer: reviewerInput.value,
+          reason: reasonInput.value,
+        });
+        ctx.state.manualReviewRecords = next;
+        if (snapshot) {
+          const nextState = { ...snapshot.state, manualReviewRecords: next };
+          let txtReport = snapshot.txtReport || '';
+          const manualText = [
+            `人工复核记录：${next.length} 条（仅审计留痕，不覆盖原始判定）`,
+            ...next.map((record) =>
+              `  - ${record.at} | ${record.itemId} | ${record.action} | ${record.operator} | ${record.reason}`),
+          ].join('\\n');
+          if (txtReport) {
+            txtReport = txtReport.replace(/\\n人工复核记录：[\\s\\S]*?(?=\\n完整性说明：|$)/, '');
+            txtReport = `${txtReport.trimEnd()}\\n${manualText}`;
+          }
+          let evidenceJson = snapshot.evidenceJson || null;
+          if (evidenceJson) {
+            const payload = JSON.parse(evidenceJson);
+            delete payload.integrity;
+            payload.manualReviewRecords = next;
+            payload.schemaExtensions = [...new Set([...(payload.schemaExtensions || []), 'manual-review-records@1'])];
+            evidenceJson = await sealEvidencePayload(payload);
+          }
+          ctx.lastReportSnapshot = {
+            ...snapshot,
+            state: nextState,
+            txtReport,
+            evidenceJson,
+          };
+        }
+        handle.close();
+        toast('人工复核记录已追加；原始检测结论未改变', 'ok');
+        await renderLive();
+      } catch (error) {
+        toast(`记录失败：${error?.message || error}`, 'err');
+      }
+    } });
+    handle = showModal({
+      title: '追加人工复核记录',
+      subtitle: '审计留痕，不覆盖检测结论',
+      body: form,
+      footer: h('div', { class: 'modal-foot' }, cancel, h('div', { class: 'spacer' }), save),
+      wide: true,
     });
   }
 
@@ -185,6 +269,7 @@ export function createReportView(root) {
   }
 
   refreshBtn.addEventListener('click', () => { renderLive().catch((e) => ctx.log('err', `报告刷新失败：${e.message}`)); });
+  reviewBtn.addEventListener('click', openManualReviewDialog);
   exportJsonBtn.addEventListener('click', () => { exportReport('json').catch((e) => toast(`导出失败：${e.message}`, 'err')); });
   exportHtmlBtn.addEventListener('click', () => { exportReport('html').catch((e) => toast(`导出失败：${e.message}`, 'err')); });
 
