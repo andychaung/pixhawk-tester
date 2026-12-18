@@ -680,7 +680,7 @@ export async function testApImuRate(conn, state) {
     };
   }
   const slow = active.filter((x) => x.rate < th.imuRateMin.value
-    || x.rate < 50 * th.imuRateRatio.value);
+    || (x.id === 'RAW_IMU' && x.rate < 50 * th.imuRateRatio.value));
   if (slow.length) {
     return {
       name,
