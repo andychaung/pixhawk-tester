@@ -113,7 +113,6 @@ async function portRows() {
   const seen = new Set();
   const out = [];
   for (const port of ports) {
-    const info = port.getInfo?.() || {};
     if (seen.has(port)) continue;
     seen.add(port);
     out.push(port);
