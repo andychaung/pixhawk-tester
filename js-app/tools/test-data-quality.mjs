@@ -315,6 +315,20 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
     'ICM42688P 支持温度，但本次 NaN 仅标记温度子项不可评估');
   eq(icm.status, PASS, '温度子项不可评估不伪装为陀螺仪 FAIL/WARN');
 
+  // 未识别型号或缺少当前 IMU_GYRO_RATEMAX 时，内容数据可单独报告，但采样率子项必须 SKIP，不能用 WARN 冒充结论。
+  const unknownRateConn = makeConn({ sensor_gyro: gyroBlock(0, 0.001, 0.002, 0.003, { deviceType: '0x34', bus: 4 }) });
+  const unknownRateState = makeState({ sensor_gyro: { 0: 400 } });
+  const unknownRate = await judgeVecSensor(unknownRateConn, unknownRateState,
+    '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(unknownRate.status, SKIP, '未知器件型号导致采样率依据缺失 → SKIP，不是 WARN/PASS');
+
+  const defaultRateConn = makeConn({ sensor_gyro: gyroBlock(0, 0.001, 0.002, 0.003, { deviceType: '0x26', bus: 2 }) });
+  const defaultRateState = makeState({ sensor_gyro: { 0: 400 } });
+  defaultRateState.imuGyroRateMax = null;
+  const defaultRate = await judgeVecSensor(defaultRateConn, defaultRateState,
+    '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(defaultRate.status, SKIP, '当前速率参数未读取 → SKIP，不把默认假设标为 WARN/PASS');
+
   // BMI088 加速度计驱动单独读取芯片温度（约 1Hz）；与不带温度通道的 BMI088 gyro 区分。
   const bmiAccelNan = gyroBlock(0, 0, 0, G, { deviceType: '0x6a', bus: 3 })
     .replace('temperature: 31.5', 'temperature: nan');
