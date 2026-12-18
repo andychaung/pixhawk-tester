@@ -137,8 +137,8 @@ for (const [name, fw] of [['PX4', FW.PX4], ['ArduPilot', FW.ARDUPILOT]]) {
   const mem = readCore('memory.js');
   const reg = readCore('registry.js');
   const view = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'views', 'basic.js'), 'utf8');
-  const writeItem = /id:\s*'storage:write'[^\n]*default:\s*false/.test(reg);
-  ok(writeItem, 'FRAM param save 检测项默认关闭');
+  const writeItem = /id:\s*'storage:write'[^\n]*default:\s*false[^\n]*required:\s*false/.test(reg);
+  ok(writeItem, 'FRAM param save 检测项默认关闭且不阻断基础流程');
   ok(mem.includes("sendNshCommand('param save'"), 'FRAM 写通路的持久化命令被明确识别');
   ok(view.includes('async function confirmPersistentWrite(ids)')
     && /confirmPersistentWrite\(ids\)/.test(view)
