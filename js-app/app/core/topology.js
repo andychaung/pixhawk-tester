@@ -12,8 +12,8 @@
  * 本模块只回答「实际发现了什么」；「应该有什么」由 hardware-profile.js 的 Profile
  * 回答，检测项由两者比对生成（见 registry.buildGroups），不再用发现数量反推检测项。
  *
- * 不在拓扑里表达的功能件（SD 卡槽、IO、以太网、CAN、EEPROM）由各自检测项自己
- * 判定「板上不存在 → SKIP」，避免对别的板型误报失败。
+ * PX4 master 默认必测功能件（FRAM/EEPROM、SD、IO、Ethernet PHY）即使拓扑不描述也必须生成；
+ * 缺失/无有效输出按 master 判 FAIL。CAN、Ethernet ping 等非默认项目才按适用性 SKIP/WARN。
  */
 
 import { parseSensorRegistry, topicAccepts } from './sensors.js';
@@ -82,8 +82,8 @@ export function countsFromRegistry(entries) {
  */
 export async function detectTopology(conn, state, { firmwareType = 'px4', boardModel = '' } = {}) {
   const base = defaultTopology();
-  // 板型可识别 → 挂 Profile（检测项将按 Profile 预期清单生成，计划 4.3）；
-  // 识别不了 → profileId 为 null，调用方标「未配置」，不虚构板型。
+  // 板型可识别 → 挂 Profile（只补充身份/预期差异）；
+  // 识别不了 → profileId 为 null，调用方标「未配置」，但 master 默认测试槽位仍固定生成。
   const profileId = resolveProfile(boardModel)?.profileId || null;
   if (!conn) return { ...base, profileId };
   if (firmwareType !== 'px4') {
