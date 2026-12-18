@@ -500,6 +500,9 @@ export function createBasicView(root) {
       ctx.log('warn', '操作员取消 FRAM 写通路复测；未执行 param save');
       return;
     }
+    if (id === 'storage:write') {
+      ctx.log('info', '操作员已确认 FRAM 持久化写入复测（param save）——授权签署与记录见产线 FRAM SOP');
+    }
     ctx.log('info', `单项复测：${id}（初次结果保留，不覆盖）`);
     try {
       await runSelected(ctx.conn, ctx.state, [id], {
@@ -841,6 +844,9 @@ export function createBasicView(root) {
     if (!(await confirmPersistentWrite(ids))) {
       ctx.log('warn', '操作员取消 FRAM 写通路检测；未执行 param save');
       return;
+    }
+    if (ids.includes('storage:write')) {
+      ctx.log('info', '操作员已确认 FRAM 持久化写入，执行写通路检测（param save）——授权签署与记录见产线 FRAM SOP');
     }
 
     // 不改飞控的发布速率参数：按板子当前实际速率判定。

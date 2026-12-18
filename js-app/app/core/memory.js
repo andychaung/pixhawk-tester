@@ -220,28 +220,44 @@ export async function testParamStoreReadable(conn, state) {
     + `本项不用 CAL_* 取值证明「参数已生效」——产线出厂不做校准，未校准板的校准参数本来就该是 0` };
 }
 
+/** 参数包快照摘要：计划 8 步之②（写前快照）与⑦（写后复读）的可追溯记录。 */
+function bsonSummary(t) {
+  return { opened: t.opened, eoo: t.eoo, docSize: t.docSize, decoded: t.decoded, nodes: t.nodes.length };
+}
+
 export async function testFramWriteRoundtrip(conn) {
   const name = 'FRAM 写通路自检 (param save→复读)';
   await conn.flush(40);
   const probe = await probeMtdInstance(conn, 0);
   if (probe.state === 'absent') {
     return { name, status: SKIP, detail: '本板固件的 MTD 清单里没有 mtd 实例 0——该板没有 FRAM/MTD 参数存储件，'
-      + '无可测的写通路（不是器件故障）' };
+      + '无可测的写通路（不是器件故障）', evidence: { phase: 'probe', persistentWrite: false } };
   }
   const t0 = await bsondumpTrace(conn, PARAM_FILE);
-  if (t0.noOutput) return { name, status: FAIL, detail: 'bsondump 无输出（链路或 shell 异常），不宜盲写' };
-  if (!t0.available) return { name, status: WARN, detail: '本固件没有 bsondump 命令：无法用内容校验确认写通路，本项不做盲写' };
+  if (t0.noOutput) {
+    return { name, status: FAIL, detail: 'bsondump 无输出（链路或 shell 异常），不宜盲写',
+      evidence: { phase: 'snapshot', snapshot: null, persistentWrite: false } };
+  }
+  if (!t0.available) {
+    return { name, status: WARN, detail: '本固件没有 bsondump 命令：无法用内容校验确认写通路，本项不做盲写',
+      evidence: { phase: 'snapshot', snapshot: null, persistentWrite: false } };
+  }
   if (!t0.opened) {
     return { name, status: FAIL, detail: `${PARAM_FILE} 打不开（FRAM 未被固件挂载：器件未焊/供电异常/`
-      + `MTD manifest 不匹配），本项不做盲写；bsondump 原样输出：${enumerateAll(t0.raw)}` };
+      + `MTD manifest 不匹配），本项不做盲写；bsondump 原样输出：${enumerateAll(t0.raw)}`,
+    evidence: { phase: 'snapshot', snapshot: bsonSummary(t0), persistentWrite: false } };
   }
   const asFoundOk = t0.eoo && t0.decoded !== null && t0.docSize === t0.decoded;
   const sv = stripAnsi(await conn.sendNshCommand('param save', { timeout: 30.0, maxRetries: 1, idleTimeout: 2.0 }) || '');
-  if (!sv.trim()) return { name, status: FAIL, detail: 'param save 无输出（链路或 shell 异常）' };
+  if (!sv.trim()) {
+    return { name, status: FAIL, detail: 'param save 无输出（链路或 shell 异常）',
+      evidence: { phase: 'save', snapshot: bsonSummary(t0), persistentWrite: true } };
+  }
   const badLines = sv.split('\n').map((l) => l.trim())
     .filter((l) => /failed|error|errno/i.test(l) && /param|export|bson|verify|open|write/i.test(l));
   if (badLines.length) {
-    return { name, status: FAIL, detail: `param save 报错 ${badLines.length} 行（逐条列出）：${enumerateAll(badLines)}` };
+    return { name, status: FAIL, detail: `param save 报错 ${badLines.length} 行（逐条列出）：${enumerateAll(badLines)}`,
+      evidence: { phase: 'save', snapshot: bsonSummary(t0), saveFailedLines: badLines, persistentWrite: true } };
   }
   const t1 = await bsondumpTrace(conn, PARAM_FILE);
   if (!t1.eoo || t1.decoded === null || t1.docSize !== t1.decoded) {
@@ -249,7 +265,8 @@ export async function testFramWriteRoundtrip(conn) {
     const nodesTxt = t1.nodes.length ? `，已解出节点（${t1.nodes.length} 个）: ${t1.nodes.join(', ')}` : '';
     return { name, status: FAIL, detail: `重写后仍读不回完整参数包（第 ${t1.nodes.length + 1} 个节点后解不进，`
       + `最后正常节点 ${brk}，${t1.killReason || '解码中止'}${nodesTxt}）`
-      + `——刚写入的新内容也落不了盘/读不回来，FRAM 写通路或读通路缺陷` };
+      + `——刚写入的新内容也落不了盘/读不回来，FRAM 写通路或读通路缺陷`,
+    evidence: { phase: 'reread', snapshot: bsonSummary(t0), reread1: bsonSummary(t1), persistentWrite: true } };
   }
   const t2 = await bsondumpTrace(conn, PARAM_FILE);
   if (!t2.eoo || t2.docSize !== t1.docSize || t2.decoded !== t1.decoded
@@ -262,12 +279,26 @@ export async function testFramWriteRoundtrip(conn) {
     }
     return { name, status: FAIL, detail: `两次独立读回不一致（${t1.decoded}/${t1.docSize} 字节、`
       + `${t1.nodes.length} 个节点 vs ${t2.decoded}/${t2.docSize} 字节、${t2.nodes.length} 个节点${diffNote}）：`
-      + `FRAM 落盘不稳定` };
+      + `FRAM 落盘不稳定`,
+    evidence: { phase: 'reread', snapshot: bsonSummary(t0), reread1: bsonSummary(t1), reread2: bsonSummary(t2), persistentWrite: true } };
   }
   const fixNote = asFoundOk ? '' : '；来料参数包是半截的，**本次重写已修复**（旧版工具的 mtd rwtest 写坏所致；'
     + '重写后重新上电已实测：开机 rcS 不再报 import 失败，断电后包仍完整解到 EOO，FRAM 保持性正常）';
-  return { name, status: PASS, detail: `固件保存路径写入 FRAM 后现场复读完整：${t1.nodes.length} 个节点 / `
-    + `${t1.decoded} 字节解到 EOO、两次独立打开的字节数与节点清单完全一致${fixNote}` };
+  return {
+    name,
+    status: PASS,
+    detail: `固件保存路径写入 FRAM 后现场复读完整：${t1.nodes.length} 个节点 / `
+      + `${t1.decoded} 字节解到 EOO、两次独立打开的字节数与节点清单完全一致${fixNote}`,
+    // 计划 8 步：②写前快照、⑥param save、⑦两次写后复读比较、⑧执行记录（授权确认在视图层日志）
+    evidence: {
+      phase: 'verified',
+      snapshot: bsonSummary(t0),
+      save: { ok: true, outputLines: sv.split(/\r?\n/).filter((l) => l.trim()).length },
+      reread1: bsonSummary(t1),
+      reread2: bsonSummary(t2),
+      persistentWrite: true,
+    },
+  };
 }
 
 export async function testSdCard(conn) {
