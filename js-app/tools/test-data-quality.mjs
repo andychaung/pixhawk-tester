@@ -313,7 +313,7 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
     '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
   eq(icm.evidence?.temperature?.status, 'UNAVAILABLE',
     'ICM42688P 支持温度，但本次 NaN 仅标记温度子项不可评估');
-  eq(icm.status, PASS, '温度子项不可评估不伪装为陀螺仪 FAIL/WARN');
+  eq(icm.status, FAIL, 'ICM42688P 驱动要求温度 FIFO 校验成功才发布轴样本；复读仍缺温度 → FAIL');
 
   // 未识别型号或缺少当前 IMU_GYRO_RATEMAX 时，内容数据可单独报告，但采样率子项必须 SKIP，不能用 WARN 冒充结论。
   const unknownRateConn = makeConn({ sensor_gyro: gyroBlock(0, 0.001, 0.002, 0.003, { deviceType: '0x34', bus: 4 }) });
@@ -348,6 +348,15 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
     '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
   eq(icm70Result.evidence?.temperature?.status, 'VALID',
     'ICM42670P 温度有效且在器件工作范围内');
+  const icm70Nan = icm70.replace('temperature: 31.5', 'temperature: nan');
+  const icm70NanConn = makeConn({ sensor_gyro: icm70Nan });
+  const icm70NanState = makeState({ sensor_gyro: { 0: 400 } });
+  const icm70NanResult = await judgeVecSensor(icm70NanConn, icm70NanState,
+    '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
+  eq(icm70NanResult.evidence?.temperature?.status, 'UNAVAILABLE',
+    'ICM42670P 温度通道独立 1Hz 更新，NaN 只令温度子项不可评估');
+  eq(icm70NanResult.status, PASS,
+    'ICM42670P 温度独立通道不可评估不污染有效三轴判定');
 
   // BMM150 没有可用于本判据的芯片温度通道：磁场三轴有效即按磁力计内容判据通过。
   const magNan = `Instance 0:
