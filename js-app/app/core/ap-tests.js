@@ -1151,6 +1151,51 @@ export async function testApBattery(conn, state) {
   const maxAgeMs = Number(state?.apBatteryMaxAgeMs) || 5000;
   await t.waitFor((x) => x.batt.length >= 1 || !!x.sys, waitMsOf(state));
 
+  // BATTERY_STATUS carries a battery id. Keep each pack independent; SYS_STATUS
+  // voltage is only a compatibility aggregate and must not be assigned to every pack.
+  const latestById = new Map();
+  for (const sample of t.batt) {
+    const id = Number.isInteger(sample.id) ? sample.id : 'unknown';
+    const previous = latestById.get(id);
+    if (!previous || (sample.t || 0) >= (previous.t || 0)) latestById.set(id, sample);
+  }
+  if (latestById.size > 1) {
+    const nowMulti = Date.now();
+    const packs = [...latestById.entries()].map(([id, sample]) => {
+      const ageMs = Number.isFinite(sample.t) ? Math.max(0, nowMulti - sample.t) : null;
+      const fresh = ageMs !== null && ageMs <= maxAgeMs;
+      const raw = Array.isArray(sample.voltages) ? sample.voltages : [];
+      const invalid = raw.filter((v) => v !== null && v !== undefined && !Number.isFinite(v)).length;
+      const cells = raw.filter((v) => Number.isFinite(v) && v > 0).map((v) => v / 1000);
+      const packVoltage = cells.length ? cells.reduce((sum, v) => sum + v, 0) : null;
+      const currentA = Number.isFinite(sample.current) ? sample.current / 100 : null;
+      const remainingPct = Number.isFinite(sample.remaining) && sample.remaining >= 0 ? sample.remaining : null;
+      const issues = [];
+      if (!fresh) issues.push('数据过期/时间戳缺失');
+      if (!cells.length) issues.push('无有效单体电压');
+      if (invalid) issues.push(`非法电压 ${invalid} 项`);
+      if (cells.some((v) => v < th.cellMin.value || v > th.cellMax.value)) issues.push('单体电压超出合理范围');
+      if (packVoltage !== null && (packVoltage < th.packMin.value || packVoltage > th.packMax.value)) issues.push('整包电压超出合理范围');
+      return {
+        id, ageMs, fresh, cells, packVoltage, currentA, remainingPct, invalid,
+        issues,
+      };
+    });
+    const invalid = packs.some((p) => p.invalid > 0);
+    const issues = packs.flatMap((p) => p.issues.map((issue) => `电池 ID ${p.id}: ${issue}`));
+    const detail = packs.map((p) => `ID ${p.id}: ${p.packVoltage === null ? '电压未知' : p.packVoltage.toFixed(2) + ' V'}`
+      + (p.currentA === null ? '' : `, ${p.currentA.toFixed(2)} A`)
+      + (p.remainingPct === null ? '' : `, ${p.remainingPct}%`)).join('；');
+    return {
+      name,
+      status: invalid ? FAIL : (issues.length ? WARN : PASS),
+      detail: `按 BATTERY_STATUS battery id 分别检查 ${packs.length} 组电池：${detail}`
+        + (issues.length ? `；${issues.join('；')}` : '；各电池数据均新鲜且在当前经验阈值范围内')
+        + '。多电池场景不使用 SYS_STATUS 总压替代各电池读数。',
+      evidence: { batteries: packs, maxAgeMs, source: 'BATTERY_STATUS' },
+    };
+  }
+
   const now = Date.now();
   const last = t.batt[t.batt.length - 1] || null;
   const battAgeMs = last && Number.isFinite(last.t) ? Math.max(0, now - last.t) : null;
