@@ -36,6 +36,7 @@ const detail = read('views/test-detail.js');
 const advanced = read('views/advanced.js');
 const guided = read('views/guided.js');
 const css = read('styles/app.css');
+const overlay = read('ui/overlay.js');
 
 console.log('— 报告页接线（13.5） —');
 has(html, 'data-view="report"', '导航有报告页签');
@@ -115,6 +116,11 @@ ok(advanced.includes('剩余'), '采集过程显示剩余时间/步骤');
 ok(advanced.includes('createManualRecord'), '人工确认结果单独记录（13.4-5）');
 ok(guided.includes('placementCheck') || guided.includes('放置') || guided.includes('placement'),
   '引导流程有放置/完成条件检查（13.4-2 数据是否足够）');
+
+console.log('— 模态框键盘可访问性 —');
+has(overlay, 'firstFormField', '模态框打开后焦点进入表单');
+has(overlay, 'onModalKeydown', 'Tab/Shift+Tab 焦点限制在模态框');
+has(overlay, 'previousFocus.focus()', '关闭后焦点返回触发控件');
 
 console.log('— 样式落位 —');
 has(css, '.inv-banner', '缺失提示样式');
