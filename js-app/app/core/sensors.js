@@ -816,6 +816,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   let instMap = await sampleTopic(conn, state, topic, { force: refreshSnapshot });
   const model0 = resolveSampleDevice(registry, instMap?.[instance], topic)?.model || '';
   const { min: rateMin, basis, nominal, configured, scale } = rateMinFor(state, topic, instance, kind, model0);
+  const rateUnverified = ['fallback', 'default', 'conservative'].includes(basis);
 
   if (topicRates[instance] === undefined) {
     const avail = Object.keys(topicRates).sort().join(',') || '无';
@@ -917,10 +918,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (dt) detail += `, ${dt}`;
   if ((kind === 'gyro' || kind === 'accel') && s.clip) detail += `, clip=${JSON.stringify(s.clip)}/${s.samples}`;
   if (basis === 'fallback') {
-    warns.push(`器件型号未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
+    notes.push(`器件型号未识别；采样率子项未验证（保守参考下限 ${rateMin.toFixed(0)} Hz），不据此宣称采样率 PASS`);
   } else if (basis === 'default') {
-    warns.push(`IMU_GYRO_RATEMAX 未读到，按固件默认 ${IMU_RATE_DEFAULT_HZ} Hz 计算下限`
-      + ` ${rateMin.toFixed(0)} Hz，未与当前参数比对，不代表达标`);
+    notes.push(`IMU_GYRO_RATEMAX 未读到；采样率子项未验证（固件默认值 ${IMU_RATE_DEFAULT_HZ} Hz 仅供参考），不据此宣称采样率 PASS`);
   } else if (basis === 'conservative') {
     notes.push(`器件 ${model0} 的发布调度未收录，按保守下限 ${rateMin.toFixed(0)} Hz 判定`
       + `（只抓严重掉速，未与标称率比对）`);
@@ -949,9 +949,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     && baselineSampleTimestamp !== null && latestSampleTimestamp !== null
     && latestSampleTimestamp < baselineSampleTimestamp;
   if (sampleTimestampFrozen) {
-    warns.push('两次独立 listener 快照的传感器样本时间戳未前进；疑似数据冻结或驱动未更新，本项仅 WARN 待复测，不直接判硬件损坏');
+    fails.push('两次独立 listener 快照的传感器样本时间戳未前进；该实例数据未更新，当前采样有效性 FAIL');
   } else if (sampleTimestampRegressed) {
-    warns.push('两次独立 listener 快照的传感器样本时间戳回退；数据连续性未验证，本项仅 WARN 待复测');
+    fails.push('两次独立 listener 快照的传感器样本时间戳回退；数据连续性 FAIL');
   }
   if (Number.isInteger(errorCountBaseline) && Number.isInteger(errorCountLatest)) {
     const externalChanged = typeof s.is_external === 'boolean'
@@ -959,9 +959,9 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
       && s.is_external !== errorSample.is_external;
     if ((Number.isInteger(baselineDeviceId) && Number.isInteger(latestDeviceId) && baselineDeviceId !== latestDeviceId)
       || externalChanged) {
-      warns.push(`两次 listener 快照器件身份/内外置属性变化（device_id ${baselineDeviceId ?? '?'} → ${latestDeviceId ?? '?'}）；不跨身份比较 error_count`);
+      notes.push(`两次 listener 快照器件身份/内外置属性变化（device_id ${baselineDeviceId ?? '?'} → ${latestDeviceId ?? '?'}）；error_count 子项未验证`);
     } else if (!Number.isInteger(baselineDeviceId) || !Number.isInteger(latestDeviceId)) {
-      warns.push('两次 listener 快照缺少可匹配的 device_id；error_count 增量未评估');
+      notes.push('两次 listener 快照缺少可匹配的 device_id；error_count 子项未验证');
     } else {
       errorIdentityMatched = true;
       if (errorCountLatest >= errorCountBaseline) {
@@ -969,7 +969,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
         if (errorDelta > 0) warns.push(`本次检测窗口驱动 error_count 增加 ${errorDelta}（${errorCountBaseline} → ${errorCountLatest}）；提示驱动/总线读失败，不单凭累计计数判器件损坏`);
       } else {
         errorCountReset = true;
-        warns.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量不可判定`);
+        notes.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量未验证`);
       }
     }
   }
@@ -978,7 +978,7 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
     topic, instance, sample: s, device: dev, profile: state?.profile, inventoryDiff: state?.inventoryDiff,
   });
   if (sensorIdentity.identityChangedSincePreviousObservation) {
-    warns.push('本应用会话内该实例槽位的物理身份发生变化；请核对器件更换、驱动重载或实例重映射，历史记录不合并为同一器件');
+    notes.push('本应用会话内该实例槽位的物理身份发生变化；本轮不跨身份合并历史证据，身份连续性未验证');
   }
   const evidence = {
     kind,
@@ -1053,6 +1053,10 @@ export async function judgeVecSensor(conn, state, name, topic, axisName, unit, k
   if (warns.length) {
     return { name, status: WARN, device: devModel, evidence,
       detail: `${devLead}${[...warns, ...notes].join('；')}（实测 ${detail}）——按未校准判据不判坏` };
+  }
+  if (rateUnverified) {
+    return { name, status: SKIP, device: devModel, evidence,
+      detail: `${devLead}轴数据内容判据已完成；采样率子项未验证（${notes.join('；') || '缺少型号/参数依据'}），不将未知采样率标为 WARN 或 PASS（实测 ${detail}）` };
   }
   let msg = `刷新率 ${detail}`;
   if (notes.length) msg += `；${notes.join('；')}`;
@@ -1176,6 +1180,7 @@ export async function testBaro(conn, state, instance) {
   const rate = rates[instance];
   const model0 = resolveSampleDevice(registry, instMap[instance], 'sensor_baro')?.model || '';
   const { min: rateMin, basis } = rateMinFor(state, 'sensor_baro', instance, 'baro', model0);
+  const rateUnverified = ['fallback', 'conservative'].includes(basis);
   const consNote = basis === 'conservative'
     ? `；器件 ${model0} 标称发布率未收录，按保守下限 ${rateMin} Hz 判定（只抓严重掉速）` : '';
   const fails = [];
@@ -1224,7 +1229,7 @@ export async function testBaro(conn, state, instance) {
   notes.push(...(c.notes || []));
   fails.push(...c.path, ...c.plaus);
   if (basis === 'fallback') {
-    warns.push(`器件型号未识别，按保守阈值 ${rateMin.toFixed(0)} Hz 判定，未与标称率比对，不代表达标`);
+    notes.push(`器件型号未识别；气压计采样率子项未验证（保守参考下限 ${rateMin.toFixed(0)} Hz）`);
   }
   const dev = resolveSampleDevice(registry, instMap[instance], 'sensor_baro');
   const devModel = dev ? dev.model : '';
@@ -1250,9 +1255,9 @@ export async function testBaro(conn, state, instance) {
       && s.is_external !== errorSample.is_external;
     if ((Number.isInteger(baselineDeviceId) && Number.isInteger(latestDeviceId) && baselineDeviceId !== latestDeviceId)
       || externalChanged) {
-      warns.push(`两次 listener 快照器件身份/内外置属性变化（device_id ${baselineDeviceId ?? '?'} → ${latestDeviceId ?? '?'}）；不跨身份比较 error_count`);
+      notes.push(`两次 listener 快照器件身份/内外置属性变化（device_id ${baselineDeviceId ?? '?'} → ${latestDeviceId ?? '?'}）；error_count 子项未验证`);
     } else if (!Number.isInteger(baselineDeviceId) || !Number.isInteger(latestDeviceId)) {
-      warns.push('两次 listener 快照缺少可匹配的 device_id；error_count 增量未评估');
+      notes.push('两次 listener 快照缺少可匹配的 device_id；error_count 子项未验证');
     } else {
       errorIdentityMatched = true;
       if (errorCountLatest >= errorCountBaseline) {
@@ -1260,7 +1265,7 @@ export async function testBaro(conn, state, instance) {
         if (errorDelta > 0) warns.push(`本次检测窗口驱动 error_count 增加 ${errorDelta}（${errorCountBaseline} → ${errorCountLatest}）；提示驱动/总线读失败，不单凭累计计数判器件损坏`);
       } else {
         errorCountReset = true;
-        warns.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量不可判定`);
+        notes.push(`驱动 error_count 从 ${errorCountBaseline} 降至 ${errorCountLatest}，疑似驱动重启/计数器复位；本窗口增量未验证`);
       }
     }
   }
@@ -1268,7 +1273,7 @@ export async function testBaro(conn, state, instance) {
     topic: 'sensor_baro', instance, sample: s, device: dev, profile: state?.profile, inventoryDiff: state?.inventoryDiff,
   });
   if (sensorIdentity.identityChangedSincePreviousObservation) {
-    warns.push('本应用会话内该实例槽位的物理身份发生变化；请核对器件更换、驱动重载或实例重映射，历史记录不合并为同一器件');
+    notes.push('本应用会话内该实例槽位的物理身份发生变化；本轮不跨身份合并历史证据，身份连续性未验证');
   }
   const evidence = {
     kind: 'baro',
@@ -1334,6 +1339,10 @@ export async function testBaro(conn, state, instance) {
   if (warns.length) {
     return { name, status: WARN, device: devModel, evidence,
       detail: `${devLead}${[...warns, ...notes].join('；')}（实测 ${detail}）——按未校准判据不判坏` };
+  }
+  if (rateUnverified) {
+    return { name, status: SKIP, device: devModel, evidence,
+      detail: `${devLead}气压读数内容判据已完成；采样率子项未验证，不将未知采样率标为 WARN 或 PASS（实测 ${detail}）` };
   }
   let msg = `刷新率 ${detail}${consNote}`;
   if (notes.length) msg += `；${notes.join('；')}`;
