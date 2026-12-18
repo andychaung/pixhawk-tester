@@ -656,33 +656,46 @@ export async function testApImuRate(conn, state) {
   const scaled = t.rate(MAV.SCALED_IMU, 3000);
   const hires = t.rate(MAV.HIGHRES_IMU, 3000);
   const baro = t.rate(MAV.SCALED_PRESSURE, 3000);
-  const best = Math.max(raws, scaled, hires);
-  const src = raws >= scaled && raws >= hires ? 'RAW_IMU' : (scaled >= hires ? 'SCALED_IMU' : 'HIGHRES_IMU');
-  const txt = `实测 ${src} ${best.toFixed(1)} Hz（RAW ${raws.toFixed(1)} / SCALED ${scaled.toFixed(1)} / HIGHRES ${hires.toFixed(1)}），`
-    + `气压流 ${baro.toFixed(1)} Hz；请求值 RAW_SENSORS 50 Hz`;
-  if (best < th.imuRateMin.value) {
+  const streams = [
+    { id: 'RAW_IMU', rate: raws },
+    { id: 'SCALED_IMU', rate: scaled },
+    { id: 'HIGHRES_IMU', rate: hires },
+  ];
+  const active = streams.filter((x) => x.rate > 0);
+  const absent = streams.filter((x) => x.rate <= 0).map((x) => x.id);
+  const evidence = {
+    streams: Object.fromEntries(streams.map((x) => [x.id, { rateHz: x.rate, observed: x.rate > 0 }])),
+    baroRateHz: baro,
+    requestedRawSensorsHz: 50,
+    thresholdMinHz: th.imuRateMin.value,
+    thresholdRatio: th.imuRateRatio.value,
+  };
+  const txt = `RAW ${raws.toFixed(1)} / SCALED ${scaled.toFixed(1)} / HIGHRES ${hires.toFixed(1)} Hz，气压流 ${baro.toFixed(1)} Hz`;
+  if (!active.length) {
     return {
       name,
       status: WARN,
-      detail: `IMU 数据流几乎没在发（${txt}）——属链路/固件限流，不是器件判据；`
-        + '本轮传感器项的数据量会偏少，结论可信度下降',
-      evidence: { raw: raws, scaled, hires, baro },
+      detail: `窗口内没有观测到 RAW_IMU、SCALED_IMU 或 HIGHRES_IMU 数据（${txt}）；可能是 MAVLink 流配置/链路限制，不能据此判传感器硬件故障`,
+      evidence,
     };
   }
-  if (best < 50 * th.imuRateRatio.value) {
+  const slow = active.filter((x) => x.rate < th.imuRateMin.value
+    || x.rate < 50 * th.imuRateRatio.value);
+  if (slow.length) {
     return {
       name,
       status: WARN,
-      detail: `IMU 数据流掉速（${txt}）——实测低于请求值的 ${(th.imuRateRatio.value * 100).toFixed(0)}%，`
-        + '属链路/固件限流，不是器件判据',
-      evidence: { raw: raws, scaled, hires, baro },
+      detail: `以下已观测到的 IMU 消息流低于阈值：${slow.map((x) => `${x.id} ${x.rate.toFixed(1)} Hz`).join('、')}（${txt}）；`
+        + '按消息类型分别评估，不以其他流的较高速率覆盖；这是链路/固件流率证据，不单独作为器件故障判据',
+      evidence,
     };
   }
   return {
     name,
     status: PASS,
-    detail: `IMU 数据流正常：${txt}`,
-    evidence: { raw: raws, scaled, hires, baro },
+    detail: `已观测到的 IMU 消息流均达到当前流率阈值（${txt}）`
+      + (absent.length ? `；未观测到 ${absent.join('、')}，可能未配置发布，不将其当作器件故障` : ''),
+    evidence,
   };
 }
 
@@ -700,7 +713,7 @@ async function fetchParams(t, conn, timeoutMs) {
   try {
     await conn.requestParamList();
   } catch (err) {
-    return { error: err?.message || String(err) };
+    return { error: err?.message || String(err), received: [], declared: t.paramCount ?? null, requestAt };
   }
   await t.waitFor((x) => x.paramCount && x.params.size >= x.paramCount, timeoutMs);
   const received = [...t.params.entries()]
@@ -718,8 +731,8 @@ export async function testApParams(conn, state) {
   if (r.error) {
     return {
       name,
-      status: FAIL,
-      detail: `拉取参数表失败：${r.error}`,
+      status: WARN,
+      detail: `PARAM_REQUEST_LIST 请求未成功：${r.error}；这是通信/协议请求失败，不能单独证明参数存储器故障`,
       evidence: { error: r.error },
     };
   }
@@ -728,10 +741,9 @@ export async function testApParams(conn, state) {
   if (!got) {
     return {
       name,
-      status: FAIL,
-      detail: `PARAM_REQUEST_LIST 后 ${timeoutMs / 1000} s 内没有收到任何 PARAM_VALUE——`
-        + '参数区读不出来，判参数存储异常（器件自证）',
-      evidence: { received: 0, declared },
+      status: WARN,
+      detail: `PARAM_REQUEST_LIST 后 ${timeoutMs / 1000} s 内没有收到 PARAM_VALUE——参数读取链路/流配置/超时均可能导致无响应；本次没有足够证据归因参数存储硬件故障`,
+      evidence: { received: 0, declared, timeoutMs, transportOnly: true },
     };
   }
   if (declared && got < declared) {
@@ -751,11 +763,19 @@ export async function testApParams(conn, state) {
       evidence: { received: got, declared },
     };
   }
+  if (!Number.isInteger(declared) || declared <= 0) {
+    return {
+      name,
+      status: WARN,
+      detail: `收到 ${got} 项参数，但固件未提供有效 param_count；只能证明收到部分参数响应，不能证明参数表完整`,
+      evidence: { received: got, declared, completenessVerified: false },
+    };
+  }
   return {
     name,
     status: PASS,
-    detail: `参数区完整：收到 ${got} 项，与固件声明的 param_count（${declared ?? '?'}）一致`,
-    evidence: { received: got, declared },
+    detail: `参数区完整：收到 ${got} 项，与固件声明的 param_count（${declared}）一致`,
+    evidence: { received: got, declared, completenessVerified: true },
   };
 }
 
@@ -971,9 +991,8 @@ export async function testApSensorBits(conn, state) {
   if (health === 0) {
     return {
       name,
-      status: PASS,
-      detail: `${head}；固件未上报健康位（health 全 0），无法用健康位自证，`
-        + '传感器判据以数据流为准',
+      status: WARN,
+      detail: `${head}；health 位图全 0，按 MAVLink 位语义没有任何健康位被置位；无法区分固件未实现上报与传感器未健康，因此标记为未验证，不得据此 PASS 或单独判硬件故障；传感器判据需结合数据流复核`,
       evidence: { present, enabled, health },
     };
   }
