@@ -142,7 +142,7 @@ export function buildReport(session, results, state = {}, opts = {}) {
       list.filter((r) => (history ? attemptsOf(history, r.id).length : 0) > 1)
         .map((r) => [r.id, attemptsOf(history, r.id)]),
     ),
-    manualRecords: opts.manualRecords ?? [],
+    manualRecords: opts.manualRecords ?? state.manualReviewRecords ?? [],
     notes: opts.notes ?? '',
     fixtures: need(opts.fixtures ?? null, 'fixtures'),
 
