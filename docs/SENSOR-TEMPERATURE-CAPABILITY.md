@@ -13,7 +13,7 @@ This matrix is based on the PX4-Autopilot **v1.17.0** driver source. The current
 | ICM-42688-P accelerometer + gyroscope | Yes | `ICM42688P::ProcessTemperature()` decodes FIFO temperature and publishes the same converted value to both accel and gyro. | Separate auxiliary temperature evidence; not mixed into required axes. |
 | ICM-42670-P accelerometer + gyroscope | Yes | `ICM42670P::UpdateTemperature()` reads TEMP_DATA and publishes to both accel and gyro; scheduled about once per second. | Separate auxiliary temperature evidence; not mixed into required axes. |
 | BMM150 magnetometer / `sensor_mag` | No | PX4 BMM150 driver reads magnetic axes and trim compensation data; it does not read or publish a temperature measurement. Variables named `temp_msb` in the driver are temporary byte variables for trim coefficients, not a die-temperature channel. | Do not judge BMM150 from `temperature`; NaN is not a magnetometer failure. |
-| BMP388 barometer / `sensor_baro` | Yes | PX4 BMP388 driver enables pressure and temperature conversion, compensates both, and writes `sensor_baro.temperature`. | Pressure is the required measurement. Temperature is checked separately for BMP388 and is not allowed to invalidate an otherwise finite pressure sample. |
+| BMP388 barometer / `sensor_baro` | Yes | PX4 BMP388 driver enables `BMP3_PRESS | BMP3_TEMP`; `get_sensor_data()` must succeed before it publishes pressure and temperature together. Temperature compensation is part of the pressure calculation. | Both pressure and temperature are required for a valid BMP388 pressure sample. A non-finite temperature makes the compensated pressure measurement INVALID/FAIL. |
 
 ### Audited source links
 
@@ -26,9 +26,9 @@ This matrix is based on the PX4-Autopilot **v1.17.0** driver source. The current
 
 ## Verdict semantics
 
-- Required measurement fields remain sensor-specific: vector sensors require x/y/z; barometers require pressure; battery checks voltage. An auxiliary temperature field must not be silently added to those required fields.
+- Required measurement fields remain sensor-specific: vector sensors require x/y/z; BMP388 pressure requires both pressure and its same-conversion temperature because temperature compensation is part of the BMP3 measurement path; battery checks voltage. Do not silently apply one generic field list to every sensor.
 - `NOT_SUPPORTED`: the audited driver does not expose a temperature channel for that sensor. It is excluded from temperature judgement.
-- `UNAVAILABLE`: the driver supports temperature but this snapshot did not provide a finite value. The temperature sub-check is unverified; it does not become WARN or turn valid axes/pressure into FAIL.
+- `UNAVAILABLE`: the driver supports temperature but this snapshot did not provide a finite value. It is not automatically a device-temperature fault. Whether it invalidates the primary measurement depends on the driver: it does not invalidate BMI088/ICM IMU axes by itself, but it invalidates BMP388 compensated pressure because the driver requires the temperature conversion.
 - `VALID`: finite temperature within the configured operating range.
 - `OUT_OF_RANGE`: finite temperature outside the configured range. The tester requests an independent fresh sample; only a reproduced out-of-range result becomes FAIL. A one-off, unconfirmed sample is recorded as a note and does not become WARN.
 
