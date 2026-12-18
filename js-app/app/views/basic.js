@@ -496,6 +496,10 @@ export function createBasicView(root) {
     if (running) { toast('测试进行中，完成后可复测', 'warn'); return; }
     if (!ctx.connected) { toast('请先连接飞控', 'warn'); return; }
     if (!planReady) { toast('请先运行一轮以识别硬件', 'warn'); return; }
+    if (!(await confirmPersistentWrite([id]))) {
+      ctx.log('warn', '操作员取消 FRAM 写通路复测；未执行 param save');
+      return;
+    }
     ctx.log('info', `单项复测：${id}（初次结果保留，不覆盖）`);
     try {
       await runSelected(ctx.conn, ctx.state, [id], {
@@ -806,6 +810,19 @@ export function createBasicView(root) {
     }
   }
 
+  /** FRAM 写通路会调用 param save，必须由操作员显式确认；默认检测不触发持久化写入。 */
+  async function confirmPersistentWrite(ids) {
+    if (!(ids || []).includes('storage:write')) return true;
+    return confirmDialog({
+      title: '确认写入飞控参数存储',
+      subtitle: 'FRAM 写通路检测不是只读操作',
+      body: '本项将执行 PX4「param save」，把当前飞控参数写入 FRAM/参数存储，再进行读回校验。请确认当前参数状态允许保存，并确保供电稳定。未确认将不会执行写入。',
+      okText: '确认写入并检测',
+      cancelText: '取消',
+      danger: true,
+    });
+  }
+
   async function startRun() {
     if (running) return;
     if (maintenance) { toast('正在恢复默认配置，请等待完成', 'warn'); return; }
@@ -819,6 +836,11 @@ export function createBasicView(root) {
       await refreshPlan();
       ids = [...selection];
       if (!ids.length) { toast('请至少勾选一个测试项目', 'warn'); return; }
+    }
+
+    if (!(await confirmPersistentWrite(ids))) {
+      ctx.log('warn', '操作员取消 FRAM 写通路检测；未执行 param save');
+      return;
     }
 
     // 不改飞控的发布速率参数：按板子当前实际速率判定。
