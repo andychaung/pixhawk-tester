@@ -243,6 +243,20 @@ console.log('— 5.5-2 NaN 不能通过温度/压力类检测 —');
   const r = await judgeVecSensor(conn, st, '陀螺仪 IMU#1', 'sensor_gyro', 'ω', 'rad/s', 'gyro', 0);
   eq(r.status, FAIL, 'NaN 样本 → FAIL');
   eq(r.evidence?.measurement?.qualityStatus, QualityStatus.INVALID, '测量质量 INVALID 留在证据里');
+
+  // 气压计温度 NaN / Infinity 不得被当作“温度字段未提供”而通过。
+  const baroNan = baroBlock(0).replace('temperature: 30.2', 'temperature: nan');
+  const baroConn = makeConn({ sensor_baro: baroNan + baroBlock(1, 100750) });
+  const baroState = makeState({ sensor_baro: { 0: 23, 1: 23 } });
+  const bt = await testBaro(baroConn, baroState, 0);
+  eq(bt.status, FAIL, '气压计温度 NaN → FAIL');
+  ok(String(bt.detail).includes('温度读数异常'), '温度 NaN 在结果中明确说明');
+
+  const baroInf = baroBlock(0).replace('temperature: 30.2', 'temperature: inf');
+  const infConn = makeConn({ sensor_baro: baroInf + baroBlock(1, 100750) });
+  const infState = makeState({ sensor_baro: { 0: 23, 1: 23 } });
+  const bi = await testBaro(infConn, infState, 0);
+  eq(bi.status, FAIL, '气压计温度 Infinity → FAIL');
 }
 
 // ============================================================================
