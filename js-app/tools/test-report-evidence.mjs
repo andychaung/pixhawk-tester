@@ -276,7 +276,7 @@ console.log('— evidence@1 兼容性与完整性（版本/结构/篡改） —'
 {
   const base = {
     schema: 'pixhawk-tester/evidence@1',
-    schemaExtensions: ['sensor-identity-inventory@1', 'profile-inventory-diff@1', 'execution-plan@1'],
+    schemaExtensions: ['sensor-identity-inventory@1', 'sensor-identity-events@1', 'profile-inventory-diff@1', 'execution-plan@1'],
     generatedAt: '2026-12-18T00:00:00.000Z',
     summary: { total: 2, pass: 1, warn: 1, fail: 0, skip: 0 },
     items: [{ id: 'gyro:0', status: 'PASS' }, { id: 'accel:0', status: 'WARN' }],
