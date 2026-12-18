@@ -602,19 +602,19 @@ function judgeTempImpl(records, th) {
     parts.push(`气压计温度 ${baro.mean.toFixed(1)}℃（${baro.min.toFixed(1)}~${baro.max.toFixed(1)}℃，${baro.n} 帧）`);
     if (baro.mean < th.tempMin.value || baro.mean > th.tempMax.value) bad.push(`气压计温度 ${baro.mean.toFixed(1)}℃ 超出 ${th.tempMin.value}~${th.tempMax.value}℃`);
   }
+  if (bad.length) {
+    return {
+      status: FAIL,
+      detail: `${bad.join('；')}——${th.tempMin.source}，判该路器件异常（${parts.join('；')}）`,
+      evidence: evidenceOf({ imuFrames: imu.n, baroFrames: baro.n, imuInvalid, baroInvalid }),
+    };
+  }
   if (!parts.length) {
     return {
       status: SKIP,
       detail: '未收到温度通道数据（RAW_IMU/SCALED_IMU/HIGHRES_IMU/SCALED_PRESSURE 的 temperature 字段均未上报）'
         + '——无法据此判器件',
       evidence: evidenceOf({ imuFrames: 0, baroFrames: 0 }),
-    };
-  }
-  if (bad.length) {
-    return {
-      status: FAIL,
-      detail: `${bad.join('；')}——${th.tempMin.source}，判该路器件异常（${parts.join('；')}）`,
-      evidence: evidenceOf({ imuFrames: imu.n, baroFrames: baro.n }),
     };
   }
   return {
