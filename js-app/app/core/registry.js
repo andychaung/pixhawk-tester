@@ -202,7 +202,7 @@ export function buildGroups(topology, { firmware = FW.PX4 } = {}) {
         default: false,
         required: false,          // 需电源模块，可选（计划 6.3-6）
         instance: inst,
-        run: (c, s) => testBattery(c, s),
+        run: (c, s) => testBattery(c, s, inst),
       };
       if (batS.mode === 'profile') {
         item.profileExpected = inProfile;
