@@ -7,14 +7,23 @@
 
 | 分组 | 命令 | 套件（当前） | 覆盖 |
 |------|------|--------------|------|
-| unit | `npm run test:unit` | 12 套 | 核心算法正常/异常/边界：data-quality、judgment-engine、device-inventory、px4/ap/dynamic detection、report-evidence、registry-scheduling、instances、rate-models、mavlink-defs、firmware-plan、v201-profiles、v202-firmware-security |
-| integration | `npm run test:integration` | 14 套 | 链路级：readiness、ardupilot、registry-scheduling（执行→判定链）、report-evidence（报告链）、ui-stage9、test-safety-guards、v203-*（Electron IPC/任务管理/既有烧录中断恢复回归；本次不改烧录功能） |
-| regression | `npm run test:regression` | 1 套 | **P0 七条专用回归**（test-regression.mjs，19 断言） |
-| hardware | `npm run test:hardware` | 1 套 | 硬件矩阵诚实性（8 场景齐全、阈值全 UNVERIFIED、verified=0）；**不连真机** |
+| unit | `npm run test:unit` | 自动发现 | 核心算法正常/异常/边界：data-quality、judgment-engine、device-inventory、px4/ap/dynamic detection、report-evidence、registry-scheduling、instances、rate-models、mavlink-defs、firmware-plan、v201-profiles、v202-firmware-security |
+| integration | `npm run test:integration` | 自动发现 | 链路级：readiness、ardupilot、registry-scheduling（执行→判定链）、report-evidence（报告链）、ui-stage9、test-safety-guards、v203-*（Electron IPC/任务管理/既有烧录中断恢复回归；本次不改烧录功能） |
+| regression | `npm run test:regression` | 自动发现 | **P0 七条专用回归**（test-regression.mjs，19 断言） |
+| hardware | `npm run test:hardware` | 自动发现 | 硬件矩阵诚实性（8 场景齐全、阈值全 UNVERIFIED、verified=0）；**不连真机** |
 | （冒烟） | `node tools/smoke-electron-ipc.mjs` | — | Electron 启动冒烟，单独执行不入组 |
 
-`npm test` = unit 12 + integration 14 + regression 1（预计 27 套；**默认不含 hardware 组且不连接任何硬件**，
-14.6-5）。任一套件失败 → 汇总后**非零退出**（14.6-3）；输出明确通过/失败数量（14.6-4）。
+`npm test` 自动发现 `test-*.mjs` 并按规则分组执行 unit + integration + regression（**默认不含 hardware 组且不连接任何硬件**，14.6-5）。套件数量以运行时 `--list` 输出为准，不在文档中写死，避免新增/移动测试后文档与实际入口漂移。任一套件失败 → 汇总后**非零退出**（14.6-3）；输出明确通过/失败数量（14.6-4）。
+
+## 默认产线测试基准（强制继承主分支）
+
+唯一基准：主分支 `master`，基准提交 `8e9f567205776c27e6722cd6e799127db6d9e16b`。PX4 默认项目固定为 18 项，顺序固定为：启动日志；陀螺仪 #1–#3；加速度计 #1–#3；磁力计 #1；气压计 #1–#2；FRAM 读通路、参数区可读性、FRAM 写通路自检、BASE EEPROM、IMU EEPROM、SD 卡；IO 协处理器、以太网 PHY。对应机器清单在 `app/core/default-test-baseline.js`，由 `test-default-baseline.mjs` 锁定。
+
+默认不选：磁力计 #2/#3、GPS #1/#2、电池、以太网 ping、CAN 环回。它们仍可手动选择，不得混入默认检测集合。未识别到传感器时，计划仍保留主分支规定的基础槽位，缺失项必须显式出结果，不能因拓扑计数为 0 而从计划中消失。
+
+所有默认项目均为必需项。FAIL 阻断整板通过；WARN 保留为告警、不能显示全绿；必需项 SKIP、ERROR 或未执行均为 INCOMPLETE，不得宣称通过。可选项 SKIP 不阻断默认结论。FRAM 写通路虽然属于默认项目，但写入动作仍受独立操作员确认门保护；默认勾选不等于自动授权写入。
+
+ArduPilot/Generic 保留各自可用的数据采集路径，不调用 PX4 NSH 项目；其测试项目必须与 PX4 基准在适用性和证据等级上明确区分，不得把不同采集路径的同名结果混为同一硬件结论。
 
 ## P0 专用回归清单（14.4，test-regression.mjs）
 
@@ -30,8 +39,7 @@
 
 `test-safety-guards.mjs` 纳入 integration 组，离线锁定以下边界：
 
-1. FRAM `storage:write` 默认关闭，默认选择集合不包含该项；
-2. 批量检测与单项复测均须先经操作员确认，取消后不得执行 `param save`；
+1. FRAM `storage:write` 是主分支默认检测项目；但执行前必须经操作员确认，取消后不得执行 `param save`；
 3. ArduPilot 仅收到 MAVLink `CAN_FRAME` 时为 WARN，无帧为 SKIP，不得判控制器硬件 PASS；
 4. 以太网 MAC 有效但链路 DOWN / ping 前置条件未满足时为 WARN，不得把接口注册等同 PHY 收发通过；
 5. PX4 与 ArduPilot 温度 NaN/Infinity 必须 FAIL，真正未上报温度才 SKIP；
