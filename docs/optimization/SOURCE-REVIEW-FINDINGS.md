@@ -2,6 +2,8 @@
 
 > 日期：2026-12-18 · 分支：`feature/v2.0.2-firmware-security`  
 > 本文记录源码静态复核结果。**没有运行测试、编译、Electron、CI 或硬件检测。**
+>
+> **基准覆盖说明（2026-12-18）：** 本文前述“FRAM 写默认关闭”“Ethernet PHY 默认关闭”“缺数据 SKIP”等判断是早期功能分支审查结论，已被后续 master 基准校准 supersede。当前 PX4 默认项目以 `docs/TEST-PLAN.md`、`docs/DETECTION-MATRIX.md` 和 `app/core/default-test-baseline.js` 为准；旧记录仅保留历史追溯。
 
 ## 1. 本轮发现并修复的源码问题
 
