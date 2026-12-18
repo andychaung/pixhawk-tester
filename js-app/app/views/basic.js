@@ -1253,6 +1253,7 @@ export function createBasicView(root) {
     lines.push(fail ? `总体：FAIL（${fail} 项失败）`
       : (warn ? `总体：WARN（${warn} 项警告，需补条件复测）` : '总体：PASS'));
     lines.push(`说明：本报告由 ZettaTree 产线检测工具 JS 版生成；判据 ${ruleStamp()}。`);
+    lines.push('完整性说明：SHA-256 摘要仅随“证据 JSON”导出；本 TXT 文本报告未附加摘要，不可作为完整性校验对象。');
     return lines.join('\n');
   }
 
