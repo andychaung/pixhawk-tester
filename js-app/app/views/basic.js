@@ -1401,6 +1401,11 @@ export function createBasicView(root) {
     else lines.push('总体：PASS（检测计划内所有项目均已执行且通过）');
     lines.push(`说明：本报告由 ZettaTree 产线检测工具 JS 版生成；判据 ${ruleStamp()}。`);
     lines.push('完整性说明：SHA-256 摘要仅随“证据 JSON”导出；本 TXT 文本报告未附加摘要，不可作为完整性校验对象。');
+    const manualReviews = ctx.state?.manualReviewRecords || [];
+    lines.push(`人工复核记录：${manualReviews.length} 条（仅审计留痕，不覆盖原始判定）`);
+    for (const record of manualReviews) {
+      lines.push(`  - ${record.at || record.createdAt || '时间未知'} | ${record.itemId || record.testId || '项目未知'} | ${record.action || 'REVIEW'} | ${record.operator || '操作员未记录'} | ${record.reason || record.note || '未填写原因'}`);
+    }
     return lines.join('\n');
   }
 
@@ -1424,7 +1429,7 @@ export function createBasicView(root) {
             : 'PASS';
     const payload = {
       schema: 'pixhawk-tester/evidence@1',
-      schemaExtensions: ['sensor-identity-inventory@1', 'sensor-identity-events@1', 'profile-inventory-diff@1', 'execution-plan@1'],
+      schemaExtensions: ['sensor-identity-inventory@1', 'sensor-identity-events@1', 'profile-inventory-diff@1', 'execution-plan@1', 'manual-review-records@1'],
       judge: isApFirmware() ? `${AP_RULE_STAMP}` : RULE_STAMP,
       judgeSummary: isApFirmware() ? apJudgeSummary() : '',
       generatedAt: new Date().toISOString(),
@@ -1454,6 +1459,7 @@ export function createBasicView(root) {
       sensorMatrix: sensorMatrix(),
       bootNoise: bootNoise(),
       ready: ctx.state?.apReady || null,
+      manualReviewRecords: ctx.state?.manualReviewRecords || [],
       items: results.map((r) => ({
         id: r.id,
         group: r.groupLabel || '',
