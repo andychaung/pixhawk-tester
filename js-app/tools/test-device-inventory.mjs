@@ -133,11 +133,16 @@ console.log('— 4.5-1/3/4/5/7 Profile 模式检测项生成 —');
 }
 
 // ============================================================================
-console.log('— 旧行为保留：无 Profile 退化为按实际路数生成 —');
+console.log('— master 固定默认槽位：无 Profile 也不能被实际路数缩减 —');
 {
   const legacy = buildGroups({ gyro: 1, accel: 1, mag: 1, baro: 1, gps: 0, battery: 0 });
   const ids = legacy.flatMap((g) => g.items.map((i) => i.id));
-  eq(legacy.find((g) => g.id === 'gyro').items.length, 1, '无 Profile：1 路陀螺 → 1 项（旧行为）');
+  eq(legacy.find((g) => g.id === 'gyro').items.length, 3, '无 Profile：仍生成 master 规定的 3 路陀螺基准槽位');
+  eq(legacy.find((g) => g.id === 'accel').items.length, 3, '无 Profile：仍生成 master 规定的 3 路加速度计基准槽位');
+  eq(legacy.find((g) => g.id === 'mag').items.length, 1, '无 Profile：磁力计默认只生成 #1');
+  eq(legacy.find((g) => g.id === 'baro').items.length, 2, '无 Profile：仍生成 master 规定的 2 路气压计基准槽位');
+  const legacyGyro3 = legacy.find((g) => g.id === 'gyro').items.find((i) => i.id === 'gyro:2');
+  eq(legacyGyro3?.required, true, '未识别板型时 master 基准的 IMU #3 仍为必需项');
   ok(!ids.includes('gps:0'), '无 Profile 且 gps=0 → 不生成 GPS 项（旧行为）');
   ok(!ids.includes('battery:0'), '无 Profile 且 battery=0 → 不生成电池项（旧行为）');
   const meta = planMeta({ gyro: 1 });
