@@ -117,12 +117,12 @@ console.log('— 场景 5：清理失败 → 明确 WARN，记录残留文件 �
   ok(hwdiag(c.files).length === 1, '残留文件被如实记录（未谎报删除）');
 }
 
-console.log('— 场景 6：中途抛出异常 → 进入清理流程 —');
+console.log('— 场景 6：中途抛出异常 → FAIL 且进入清理流程 —');
 {
   const c = makeConn({ throwOn: 'cat' });
   const r = await testSdCard(c);
-  eqStatus(r, WARN, '命令异常不崩溃，判 WARN（无法区分链路/文件系统故障）');
-  ok(r.detail.includes('中途异常'), '结论点名中途异常');
+  eqStatus(r, FAIL, '命令异常按 master 默认必测项判 FAIL');
+  ok(r.detail.includes('SD 检测异常'), '结论点名中途异常');
   ok(r.detail.includes('清理流程'), '说明已进入清理流程');
   eq(hwdiag(c.files), [], '异常路径仍完成删除');
 }
@@ -148,12 +148,12 @@ console.log('— 场景 7：重启后发现残留 → 只清理本程序文件 �
   ok(c.files.has(`${DIR}/.hwdiag_12`), '位数不足文件保守保留（不误删）');
 }
 
-console.log('— 场景 8a：SD 卡不在位 → 不崩溃，SKIP（不是卡故障） —');
+console.log('— 场景 8a：SD 卡不在位 → master 默认必测 FAIL —');
 {
   const c = makeConn({ sdPresent: false });
   const r = await testSdCard(c);
-  eqStatus(r, SKIP, '未插卡判 SKIP');
-  ok(r.detail.includes('未插 SD 卡'), '结论说明未插卡');
+  eqStatus(r, FAIL, '未插卡判 FAIL（主分支默认必测）');
+  ok(r.detail.includes('SD 卡未挂载'), '结论说明 SD 卡未挂载');
 }
 
 console.log('— 场景 8b：检测中途卡被拔出 → 不崩溃，FAIL + 清理注意 —');
