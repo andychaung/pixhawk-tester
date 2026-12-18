@@ -59,3 +59,16 @@ node tools/audit-static.mjs
 ```
 
 任一命令失败时，应先修复并重新执行全套，再更新本节为实际日志与提交 SHA。
+
+
+---
+
+## 2026-12-18 主分支默认基准校准（本轮状态）
+
+> 本节是后续校准记录，不把历史 26/26、27/27 或旧 CI 结果冒充本轮结果。
+
+- 对照基准：master `8e9f567205776c27e6722cd6e799127db6d9e16b`。
+- 固定 PX4 默认项目：18 项；清单与 Profile/no-Profile 回归已写入 `default-test-baseline.js`、`test-default-baseline.mjs`。
+- 已同步校准默认传感器缺失/新鲜度、FRAM/EEPROM/SD、IO、Ethernet PHY 判定；更新相关回归用例与判定矩阵。
+- 本轮最新代码提交：`ddf56ace7268efb00cdbc456b8dd6e8bea5bf218` 之后仍有追加提交；最终 HEAD 需以 GitHub 分支页面为准。
+- 本轮自动化测试、Electron 冒烟、构建和真机测试：**未执行/未取得结果**。不得宣称本轮测试通过；打包后必须运行 `npm test`、`npm run audit:static`、`npm run test:electron` 和 Windows build，再进行真机验证。
