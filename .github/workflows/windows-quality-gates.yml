@@ -41,6 +41,9 @@ jobs:
       - name: Install locked dependencies
         run: npm ci --no-audit --no-fund
 
+      - name: Ensure Electron runtime binary is present
+        run: npm run setup:electron
+
       - name: Run offline unit, integration and regression suites
         run: npm test
 
