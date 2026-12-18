@@ -76,6 +76,7 @@ z: 0.36
 temperature: 30.0
 device_id: ${2000 + inst} (Type: 0x43, I2C:4 (0x10))
 error_count: 0
+samples: 8
 `;
 }
 
